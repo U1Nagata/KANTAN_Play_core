@@ -268,9 +268,13 @@ static esp_err_t list_files(httpd_req_t* req, const web_dir_t& dir)
   std::vector<kanplay_ns::file_info_string_t> files;
   kanplay_ns::storage_sd.getFileList(files, current.c_str(), "");
   httpd_resp_set_type(req, "application/json");
-  char header[180];
-  snprintf(header, sizeof(header), "{\"path\":\"%s\",\"files\":[", relative.c_str());
-  httpd_resp_sendstr_chunk(req, header);
+  JsonDocument path;
+  path.set(relative);
+  std::string header;
+  serializeJson(path, header);
+  header.insert(0, "{\"path\":");
+  header += ",\"files\":[";
+  httpd_resp_send_chunk(req, header.c_str(), header.size());
   bool first = true;
   for (const auto& file : files) {
     if (!valid_web_file_name(dir, file.filename)) { continue; }
@@ -283,8 +287,9 @@ static esp_err_t list_files(httpd_req_t* req, const web_dir_t& dir)
         entry["kitType"] = kind == ktkit_kind_t::beat ? "beat" : "sample";
       }
     }
-    std::string item = first ? "" : ",";
+    std::string item;
     serializeJson(entry, item);
+    if (!first) { item.insert(item.begin(), ','); }
     httpd_resp_send_chunk(req, item.c_str(), item.size());
     first = false;
   }

@@ -6,6 +6,7 @@ import pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 APP = (ROOT / "main/sampler/sampler_app.cpp").read_text()
+POOL = (ROOT / "main/sampler/sampler_pool.hpp").read_text()
 
 
 def function(source: str, signature: str) -> str:
@@ -35,10 +36,31 @@ for mapping in (
 for label in ('label = "Atk";', 'label = "Rel";', 'label = "Tune";', 'label = "Sus";'):
     assert label in draw
 
-assert 'label = "Beat";' in draw
-assert "case 3:" in handler
-assert "mark_edit_beat_anchor_from_preview()" in handler
-assert "edit_param = 14;" in handler
-assert '"BEAT"' in APP
+assert 'label = "Back";' not in draw
+assert "case 8:" not in handler.split("if (edit_synth_page) {", 1)[1].split("if (loop_playing && number", 1)[0]
+assert '(edit_timing_page || edit_synth_page) ? "BACK" : "EXIT"' in APP
+assert "else if ((edit_timing_page || edit_synth_page) && fn == 2)" in APP
 
-print("PASS: Sample Edit transport, Beat Anchor and Synth control layout")
+assert 'case 3:\n      label = "Time";' in draw
+assert 'label = "Point";' in draw
+assert 'd.drawString(number == 3 ? "Beat"' in draw
+assert 'case 8:\n      label = "Synth";' in draw
+timing_handler = handler.split("if (edit_timing_page)", 1)[1].split("if (chop_edit_control_locked", 1)[0]
+assert "mark_edit_beat_anchor_from_preview()" in timing_handler
+assert "edit_param = 14;" in timing_handler
+assert "number != 7 || !slot.beatSyncAvailable()" in timing_handler
+assert "slot.beat_sync_enabled = !slot.beat_sync_enabled;" in timing_handler
+assert "sync_locked = edit_timing_page && number == 7 && !edited.beatSyncAvailable()" in draw
+assert '"Beat Point", "BEAT SYNC"' in APP
+assert "bool beat_sync_enabled = true;" in POOL
+assert "if (beat_sync_enabled && beatSyncAvailable() && transport_bpm_x100)" in POOL
+assert 'object["beatSyncEnabled"] = slot.beat_sync_enabled;' in APP
+assert 'slot.beat_sync_enabled = object["beatSyncEnabled"] | true;' in APP
+assert "edit_param_slice_start" in timing_handler and "edit_param_slice_end" in timing_handler
+assert "draw_chop_timing_wave(c, slot)" in APP
+assert "preview_chop_edit_edge();" in APP
+assert 's["assetOffsetFrames"] = chop_asset_offset(slot);' in APP
+assert 's["sliceFrames"] = slot.frames;' in APP
+assert "load_project_chop_source((uint8_t)pad" in APP
+
+print("PASS: Sample Edit transport, Timing layout, Beat Sync gating and persistence, and Synth controls")

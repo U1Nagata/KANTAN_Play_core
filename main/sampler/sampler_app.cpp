@@ -63,6 +63,7 @@
 #include "sampler_samples.hpp"
 #include "sampler_text.hpp"
 #include "sampler_wav.hpp"
+#include "sampler_source_tempo.hpp"
 #include "sampler_web.hpp"
 
 namespace sampler_ns {
@@ -851,8 +852,19 @@ static uint32_t music_detected_cycle_output_frames = 0;
 static int edit_pad = -1;
 static performance_page_t edit_source_page = performance_page_t::sample;
 static uint8_t edit_param = 0;  // 0=Start ... 13=Tune, 14=Beat Anchor
+static constexpr uint8_t edit_param_beat_sync = 15;
+static constexpr uint8_t edit_param_slice_start = 16;
+static constexpr uint8_t edit_param_slice_end = 17;
 static bool edit_synth_page = false;
 static bool edit_chop_page = false;
+static bool edit_timing_page = false;
+static uint16_t edit_slice_wave_dirty = 0;
+static uint32_t edit_slice_preview_start = UINT32_MAX;
+static const int16_t* edit_slice_wave_pcm = nullptr;
+static bool chop_edge_editable(uint8_t pad, bool start);
+static void adjust_chop_edit_edge(int steps);
+static constexpr uint32_t edit_start_color = 0xFF7050u;
+static constexpr uint32_t edit_end_color = 0x50A0FFu;
 // Start/End can be marked by ear while the EDIT preview is running. Keep the
 // range that launched the voice so changing Start does not move the coordinate
 // system used by a subsequent End mark in the same audition.
@@ -1774,6 +1786,7 @@ struct audio_beat_t {
   // Keep-current-tempo Beat loading changes transport duration without
   // allocating a second long PCM buffer.
   uint16_t tempo_q8 = 256;
+  uint16_t source_bpm_x100 = 0;
   uint32_t fitted_length_msec = 0;  // 0 = native PCM duration x repeats
   char name[24] = { 0 };
   char file_path[80] = { 0 };
@@ -1995,7 +2008,7 @@ static bool load_beat_kit_file(const char* path);
 static bool load_project_file(const char* path);
 static bool load_kit_from_storage(kp::storage_base_t& storage, const char* path, bool allow_sd_assets = true);
 static bool load_resume_kit(void);
-static void save_resume_kit(void);
+static bool save_resume_kit(void);
 static void reset_builtin_kit(void);
 static void reset_builtin_sample_kit(void);
 static void reset_factory_sample_kit(void);
@@ -2336,7 +2349,7 @@ static constexpr const char* const fn_labels[][3] = {
 static constexpr const char* const edit_param_labels[] = {
   "START", "END", "VOLUME", "PITCH", "REPEAT", "HOLD", "REVERSE",
   "LOOP IN", "LOOP OUT", "RELEASE", "SUSTAIN", "CHOKE", "ATTACK", "TUNE",
-  "BEAT"
+  "Beat Point", "BEAT SYNC"
 };
 
 // Pad配色 { 画面通常, 画面押下, LED通常, LED押下 }。
@@ -2467,8 +2480,7 @@ static bool chop_edit_control_locked(const sample_slot_t& slot, uint8_t number,
                                      bool synth_page, bool chop_page)
 {
   if (!slot.isChopSlice()) { return false; }
-  if (chop_page) { return true; }
-  if (synth_page) { return number != 8; }  // Back remains available.
+  if (chop_page || synth_page) { return true; }
   switch (number) {
   case 1:   // nested Chop
   case 2:   // Choke is fixed ON
@@ -2569,7 +2581,8 @@ static uint32_t edit_pad_background(int pad)
 {
   const uint8_t number = pad_display_number((uint8_t)pad);
   const auto& edited = edit_sample_slot_const();
-  if (chop_edit_control_locked(edited, number, edit_synth_page, edit_chop_page)) {
+  if (edit_timing_page && number == 7 && !edited.beatSyncAvailable()) { return 0x18181Eu; }
+  if (!edit_timing_page && chop_edit_control_locked(edited, number, edit_synth_page, edit_chop_page)) {
     // Choke remains visibly enabled because Chop timing always requires it.
     if (!edit_synth_page && !edit_chop_page && number == 2) {
       return scale_rgb24(0xFF8060u, 2, 9);
@@ -2583,8 +2596,23 @@ static uint32_t edit_pad_background(int pad)
   bool assigned = false;
   bool enabled = false;
   bool focused = false;
-  bool menu_back = false;
-  if (edit_chop_page) {
+  if (edit_timing_page) {
+    if (number == 3) {
+      accent = 0xE8C040u;
+      assigned = true;
+      enabled = edited.beatAnchorValid();
+      focused = edit_param == 14;
+    } else if (number == 7) {
+      accent = 0x50C8D8u;
+      assigned = true;
+      enabled = edited.beat_sync_enabled;
+    } else if ((number == 9 || number == 10) && edited.isChopSlice()) {
+      if (!chop_edge_editable((uint8_t)edit_pad, number == 9)) { return 0x18181Eu; }
+      accent = number == 9 ? edit_start_color : edit_end_color;
+      assigned = true;
+      focused = edit_param == (number == 9 ? edit_param_slice_start : edit_param_slice_end);
+    }
+  } else if (edit_chop_page) {
     switch (number) {
     case 1: accent = 0x70D8FFu; assigned = true; enabled = edit_chop_fit_mode == chop_fit_mode_t::fit_bgm; break;
     case 2: accent = 0xA0A8B8u; assigned = true; enabled = edit_chop_fit_mode == chop_fit_mode_t::keep_speed; break;
@@ -2615,7 +2643,6 @@ static uint32_t edit_pad_background(int pad)
     case 5: accent = 0x70B8FFu; assigned = true; focused = edit_param == 12; break;
     case 6: accent = 0xF0A050u; assigned = true; focused = edit_param == 9; break;
     case 7: accent = 0xC090FFu; assigned = true; focused = edit_param == 13; break;
-    case 8: accent = 0xFFD0D0u; assigned = enabled = menu_back = true; break;
     case 9: accent = 0x80E0B0u; assigned = true; enabled = sustain_ready; focused = edit_param == 10; break;
     case 10: accent = 0x50D8D0u; assigned = true; focused = edit_param == 7; break;
     case 11: accent = 0x50D8D0u; assigned = true; focused = edit_param == 8; break;
@@ -2625,7 +2652,7 @@ static uint32_t edit_pad_background(int pad)
     switch (number) {
     case 1: accent = 0xF0C050u; assigned = true; break;
     case 2: accent = 0xFF8060u; assigned = true; enabled = edited.choke_enabled; focused = edit_param == 11; break;
-    case 3: accent = 0xE8C040u; assigned = true; enabled = edited.beatAnchorValid(); focused = edit_param == 14; break;
+    case 3: accent = 0xE8C040u; assigned = edit_source_page != performance_page_t::drum; break;
     case 4: accent = 0xFF6060u; assigned = true; break;
     case 5: accent = 0x50C8D8u; assigned = true; enabled = edited.hold_enabled; focused = edit_param == 5; break;
     case 6: accent = 0xF0C050u; assigned = true; enabled = edited.loop_enabled; focused = edit_param == 4; break;
@@ -2639,7 +2666,6 @@ static uint32_t edit_pad_background(int pad)
     }
   }
   const bool active = focused || pads[pad].pressed;
-  if (menu_back) { return 0x483030u; }
   if (!assigned) { return 0x18181Eu; }
   return scale_rgb24(accent, active ? 3 : enabled ? 2 : 1, active ? 8 : enabled ? 9 : 7);
 }
@@ -2827,9 +2853,97 @@ static uint8_t loop_playback_bucket_for_pos(uint32_t pos_ms)
     ((uint64_t)pos * loop_playback_bucket_count) / length);
 }
 
+static uint32_t transport_bpm_x100()
+{
+  if (!loop_length_fixed) return 0;
+  if (sampler_music_player_t::isPlaying() && music_detected_beat_period_ms) {
+    const uint16_t bpm = sampler_music_player_t::sourceBpmX100();
+    if (bpm) return bpm;
+  }
+  if (beat_format == beat_format_t::audio && audio_beat.isValid()) {
+    if (audio_beat.source_bpm_x100) {
+      return (uint32_t)(((uint64_t)audio_beat.source_bpm_x100 * audio_beat_tempo_q16() + 32768u) >> 16);
+    }
+    const uint32_t cycle = loop_length_msec / std::max<uint8_t>(1, audio_beat.loop_repeats);
+    return infer_pattern_bpm_x2(cycle) * 50u;
+  }
+  return (beat_tempo_bpm_x2 ? beat_tempo_bpm_x2
+                           : infer_pattern_bpm_x2(loop_length_msec)) * 50u;
+}
+
+static uint16_t sample_playback_pitch(const sample_slot_t& slot)
+{
+  return slot.samplerPlaybackPitchQ8(
+    slot.beat_sync_enabled && slot.beatSyncAvailable() ? transport_bpm_x100() : 0);
+}
+
+struct chop_edge_t {
+  int left = -1;
+  int right = -1;
+  uint32_t frame = 0;
+  uint32_t minimum = 0;
+  uint32_t maximum = 0;
+  bool editable() const { return left >= 0 && right >= 0 && minimum < maximum; }
+};
+
+static uint32_t chop_asset_offset(const sample_slot_t& slot)
+{
+  return (uint32_t)(slot.pcm - slot.asset->pcm);
+}
+
+static uint32_t chop_cut_frame(const sample_slot_t& slot)
+{
+  const uint32_t local = slot.chop_boundary_frame == UINT32_MAX
+    ? slot.beat_anchor_frame : slot.chop_boundary_frame;
+  return chop_asset_offset(slot) + std::min(local, slot.frames - 1u);
+}
+
+static chop_edge_t chop_edit_edge(uint8_t pad, bool start)
+{
+  chop_edge_t edge;
+  const auto& slot = sampler_pool_t::slot[pad];
+  if (!slot.isChopSlice() || !slot.asset || !slot.asset->isValid()) { return edge; }
+  if ((start && !slot.chop_slice_index)
+   || (!start && slot.chop_slice_index + 1 >= slot.chop_slice_count)) { return edge; }
+  const int adjacent_index = slot.chop_slice_index + (start ? -1 : 1);
+  int adjacent = -1;
+  for (uint8_t i = 0; i < def::pad::pad_count; ++i) {
+    const auto& other = sampler_pool_t::slot[i];
+    if (other.asset == slot.asset && other.isValid() && other.isChopSlice()
+     && other.chop_group_id == slot.chop_group_id && other.chop_slice_index == adjacent_index) {
+      if (adjacent >= 0) { return edge; }
+      adjacent = i;
+    }
+  }
+  if (adjacent < 0) { return edge; }
+  edge.left = start ? adjacent : pad;
+  edge.right = start ? pad : adjacent;
+  const auto& left = sampler_pool_t::slot[edge.left];
+  const auto& right = sampler_pool_t::slot[edge.right];
+  edge.frame = chop_cut_frame(right);
+  const uint32_t left_end = chop_asset_offset(left) + left.playEnd();
+  if (chop_asset_offset(right) >= left_end || edge.frame > left_end) { return {}; }
+  edge.minimum = std::max(chop_cut_frame(left), chop_asset_offset(left) + left.playStart()) + 16u;
+  edge.maximum = chop_asset_offset(right) + right.playEnd();
+  for (const auto& next : sampler_pool_t::slot) {
+    if (next.asset == right.asset && next.isValid() && next.isChopSlice()
+     && next.chop_group_id == right.chop_group_id
+     && next.chop_slice_index == right.chop_slice_index + 1u) {
+      edge.maximum = std::min(edge.maximum, chop_cut_frame(next));
+    }
+  }
+  edge.maximum = edge.maximum > 16u ? edge.maximum - 16u : 0;
+  return edge;
+}
+
+static bool chop_edge_editable(uint8_t pad, bool start)
+{
+  return chop_edit_edge(pad, start).editable();
+}
+
 static uint32_t sample_anchor_preroll_ms(const sample_slot_t& slot)
 {
-  const uint16_t pitch_q8 = slot.samplerPlaybackPitchQ8();
+  const uint16_t pitch_q8 = sample_playback_pitch(slot);
   if (!slot.beatAnchorValid() || !slot.sample_rate || !pitch_q8) { return 0; }
   const uint32_t frames = slot.beat_anchor_frame - slot.playStart();
   return (uint32_t)(((uint64_t)frames * 1000u * 256u)
@@ -3712,7 +3826,7 @@ static bool play_sample_sustain_voice(int pad, bool auto_release)
   const bool started = sampler_audio_t::playSynth((uint8_t)pad, slot.pcm + source_start,
     slot.playEnd() - source_start, slot.sample_rate, true, false,
     mixer_scaled_volume_q8(mixer_part_t::sampler, slot.volume_q8),
-    (uint32_t)slot.samplerPlaybackPitchQ8() << 8,
+    (uint32_t)sample_playback_pitch(slot) << 8,
     slot.synth_attack_ms, slot.synth_release_ms,
     sustain_start, sustain_end, sustain_crossfade, auto_release_ms,
     true, 1, cache_slot, 0, 0, slot.synth_delay_100us, slot.synth_hold_ms,
@@ -3745,7 +3859,7 @@ static void play_sample_once(int pad, uint32_t source_offset_frames = 0,
                             slot.playFrames(), slot.sample_rate,
                             false, slot.reverse,
                             mixer_scaled_volume_q8(mixer_part_t::sampler, slot.volume_q8),
-                            slot.samplerPlaybackPitchQ8(), source_offset_frames,
+                            sample_playback_pitch(slot), source_offset_frames,
                             edge_fade_in_end, edge_fade_out_start)) {
     sampler_audio_t::setVoicePitchScaleQ12((uint8_t)pad,
                                             sample_synth_pitch_scale_q12(slot));
@@ -3761,7 +3875,7 @@ static void play_sample_whole_loop(int pad)
   if (sampler_audio_t::play((uint8_t)pad, slot.pcm + slot.playStart(),
                             slot.playFrames(), slot.sample_rate, true, slot.reverse,
                             mixer_scaled_volume_q8(mixer_part_t::sampler, slot.volume_q8),
-                            slot.samplerPlaybackPitchQ8())) {
+                            sample_playback_pitch(slot))) {
     sampler_audio_t::setVoicePitchScaleQ12((uint8_t)pad,
                                             sample_synth_pitch_scale_q12(slot));
     sample_whole_loop_active[pad] = true;
@@ -4201,11 +4315,17 @@ static void service_sample_preview_cursor(uint32_t now)
   }
   // Reverse already flips the waveform itself. Convert the physical PCM
   // frame into that display coordinate so playback still reads left-to-right.
-  const uint32_t display_frame = sample_preview_display_frame(
-    source_frame, slot.frames, preview_reverse);
+  uint32_t total_frames = slot.frames;
+  uint32_t display_frame = sample_preview_display_frame(source_frame, total_frames, preview_reverse);
+  if (edit_timing_page && slot.isChopSlice() && slot.asset && slot.asset->isValid()) {
+    total_frames = slot.asset->frames;
+    display_frame = edit_slice_preview_start != UINT32_MAX
+      ? edit_slice_preview_start + frame : chop_asset_offset(slot) + source_frame;
+    display_frame = std::min(display_frame, total_frames - 1);
+  }
   const int width = wave_canvas.width();
   const int cursor_x = std::min<int>(width - 1,
-    (int)(((uint64_t)display_frame * width) / slot.frames));
+    (int)(((uint64_t)display_frame * width) / total_frames));
   if (cursor_x == sample_preview_cursor_prev_x) { return; }
   restore_sample_preview_cursor_columns(sample_preview_cursor_prev_x);
   restore_sample_preview_cursor_columns(cursor_x);
@@ -5999,6 +6119,87 @@ static void draw_beat_pad_name(m5gfx::LovyanGFX& d, const sample_slot_t& slot,
   d.setTextSize(1);
 }
 
+static bool draw_chop_timing_wave(M5Canvas& canvas, const sample_slot_t& slot)
+{
+  if (!edit_timing_page || !slot.isChopSlice() || !slot.asset || !slot.asset->isValid()) { return false; }
+  static constexpr int bins = 320;
+  static int16_t lows[bins];
+  static int16_t highs[bins];
+  static uint32_t cached_frames = 0;
+  const auto& asset = *slot.asset;
+  const int w = canvas.width();
+  const int h = canvas.height();
+  if (edit_slice_wave_pcm != asset.pcm || cached_frames != asset.frames) {
+    for (int i = 0; i < bins; ++i) {
+      const uint32_t first = (uint64_t)i * asset.frames / bins;
+      const uint32_t end = std::max(first + 1, (uint32_t)((uint64_t)(i + 1) * asset.frames / bins));
+      int16_t low = asset.pcm[first], high = low;
+      for (uint32_t frame = first + 1; frame < end; ++frame) {
+        low = std::min(low, asset.pcm[frame]);
+        high = std::max(high, asset.pcm[frame]);
+      }
+      lows[i] = low;
+      highs[i] = high;
+    }
+    edit_slice_wave_pcm = asset.pcm;
+    cached_frames = asset.frames;
+  }
+  const auto frame_x = [&](uint32_t frame) {
+    return std::min(w - 1, (int)((uint64_t)frame * w / asset.frames));
+  };
+  const auto start = chop_edit_edge((uint8_t)edit_pad, true);
+  const auto end = chop_edit_edge((uint8_t)edit_pad, false);
+  const int first_x = frame_x(start.left >= 0 ? start.frame : chop_asset_offset(slot) + slot.playStart());
+  const int last_x = frame_x(end.right >= 0 ? end.frame : chop_asset_offset(slot) + slot.playEnd());
+  for (int x = 0; x < w; ++x) {
+    const int bin = x * bins / w;
+    const int top = h / 2 - (int)highs[bin] * (h / 2 - 16) / 32768;
+    const int bottom = h / 2 - (int)lows[bin] * (h / 2 - 16) / 32768;
+    canvas.drawFastVLine(x, top, std::max(1, bottom - top),
+      x >= first_x && x <= last_x ? 0xE8C040u : 0x686872u);
+  }
+  for (const auto& part : sampler_pool_t::slot) {
+    if (part.asset == &asset && part.isValid() && part.isChopSlice()
+     && part.chop_group_id == slot.chop_group_id) {
+      canvas.drawFastVLine(frame_x(chop_cut_frame(part)), 14, h - 28, 0x4D4D58u);
+    }
+  }
+  if (slot.beatAnchorValid()) {
+    canvas.drawFastVLine(frame_x(chop_asset_offset(slot) + slot.beat_anchor_frame), 14, h - 28, 0xE8C040u);
+  }
+  const bool editing_start = edit_param == edit_param_slice_start;
+  const bool editing_end = edit_param == edit_param_slice_end;
+  if (editing_start || editing_end) {
+    const auto& edge = editing_start ? start : end;
+    if (edge.editable()) {
+      canvas.drawFastVLine(frame_x(edge.frame), 12, h - 24, editing_start ? edit_start_color : edit_end_color);
+    }
+  }
+  char title[40];
+  if (editing_start || editing_end) {
+    const auto& edge = editing_start ? start : end;
+    snprintf(title, sizeof(title), "%s  %.3fs", editing_start ? "Slice Start" : "Slice End",
+             (double)edge.frame / slot.sample_rate);
+  } else if (edit_param == 14) {
+    if (slot.beat_anchor_enabled) {
+      snprintf(title, sizeof(title), "%s  %.3fs", edit_param_labels[14],
+               (double)slot.beat_anchor_frame / slot.sample_rate);
+    } else {
+      snprintf(title, sizeof(title), "%s  OFF", edit_param_labels[14]);
+    }
+  } else {
+    snprintf(title, sizeof(title), "Slice %u / %u", slot.chop_slice_index + 1u, (unsigned)slot.chop_slice_count);
+  }
+  canvas.setFont(&fonts::efontJA_16_b);
+  canvas.setTextSize(1);
+  canvas.setTextDatum(m5gfx::textdatum_t::middle_center);
+  canvas.setTextColor(0xFFFFFFu);
+  canvas.drawString(title, w / 2, 9);
+  sample_preview_cursor_prev_x = -1;
+  push_wave_canvas();
+  return true;
+}
+
 static void draw_wave(void) {
   if (ui_surface_exclusive || page_selector_visible) { return; }
   // Core 0 may still be reading one 8px strip from this Canvas. Complete that
@@ -6033,6 +6234,7 @@ static void draw_wave(void) {
   }
   if (edit_pad >= 0 && edit_pad < (int)def::pad::pad_count && edit_sample_slot_const().isValid()) {
     auto& slot = edit_sample_slot();
+    if (draw_chop_timing_wave(c, slot)) { return; }
     for (int x = 0; x < w; ++x) {
       uint32_t a = ((uint64_t)x * slot.frames) / w;
       uint32_t b = ((uint64_t)(x + 1) * slot.frames) / w;
@@ -6123,7 +6325,9 @@ static void draw_wave(void) {
                     : edit_param == 6 ? 0xD080E0u : edit_param <= 8 ? 0x50D8D0u
                     : edit_param == 9 ? 0xF0A050u : edit_param == 10 ? 0x80E0B0u
                     : edit_param == 11 ? 0xFF8060u : edit_param == 12 ? 0x70B8FFu
-                    : edit_param == 13 ? 0xC090FFu : 0xE8C040u;
+                    : edit_param == 13 ? 0xC090FFu
+                    : edit_param == edit_param_beat_sync
+                      ? (slot.beatSyncAvailable() ? 0x50C8D8u : 0x808088u) : 0xE8C040u;
     char value[24];
     if (edit_param == 0) {
       snprintf(value, sizeof(value), "%.2fs", slot.sample_rate ? (float)slot.playStart() / slot.sample_rate : 0.0f);
@@ -6155,6 +6359,12 @@ static void draw_wave(void) {
                  (float)slot.beat_anchor_frame / slot.sample_rate);
       } else {
         snprintf(value, sizeof(value), "OFF");
+      }
+    } else if (edit_param == edit_param_beat_sync) {
+      if (slot.beatSyncAvailable()) {
+        snprintf(value, sizeof(value), "%.2f BPM", slot.source_bpm_x100 / 100.0);
+      } else {
+        snprintf(value, sizeof(value), "NO BPM");
       }
     } else if (edit_param == 11) {
       snprintf(value, sizeof(value), "%s", slot.choke_enabled ? "ON" : "OFF");
@@ -6204,6 +6414,7 @@ static void draw_wave(void) {
     if (notice_visible) { compact_chip = false; }
     const int chip_w = notice_visible ? 218
                      : compact_chip ? std::max<int>(46, (int)strlen(value) * 10 + 18)
+                     : edit_param >= 14 ? std::max<int>(132, (int)strlen(value) * 10 + 18)
                      : edit_param >= 4 ? std::max<int>(80, (int)strlen(value) * 10 + 18) : 80;
     const int chip_h = notice_visible ? 46 : compact_chip ? 24 : 42;
     const int chip_x = (w - chip_w) / 2;
@@ -6808,8 +7019,25 @@ static void draw_pad_content(m5gfx::LovyanGFX& d, int pad, int origin_x = 0, int
     bool synth_assignment = false;
     bool focused = false;
     bool trash = false;
-    bool menu_back = false;
-    if (edit_chop_page) {
+    const bool sync_locked = edit_timing_page && number == 7 && !edited.beatSyncAvailable();
+    const bool edge_locked = edit_timing_page && edited.isChopSlice() && (number == 9 || number == 10)
+                          && !chop_edge_editable((uint8_t)edit_pad, number == 9);
+    if (edit_timing_page) {
+      if (number == 3) {
+        label = "Point";
+        accent = 0xE8C040u;
+        enabled = edited.beatAnchorValid();
+        focused = edit_param == 14;
+      } else if (number == 7) {
+        label = "Sync";
+        accent = sync_locked ? 0x585860u : 0x50C8D8u;
+        enabled = !sync_locked && edited.beat_sync_enabled;
+      } else if ((number == 9 || number == 10) && edited.isChopSlice()) {
+        label = number == 9 ? "Start" : "End";
+        accent = edge_locked ? 0x585860u : number == 9 ? edit_start_color : edit_end_color;
+        focused = !edge_locked && edit_param == (number == 9 ? edit_param_slice_start : edit_param_slice_end);
+      }
+    } else if (edit_chop_page) {
       switch (number) {
       case 1: label = "FIT"; accent = 0x70D8FFu; enabled = edit_chop_fit_mode == chop_fit_mode_t::fit_bgm; break;
       case 2: label = "KEEP"; accent = 0xA0A8B8u; enabled = edit_chop_fit_mode == chop_fit_mode_t::keep_speed; break;
@@ -6855,12 +7083,6 @@ static void draw_pad_content(m5gfx::LovyanGFX& d, int pad, int origin_x = 0, int
         accent = 0xC090FFu;
         focused = edit_param == 13;
         break;
-      case 8:
-        label = "Back";
-        accent = 0xFFD0D0u;
-        enabled = true;
-        menu_back = true;
-        break;
       case 9:
         label = "Sus";
         accent = 0x80E0B0u;
@@ -6892,10 +7114,8 @@ static void draw_pad_content(m5gfx::LovyanGFX& d, int pad, int origin_x = 0, int
       focused = edit_param == 11;
       break;
     case 3:
-      label = "Beat";
+      label = "Time";
       accent = 0xE8C040u;
-      enabled = edited.beatAnchorValid();
-      focused = edit_param == 14;
       break;
     case 4:
       trash = true;
@@ -6931,13 +7151,13 @@ static void draw_pad_content(m5gfx::LovyanGFX& d, int pad, int origin_x = 0, int
     default: break;
     }
     if (edit_source_page == performance_page_t::drum && !edit_synth_page && !edit_chop_page
-     && (number == 1 || number == 8)) {
+     && (number == 1 || number == 3 || number == 8)) {
       label = "";
       accent = 0x606068u;
       enabled = false;
       focused = false;
     }
-    const bool chop_locked = chop_edit_control_locked(
+    const bool chop_locked = !edit_timing_page && chop_edit_control_locked(
       edited, number, edit_synth_page, edit_chop_page);
     if (chop_locked) {
       if (!edit_synth_page && !edit_chop_page && number == 2) {
@@ -6950,20 +7170,24 @@ static void draw_pad_content(m5gfx::LovyanGFX& d, int pad, int origin_x = 0, int
     }
     const bool assigned = label[0] || trash;
     const bool pressed = pads[pad].pressed;
-    const bool active = focused || (pressed && !chop_locked);
-    const uint32_t function_bg = menu_back ? 0x483030u : assigned
+    const bool active = focused || (pressed && !chop_locked && !sync_locked && !edge_locked);
+    const uint32_t function_bg = assigned
       ? scale_rgb24(accent, active ? 3 : enabled ? 2 : 1, active ? 8 : enabled ? 9 : 7)
       : 0x18181Eu;
     d.fillRoundRect(x, y, pad_w, cell_h, 6, function_bg);
     d.setFont(&fonts::efontJA_16_b);
     d.setTextSize(1);
     d.setTextDatum(m5gfx::textdatum_t::middle_center);
-    d.setTextColor(active ? 0xFFFFFFu : menu_back ? 0xFFD0D0u : accent, function_bg);
+    d.setTextColor(active ? 0xFFFFFFu : accent, function_bg);
     if (trash) {
       draw_icon(d, icon_t::trash, x + pad_w / 2, y + cell_h / 2, 8,
                 active ? 0xFFFFFFu : accent, function_bg);
     } else {
-      if (edit_chop_page && number == 4) {
+      if (edit_timing_page && (number == 3 || number == 7 || (edited.isChopSlice() && (number == 9 || number == 10)))) {
+        d.drawString(number == 3 ? "Beat" : number == 7 ? label : "Slice", x + pad_w / 2, y + cell_h / 2 - 8);
+        d.drawString(number != 7 ? label : sync_locked ? "—" : enabled ? "ON" : "OFF",
+                     x + pad_w / 2, y + cell_h / 2 + 8);
+      } else if (edit_chop_page && number == 4) {
         d.drawString("TAP", x + pad_w / 2, y + cell_h / 2 - 8);
         d.drawString("CUT", x + pad_w / 2, y + cell_h / 2 + 8);
       } else if (edit_chop_page && number == 8) {
@@ -6988,7 +7212,7 @@ static void draw_pad_content(m5gfx::LovyanGFX& d, int pad, int origin_x = 0, int
       }
     }
     if (focused) { d.fillRect(x + 7, y + cell_h - 5, pad_w - 14, 2, accent); }
-    const uint32_t frame = menu_back ? 0x606078u : assigned
+    const uint32_t frame = assigned
       ? (active ? accent : enabled ? scale_rgb24(accent, 3, 4) : scale_rgb24(accent, 1, 2))
       : 0x282830u;
     d.drawRoundRect(x, y, pad_w, cell_h, 6, frame);
@@ -7443,8 +7667,6 @@ static void draw_pad(int pad)
   d.endWrite();
 }
 
-static constexpr const uint32_t edit_start_color = 0xFF7050u;
-static constexpr const uint32_t edit_end_color   = 0x50A0FFu;
 static constexpr const uint32_t edit_vol_color   = 0x60E080u;
 static constexpr const uint32_t edit_pitch_color = 0xB080FFu;
 static constexpr const uint32_t edit_preview_label_color = 0x70E080u;
@@ -7525,7 +7747,7 @@ static void draw_fn_content(m5gfx::LovyanGFX& d, int fn, int origin_x = 0, int o
       d.setTextDatum(m5gfx::textdatum_t::middle_center);
       d.setTextColor(active ? 0xFFFFFFu
                      : fn == 1 ? menu_ok_label_color : menu_back_label_color, bg);
-      d.drawString(fn == 1 ? "OK" : "EXIT", cx, cy);
+      d.drawString(fn == 1 ? "OK" : (edit_timing_page || edit_synth_page) ? "BACK" : "EXIT", cx, cy);
     }
     return;
   }
@@ -14327,7 +14549,7 @@ static bool fit_chop_groups_to_loop(uint32_t target_loop_msec, bool show_wait)
   return true;
 }
 
-static bool fit_loaded_beat_to_length(uint32_t target_length_msec)
+static bool fit_loaded_beat_to_length(uint32_t target_length_msec, uint32_t target_bpm_x100)
 {
   if (!target_length_msec || !loop_length_fixed || !loop_length_msec) { return false; }
   const uint32_t old_length = loop_length_msec;
@@ -14356,6 +14578,12 @@ static bool fit_loaded_beat_to_length(uint32_t target_length_msec)
     audio_beat.tempo_q8 = (uint16_t)std::clamp<uint64_t>(
       (musical_length * 256u + target_length_msec / 2u)
         / target_length_msec, 32u, 2048u);
+    if (audio_beat.source_bpm_x100 && target_bpm_x100) {
+      audio_beat_runtime_tempo_q16 = (uint32_t)std::clamp<uint64_t>(
+        (((uint64_t)target_bpm_x100 << 16) + audio_beat.source_bpm_x100 / 2u)
+          / audio_beat.source_bpm_x100, 8192u, 524288u);
+      audio_beat.tempo_q8 = (uint16_t)((audio_beat_runtime_tempo_q16 + 128u) >> 8);
+    }
     follow_key_to_chop_tempo(previous_tempo_q8, audio_beat.tempo_q8);
     audio_beat.fitted_length_msec = target_length_msec;
     loop_length_msec = target_length_msec;
@@ -14483,6 +14711,7 @@ static void execute_pending_beat_load(beat_rec_load_mode_t mode)
   const pending_beat_source_t source = pending_beat_source;
   if (source == pending_beat_source_t::none) { return; }
   const uint8_t previous_swing_amount = loop_swing_amount;
+  const uint32_t previous_bpm = transport_bpm_x100();
   beat_rec_snapshot_t snapshot;
   const bool keep_rec = mode != beat_rec_load_mode_t::clear_rec;
   if (keep_rec) { capture_beat_rec(snapshot); }
@@ -14524,7 +14753,7 @@ static void execute_pending_beat_load(beat_rec_load_mode_t mode)
     expand_loaded_audio_beat_toward(snapshot.length_msec);
   }
   if (ok && mode == beat_rec_load_mode_t::keep_current_tempo) {
-    ok = fit_loaded_beat_to_length(snapshot.length_msec);
+    ok = fit_loaded_beat_to_length(snapshot.length_msec, previous_bpm);
   }
   uint8_t detected_swing_amount = previous_swing_amount;
   bool swing_analyzed = false;
@@ -14557,7 +14786,9 @@ static void execute_pending_beat_load(beat_rec_load_mode_t mode)
   // Audio/Pattern and tempo-follow are implementation details after the
   // choice has succeeded. Keep one completion message for the Beat part.
   char completion[32] = {};
-  if (ok && swing_analyzed) {
+  if (ok && audio_beat.source_bpm_x100 && beat_format == beat_format_t::audio) {
+    snprintf(completion, sizeof(completion), "Beat Loaded  %.2f BPM", transport_bpm_x100() / 100.0);
+  } else if (ok && swing_analyzed) {
     snprintf(completion, sizeof(completion), "Beat Loaded  SWING %u%%",
              (unsigned)detected_swing_amount);
   }
@@ -14798,7 +15029,10 @@ static void assign_pending_wav_to_pad(uint8_t pad)
                         error, sizeof(error), beat_target);
   char msg[48];
   if (ok) {
-    snprintf(msg, sizeof(msg), "Assigned P%u", (unsigned)pad_display_number(pad));
+    const uint16_t bpm = beat_target ? 0 : sampler_pool_t::slot[pad].source_bpm_x100;
+    const unsigned label = pad_display_number(pad);
+    if (bpm) { snprintf(msg, sizeof(msg), "Assigned P%u  %.2f BPM", label, bpm / 100.0); }
+    else { snprintf(msg, sizeof(msg), "Assigned P%u", label); }
     save_resume_kit();
   } else {
     snprintf(msg, sizeof(msg), "%s", error[0] ? error : "Assign failed");
@@ -16206,7 +16440,7 @@ static uint16_t sample_sustain_auto_release_ms(const sample_slot_t& slot,
                                                uint32_t sustain_start,
                                                uint32_t sustain_end)
 {
-  const uint16_t pitch_q8 = slot.samplerPlaybackPitchQ8();
+  const uint16_t pitch_q8 = sample_playback_pitch(slot);
   if (slot.sample_rate == 0 || pitch_q8 == 0 || sustain_end <= sustain_start) {
     return 0;
   }
@@ -17990,7 +18224,7 @@ static void preview_edit_pad(void)
                           slot.loop_enabled && slot.loop_whole_sample,
                           slot.reverse,
                           mixer_scaled_volume_q8(mixer_part_t::beat, slot.volume_q8),
-                          slot.samplerPlaybackPitchQ8());
+                          sample_playback_pitch(slot));
   } else {
     play_sample_once(edit_pad);
   }
@@ -18051,7 +18285,7 @@ static void preview_edit_transport(bool press)
                             slot.playFrames(), slot.sample_rate, whole_loop,
                             slot.reverse,
                             mixer_scaled_volume_q8(mixer_part_t::beat, slot.volume_q8),
-                            slot.samplerPlaybackPitchQ8());
+                            sample_playback_pitch(slot));
       edit_beat_preview_repeat_active = slot.loop_enabled && !slot.loop_whole_sample;
       edit_beat_preview_next_msec = edit_beat_preview_repeat_active
         ? M5.millis() + sample_loop_interval_ms(slot) : 0;
@@ -18094,7 +18328,7 @@ static void service_edit_beat_preview(uint32_t now)
   sampler_audio_t::play((uint8_t)edit_pad, slot.pcm + slot.playStart(),
                         slot.playFrames(), slot.sample_rate, false, slot.reverse,
                         mixer_scaled_volume_q8(mixer_part_t::beat, slot.volume_q8),
-                        slot.samplerPlaybackPitchQ8());
+                        sample_playback_pitch(slot));
   edit_beat_preview_next_msec = now + sample_loop_interval_ms(slot);
 }
 
@@ -18202,6 +18436,14 @@ static void request_edit_target_draw(void)
   request_all_fn_draw();
 }
 
+static void refresh_edit_slice_waveforms()
+{
+  for (uint8_t i = 0; i < def::pad::pad_count; ++i) {
+    if (edit_slice_wave_dirty & (1u << i)) { sampler_pool_t::refreshWaveform(i); }
+  }
+  edit_slice_wave_dirty = 0;
+}
+
 static void update_sustain_after_trim(uint8_t pad)
 {
   auto& slot = sampler_pool_t::slot[pad];
@@ -18292,6 +18534,12 @@ static void enter_edit(int pad)
   edit_pad = pad;
   edit_source_page = source_page;
   edit_preview_transport_active = false;
+  if (old != pad || source_page == performance_page_t::drum) {
+    if (edit_timing_page) { edit_param = 0; }
+    edit_timing_page = false;
+    edit_slice_preview_start = UINT32_MAX;
+    refresh_edit_slice_waveforms();
+  }
   if (old < 0) {
     edit_param = 0;
     edit_synth_page = false;
@@ -18361,6 +18609,8 @@ static void exit_edit(bool show_processing)
                            && edit_trim_changed && !loop_playing;
   const bool owns_processing = show_processing && needs_analysis && !processing_screen_visible;
   if (owns_processing) { begin_edit_processing("ANALYZING"); }
+  refresh_edit_slice_waveforms();
+  edit_slice_preview_start = UINT32_MAX;
   if (edit_chop_tap_cut_active && old >= 0) { sampler_audio_t::stop((uint8_t)old); }
   edit_trim_reset_control_pad = -1;
   edit_trim_reset_done = false;
@@ -18378,6 +18628,7 @@ static void exit_edit(bool show_processing)
   edit_trim_changed = false;
   edit_synth_page = false;
   edit_chop_page = false;
+  edit_timing_page = false;
   edit_chop_preview_plan_valid = false;
   edit_chop_preview_count = 0;
   edit_chop_preview_index = 0;
@@ -18398,9 +18649,13 @@ static void exit_edit(bool show_processing)
 static void edit_value_add(int diff)
 {
   if (edit_pad < 0 || edit_pad >= (int)def::pad::pad_count) { return; }
-  if (edit_chop_page) { return; }
+  if (edit_chop_page || edit_param == edit_param_beat_sync) { return; }
   auto& slot = edit_sample_slot();
   if (!slot.isValid()) { return; }
+  if (edit_timing_page && (edit_param == edit_param_slice_start || edit_param == edit_param_slice_end)) {
+    adjust_chop_edit_edge(diff);
+    return;
+  }
   if (chop_edit_parameter_locked(slot, edit_param)) {
     slot.choke_enabled = true;
     edit_notice = edit_notice_t::chop_timing_locked;
@@ -18663,6 +18918,7 @@ static void commit_edit(void)
   if (owns_processing) { begin_edit_processing(analyze_now ? "ANALYZING" : "SAVING"); }
 
   exit_edit(false);
+  bool saved = true;
   if (valid_pad) {
     if (loop_playing) {
       // SD writes can block for milliseconds. Preserve the performance first
@@ -18671,10 +18927,11 @@ static void commit_edit(void)
       session_save_pending_page = page;
     } else {
       if (owns_processing) { update_edit_processing("SAVING"); }
-      if (save_session_sound_pad(page, (uint8_t)pad)) { save_resume_kit(); }
+      saved = save_session_sound_pad(page, (uint8_t)pad) && save_resume_kit();
     }
   }
   if (owns_processing) { finish_edit_processing(); }
+  if (!saved) { show_status_message("Sample save failed", 2000, true); }
 }
 
 static void service_pending_session_save(void)
@@ -18792,6 +19049,72 @@ struct chop_onset_t {
 // committing Chop, never in the live audio path.  It intentionally measures
 // attacks rather than absolute loudness so a lo-fi microphone capture can
 // still reveal kick, snare and phrase heads.
+static void adjust_chop_edit_edge(int steps)
+{
+  if (loop_playing || !steps) { return; }
+  const auto edge = chop_edit_edge((uint8_t)edit_pad, edit_param == edit_param_slice_start);
+  if (!edge.editable()) { return; }
+  auto& left = sampler_pool_t::slot[edge.left];
+  auto& right = sampler_pool_t::slot[edge.right];
+  const uint32_t step = std::max<uint32_t>(1, right.sample_rate / 1000u);
+  const uint32_t boundary = (uint32_t)std::clamp<int64_t>(
+    (int64_t)edge.frame + (int64_t)steps * step, edge.minimum, edge.maximum);
+  if (boundary == edge.frame) { return; }
+
+  const uint32_t left_start = chop_asset_offset(left);
+  const uint32_t right_start = chop_asset_offset(right);
+  const uint32_t right_end = right_start + right.playEnd();
+  const uint32_t prior_anchor = right_start + right.beat_anchor_frame;
+  const uint32_t overlap = step * 8u;
+  const uint32_t search = step * 2u;
+  const auto& asset = *left.asset;
+  const uint32_t first_target = boundary - std::min(boundary - left_start, overlap);
+  const uint32_t first = find_chop_zero_near(asset.pcm, asset.frames,
+    first_target, std::max(left_start, first_target - std::min(first_target, search)),
+    std::min(boundary - 1u, first_target + search), search);
+  const uint32_t last_target = std::min(right_end - 1u, boundary + overlap);
+  const uint32_t last = find_chop_zero_near(asset.pcm, asset.frames,
+    last_target, std::max(boundary + 1u, last_target - std::min(last_target, search)),
+    std::min(right_end, last_target + search), search);
+
+  stop_edit_preview_if_playing();
+  edit_slice_preview_start = UINT32_MAX;
+  stop_sample_grid_loop(edge.left);
+  stop_sample_grid_loop(edge.right);
+  left.frames = left.end_frame = last - left_start;
+  left.beat_anchor_frame = std::min(left.beat_anchor_frame, left.frames - 1u);
+  right.pcm = asset.pcm + first;
+  right.start_frame = 0;
+  right.frames = right.end_frame = right_end - first;
+  right.chop_boundary_frame = boundary - first;
+  right.beat_anchor_frame = prior_anchor == edge.frame ? right.chop_boundary_frame
+    : std::clamp(prior_anchor, first, right_end - 1u) - first;
+  edit_slice_wave_dirty |= (1u << edge.left) | (1u << edge.right);
+  invalidate_sample_pad_grid_cache(edge.left);
+  invalidate_sample_pad_grid_cache(edge.right);
+  invalidate_loop_timeline_cache();
+  request_wave_draw();
+}
+
+static bool preview_chop_edit_edge(void)
+{
+  if (loop_playing) { return false; }
+  const auto edge = chop_edit_edge((uint8_t)edit_pad, edit_param == edit_param_slice_start);
+  if (!edge.editable()) { return false; }
+  const auto& slot = edit_sample_slot_const();
+  const auto& left = sampler_pool_t::slot[edge.left];
+  const auto& right = sampler_pool_t::slot[edge.right];
+  const uint32_t context = slot.sample_rate * 350u / 1000u;
+  const uint32_t start = edge.frame - std::min(context, edge.frame - chop_asset_offset(left));
+  const uint32_t end = std::min(edge.frame + context, chop_asset_offset(right) + right.playEnd());
+  if (!sampler_audio_t::play((uint8_t)edit_pad, slot.asset->pcm + start, end - start,
+    slot.sample_rate, false, false, mixer_scaled_volume_q8(mixer_part_t::sampler, slot.volume_q8),
+    sample_playback_pitch(slot))) { return false; }
+  edit_preview_transport_active = false;
+  edit_slice_preview_start = start;
+  return true;
+}
+
 static uint16_t collect_chop_onsets(const int16_t* pcm, uint32_t frames,
                                     uint32_t sample_rate, chop_onset_t* out,
                                     uint16_t capacity)
@@ -21456,6 +21779,13 @@ static void service_music_key_analysis(void)
     processing_screen_visible = false;
     music_load_processing = false;
     ui_surface_exclusive = false;
+    const uint16_t bpm = sampler_music_player_t::sourceBpmX100();
+    if (bpm && player_state == sampler_music_player_t::state_t::ready) {
+      music_detected_beat_period_ms = (24000000u + bpm / 2u) / bpm;
+      music_detected_cycle_output_frames = (uint32_t)(
+        (24000000ull * sampler_audio_t::sample_rate + bpm / 2u) / bpm);
+      if (fit_current_beat_to_music_cycle(music_detected_beat_period_ms)) { save_resume_kit(); }
+    }
     draw_all();
     show_status_message(player_state == sampler_music_player_t::state_t::error
       ? "Music Load Failed" : "Music Loaded", 2200, false);
@@ -21524,6 +21854,17 @@ static void service_music_key_analysis(void)
       }
     }
   }
+  const uint16_t tagged_bpm = sampler_music_player_t::sourceBpmX100();
+  if (tagged_bpm && sample_rate) {
+    const uint64_t quarter_q16 = (6000000ull * sample_rate << 16) / tagged_bpm;
+    // Retain the detected phrase length but lock the pulse to the file's BPM.
+    // Without usable rhythmic evidence, use a four-beat cycle.
+    uint32_t quarters = beat.period_frames_q16 ? 1 : 4;
+    while (quarters < 32 && beat.period_frames_q16 > quarter_q16 * quarters * 3 / 2) {
+      quarters *= 2;
+    }
+    beat.period_frames_q16 = quarter_q16 * quarters;
+  }
   music_detected_beat_period_ms = beat.period_frames_q16
     ? (uint32_t)((beat.period_frames_q16 * 1000u
                  + ((uint64_t)sample_rate << 15))
@@ -21553,6 +21894,14 @@ static void service_music_key_analysis(void)
   if (result.valid) {
     set_harmony_key(result.key);
     reset_harmony_tuning();
+  }
+  if (tagged_bpm) {
+    if (result.valid) {
+      snprintf(message, sizeof(message), "Key:%s / BPM:%.2f", key_names[result.key], tagged_bpm / 100.0);
+    } else {
+      snprintf(message, sizeof(message), "BPM:%.2f", tagged_bpm / 100.0);
+    }
+  } else if (result.valid) {
     if (music_detected_beat_period_ms != 0) {
       snprintf(message, sizeof(message), "Key:%s / Loop: %.1fs",
                key_names[result.key], music_detected_beat_period_ms / 1000.0);
@@ -21852,6 +22201,7 @@ static bool chop_edit_sample(void)
     chopped.chop_slice_count = chop_count;
     chopped.chop_native_loop_msec = native_loop_msec;
     chopped.chop_tempo_q8 = 256;
+    chopped.chop_boundary_frame = chopped.beat_anchor_frame;
     draw_recording_processing_frame("CHOPPING");
     M5.delay(1);
   }
@@ -21916,6 +22266,44 @@ static void handle_edit_function_pad(int pad)
   auto confirmed = [now](edit_notice_t action) {
     return edit_notice == action && (int32_t)(edit_notice_until_msec - now) > 0;
   };
+  if (edit_timing_page) {
+    const bool edge_button = number == 9 || number == 10;
+    if (edge_button) {
+      if (!chop_edge_editable((uint8_t)edit_pad, number == 9)) { return; }
+    } else if (number != 3 && (number != 7 || !slot.beatSyncAvailable())) { return; }
+    if (loop_playing) {
+      show_edit_notice(edit_notice_t::stop_loop_to_edit_sample, edit_notice_duration_msec);
+      return;
+    }
+    if (edge_button) {
+      stop_edit_preview_if_playing();
+      edit_slice_preview_start = UINT32_MAX;
+      edit_param = number == 9 ? edit_param_slice_start : edit_param_slice_end;
+    } else if (number == 3) {
+      if (edit_slice_preview_start != UINT32_MAX) { stop_edit_preview_if_playing(); }
+      edit_slice_preview_start = UINT32_MAX;
+      if (mark_edit_beat_anchor_from_preview()) { return; }
+      if (edit_param == 14) {
+        slot.beat_anchor_enabled = !slot.beat_anchor_enabled;
+        if (slot.beat_anchor_enabled && !slot.beatAnchorValid()) {
+          slot.beat_anchor_frame = slot.playStart();
+        }
+      }
+      edit_param = 14;
+    } else {
+      stop_edit_preview_if_playing();
+      slot.beat_sync_enabled = !slot.beat_sync_enabled;
+      edit_param = edit_param_beat_sync;
+    }
+    invalidate_sample_pad_grid_cache((uint8_t)edit_pad);
+    invalidate_loop_timeline_cache();
+    edit_notice = edit_notice_t::none;
+    edit_notice_until_msec = 0;
+    edit_value_compact_visible = false;
+    request_edit_target_draw();
+    update_all_leds();
+    return;
+  }
   if (chop_edit_control_locked(slot, number, edit_synth_page, edit_chop_page)) {
     slot.choke_enabled = true;
     show_edit_notice(edit_notice_t::chop_timing_locked, edit_notice_duration_msec);
@@ -21997,10 +22385,6 @@ static void handle_edit_function_pad(int pad)
     case 5: edit_param = 12; break;
     case 6: edit_param = 9; break;
     case 7: edit_param = 13; break;
-    case 8:
-      edit_synth_page = false;
-      edit_param = 0;
-      break;
     case 9: edit_param = 10; break;
     case 10: edit_param = 7; break;
     case 11: edit_param = 8; break;
@@ -22046,17 +22430,10 @@ static void handle_edit_function_pad(int pad)
     break;
   case 3:
     if (edit_source_page == performance_page_t::drum) { return; }
-    if (mark_edit_beat_anchor_from_preview()) { return; }
-    if (edit_param == 14) {
-      slot.beat_anchor_enabled = !slot.beat_anchor_enabled;
-      if (slot.beat_anchor_enabled && !slot.beatAnchorValid()) {
-        slot.beat_anchor_frame = slot.playStart();
-      }
-      invalidate_sample_pad_grid_cache((uint8_t)edit_pad);
-      invalidate_loop_timeline_cache();
-    } else {
-      edit_param = 14;
-    }
+    edit_timing_page = true;
+    edit_slice_wave_pcm = nullptr;
+    edit_param = edit_param_beat_sync;
+    update_all_leds();
     break;
   case 4:
     if (!confirmed(edit_notice_t::confirm_delete)) {
@@ -23892,7 +24269,7 @@ static bool trigger_anchor_synced_pad(int pad, bool queue_future = true,
   // beyond that window, use the next grid instead of skipping the attack.
   if (elapsed <= std::max<uint32_t>(pre_roll_ms + 24, 32u)) {
     const uint32_t source_frames = (uint32_t)(((uint64_t)elapsed * slot.sample_rate
-                                             * slot.samplerPlaybackPitchQ8())
+                                             * sample_playback_pitch(slot))
                                             / (1000u * 256u));
     sample_voice_live[pad] = true;
     sample_sounding_layer[pad] = live_layer;
@@ -25458,7 +25835,7 @@ static void service_pad_repeat(uint32_t now)
 
 static uint32_t sample_render_frames(const sample_slot_t& slot, uint32_t out_rate)
 {
-  const uint16_t pitch_q8 = slot.samplerPlaybackPitchQ8();
+  const uint16_t pitch_q8 = sample_playback_pitch(slot);
   if (!slot.isValid() || slot.playFrames() == 0 || slot.sample_rate == 0 || pitch_q8 == 0) { return 0; }
   uint64_t frames = (uint64_t)slot.playFrames() * out_rate * 256u;
   frames /= (uint64_t)slot.sample_rate * pitch_q8;
@@ -25471,7 +25848,7 @@ static int32_t sample_render_at(const sample_slot_t& slot, uint32_t out_index, u
   uint32_t play_frames = slot.playFrames();
   if (!slot.isValid() || play_frames == 0 || out_rate == 0) { return 0; }
   uint64_t pos_fp = (((uint64_t)out_index * slot.sample_rate
-                    * slot.samplerPlaybackPitchQ8()) << 16)
+                    * sample_playback_pitch(slot)) << 16)
                   / ((uint64_t)out_rate << 8);
   uint32_t idx = (uint32_t)(pos_fp >> 16);
   if (idx >= play_frames) { return 0; }
@@ -25992,7 +26369,7 @@ static void service_edit_trim_reset_hold(uint32_t now)
 {
   const int control_pad = edit_trim_reset_control_pad;
   if (control_pad < 0 || edit_trim_reset_done) { return; }
-  if (edit_pad < 0 || edit_synth_page || edit_chop_page
+  if (edit_pad < 0 || edit_synth_page || edit_chop_page || edit_timing_page
    || control_pad >= (int)def::pad::pad_count || !pads[control_pad].pressed) {
     edit_trim_reset_control_pad = -1;
     cancel_hold_progress(hold_progress_kind_t::edit_trim_reset);
@@ -26617,7 +26994,7 @@ static void pad_press(int pad, uint8_t velocity) {
   if (post_chop_prompt_active) { dismiss_post_chop_prompt(); }
   if (edit_pad >= 0) {
     const uint8_t number = pad_display_number((uint8_t)pad);
-    const bool trim_reset_control = !edit_synth_page && !edit_chop_page
+    const bool trim_reset_control = !edit_synth_page && !edit_chop_page && !edit_timing_page
                                  && !edit_sample_slot_const().isChopSlice()
                                  && (number == 9 || number == 10);
     handle_edit_function_pad(pad);
@@ -28994,7 +29371,9 @@ static void handle_fn_button(int fn, bool press)
     if (!press) {
       // Chop preview is a one-shot slice audition. Releasing PLAY must not
       // route through the normal Hold/Repeat preview transport.
-      if (fn == 0 && !edit_chop_page) { preview_edit_transport(false); }
+      if (fn == 0 && !edit_chop_page && edit_slice_preview_start == UINT32_MAX) {
+        preview_edit_transport(false);
+      }
       request_fn_draw(fn);
       return;
     }
@@ -29022,8 +29401,27 @@ static void handle_fn_button(int fn, bool press)
       edit_notice = edit_notice_t::none;
       edit_notice_until_msec = 0;
       request_edit_target_draw();
+    } else if ((edit_timing_page || edit_synth_page) && fn == 2) {
+      stop_edit_preview_if_playing();
+      edit_slice_preview_start = UINT32_MAX;
+      edit_timing_page = false;
+      edit_synth_page = false;
+      edit_param = 0;
+      refresh_edit_slice_waveforms();
+      edit_notice = edit_notice_t::none;
+      edit_notice_until_msec = 0;
+      edit_value_compact_visible = false;
+      request_edit_target_draw();
+      update_all_leds();
     } else if (fn == 0) {
-      if (!stop_edit_preview_if_playing()) { preview_edit_transport(true); }
+      if (!stop_edit_preview_if_playing()) {
+        edit_slice_preview_start = UINT32_MAX;
+        if (edit_timing_page && (edit_param == edit_param_slice_start || edit_param == edit_param_slice_end)) {
+          preview_chop_edit_edge();
+        } else {
+          preview_edit_transport(true);
+        }
+      }
     } else if (fn == 1) {
       // commit_edit() closes EDIT immediately. Its later release still
       // belongs to OK and must not toggle the newly revealed part's Mute.
@@ -29819,6 +30217,7 @@ static bool load_audio_memory_to_pad(uint8_t pad, const char* source_path, const
         : sampler_pool_t::loadPcmOwned(pad, display_name ? display_name : "", pcm,
                                        frames, sampler_audio_t::sample_rate));
     if (!ok && pcm) { free(pcm); }
+    if (ok && !beat_target) { sampler_pool_t::slot[pad].source_bpm_x100 = read_source_tempo(data, size); }
     sampler_pool_t::setProgressCallback(nullptr);
     return ok;
   }
@@ -29827,6 +30226,7 @@ static bool load_audio_memory_to_pad(uint8_t pad, const char* source_path, const
     : beat_target
     ? beat_pool_t::loadWav(pad, display_name ? display_name : "", data, size)
     : sampler_pool_t::loadWav(pad, display_name ? display_name : "", data, size);
+  if (ok && !beat_target && !ktsynth) { sampler_pool_t::slot[pad].source_bpm_x100 = read_source_tempo(data, size); }
   sampler_pool_t::setProgressCallback(nullptr);
   return ok;
 }
@@ -30140,6 +30540,7 @@ static void clear_audio_beat(void)
   audio_beat.volume_q8 = volume_q8_from_20_percent_step(4);
   audio_beat.loop_repeats = 2;
   audio_beat.tempo_q8 = 256;
+  audio_beat.source_bpm_x100 = 0;
   audio_beat_runtime_tempo_q16 = 0;
   audio_beat.fitted_length_msec = 0;
   audio_beat.name[0] = 0;
@@ -30152,7 +30553,8 @@ static void clear_audio_beat(void)
 
 static void install_audio_beat_pcm(int16_t* pcm, uint32_t frames, uint32_t sample_rate,
                                         const char* display_name, const char* file_path,
-                                        uint8_t loop_repeats, bool auto_detect_key = false)
+                                        uint8_t loop_repeats, bool auto_detect_key = false,
+                                        uint16_t source_bpm_x100 = 0)
 {
   const uint32_t previous_loop_length = loop_length_fixed ? loop_length_msec : 0;
   last_auto_beat_key = -1;
@@ -30175,6 +30577,7 @@ static void install_audio_beat_pcm(int16_t* pcm, uint32_t frames, uint32_t sampl
   audio_beat.sample_rate = sample_rate;
   audio_beat.loop_repeats = loop_repeats;
   audio_beat.tempo_q8 = 256;
+  audio_beat.source_bpm_x100 = source_bpm_x100;
   audio_beat_runtime_tempo_q16 = 0;
   audio_beat.fitted_length_msec = 0;
   snprintf(audio_beat.name, sizeof(audio_beat.name), "%s", display_name ? display_name : "Audio Beat");
@@ -30302,6 +30705,7 @@ static bool load_audio_beat_file(const char* path, const char* display_name)
     return false;
   }
   bool ok = false;
+  const uint16_t source_bpm_x100 = read_source_tempo(&stream);
   if (has_lower_suffix(path, ".mp3")) {
     int16_t* pcm = nullptr;
     uint32_t frames = 0;
@@ -30315,7 +30719,7 @@ static bool load_audio_beat_file(const char* path, const char* display_name)
         audio_beat_pcm_budget_bytes(), &pcm, &frames, draw_busy_status_dots_tick);
     }
     if (result == mp3_decode_result_t::ok && frames >= sampler_audio_t::sample_rate / 2) {
-      install_audio_beat_pcm(pcm, frames, sampler_audio_t::sample_rate, display_name, path, 1, true);
+      install_audio_beat_pcm(pcm, frames, sampler_audio_t::sample_rate, display_name, path, 1, true, source_bpm_x100);
       ok = true;
     } else {
       free(pcm);
@@ -30351,7 +30755,7 @@ static bool load_audio_beat_file(const char* path, const char* display_name)
           free(pcm);
           set_audio_beat_error("Audio Beat read failed");
         } else {
-          install_audio_beat_pcm(pcm, frames, target_rate, display_name, path, 1, true);
+          install_audio_beat_pcm(pcm, frames, target_rate, display_name, path, 1, true, source_bpm_x100);
           ok = true;
         }
       }
@@ -30937,7 +31341,10 @@ static bool prepare_audio_tap_tempo(void)
   const uint8_t repeats = std::max<uint8_t>(1, audio_beat.loop_repeats);
   const uint32_t cycle_length = std::max<uint32_t>(loop_min_length_ms,
     loop_length_msec / repeats);
-  beat_tempo_bpm_x2 = infer_pattern_bpm_x2(cycle_length);
+  beat_tempo_bpm_x2 = audio_beat.source_bpm_x100
+    ? (uint16_t)(((uint64_t)audio_beat.source_bpm_x100 * audio_beat_tempo_q16()
+                  + (25u << 16)) / (50u << 16))
+    : infer_pattern_bpm_x2(cycle_length);
   if (!beat_tempo_reference_bpm_x2) {
     beat_tempo_reference_bpm_x2 = beat_tempo_bpm_x2;
     beat_tempo_reference_base_length_msec = cycle_length;
@@ -32755,15 +33162,48 @@ static void save_loop_as_bgm(void)
   show_status_message(ok ? "Audio Beat saved" : "Beat save failed", 2000, false);
 }
 
+static bool has_shared_chop_source(const sample_slot_t& slot)
+{
+  if (!slot.asset || !slot.asset->isValid()) { return false; }
+  if (slot.asset->chop_session_id) { return true; }
+  for (const auto& other : sampler_pool_t::slot) {
+    if (&other != &slot && other.isValid() && other.asset == slot.asset
+     && (other.isChopSlice() || slot.isChopSlice())) { return true; }
+  }
+  return false;
+}
+
+static bool save_session_chop_source(sample_slot_t& slot, char* path, size_t path_size)
+{
+  auto& asset = *slot.asset;
+  uint16_t id = asset.chop_session_id;
+  if (!id) {
+    for (id = 1; id <= def::pad::pad_count; ++id) {
+      const bool in_use = std::any_of(std::begin(sampler_pool_t::slot), std::end(sampler_pool_t::slot),
+        [id](const auto& pad) { return pad.asset && pad.asset->chop_session_id == id; });
+      if (!in_use) { break; }
+    }
+  }
+  snprintf(path, path_size, "%s/chop%02u.wav", sampler_session_dir, (unsigned)id);
+  if (!asset.chop_session_id) {
+    if (!ensure_sampler_sd_dirs()
+     || !save_pcm_as_wav(kp::storage_sd, path, asset.pcm, asset.frames, slot.sample_rate)) { return false; }
+    asset.chop_session_id = id;
+  }
+  return true;
+}
+
 static bool save_session_pad(uint8_t pad)
 {
   if (pad >= def::pad::pad_count) { return false; }
   auto& slot = sampler_pool_t::slot[pad];
   if (!slot.isValid() || !ensure_sampler_sd_dirs()) { return false; }
   char path[80];
-  snprintf(path, sizeof(path), "%s/pad%02u.wav", sampler_session_dir, (unsigned)(pad + 1));
-  if (!save_pcm_as_wav(kp::storage_sd, path, slot.pcm, slot.frames, slot.sample_rate)) {
-    return false;
+  if (has_shared_chop_source(slot)) {
+    if (!save_session_chop_source(slot, path, sizeof(path))) { return false; }
+  } else {
+    snprintf(path, sizeof(path), "%s/pad%02u.wav", sampler_session_dir, (unsigned)(pad + 1));
+    if (!save_pcm_as_wav(kp::storage_sd, path, slot.pcm, slot.frames, slot.sample_rate)) { return false; }
   }
   snprintf(slot.file_path, sizeof(slot.file_path), "%s", path);
   return true;
@@ -32800,22 +33240,32 @@ static bool make_kit_asset_directory(kp::storage_base_t& storage, const char* ki
 
 static void save_chop_metadata(JsonObject object, const sample_slot_t& slot)
 {
+  if (slot.source_bpm_x100) {
+    object["sourceBpmX100"] = slot.source_bpm_x100;
+    object["beatSyncEnabled"] = slot.beat_sync_enabled;
+  }
   if (!slot.isChopSlice()) { return; }
   object["chopGroup"] = slot.chop_group_id;
   object["chopIndex"] = slot.chop_slice_index;
   object["chopCount"] = slot.chop_slice_count;
   object["chopNativeLoopMs"] = slot.chop_native_loop_msec;
   object["chopTempoQ8"] = slot.chop_tempo_q8;
+  if (slot.chop_boundary_frame < slot.frames) { object["chopBoundaryFrame"] = slot.chop_boundary_frame; }
 }
 
 static void load_chop_metadata(JsonObjectConst object, sample_slot_t& slot)
 {
+  const uint16_t bpm = object["sourceBpmX100"] | slot.source_bpm_x100;
+  slot.source_bpm_x100 = bpm >= 2000 && bpm <= 48000 ? bpm : 0;
+  slot.beat_sync_enabled = object["beatSyncEnabled"] | true;
   slot.chop_group_id = object["chopGroup"] | 0u;
   slot.chop_slice_index = object["chopIndex"] | 0u;
   slot.chop_slice_count = object["chopCount"] | 0u;
   slot.chop_native_loop_msec = object["chopNativeLoopMs"] | 0u;
   slot.chop_tempo_q8 = std::clamp<uint16_t>(object["chopTempoQ8"] | 256u,
                                              128u, 512u);
+  const uint32_t cut = object["chopBoundaryFrame"] | UINT32_MAX;
+  slot.chop_boundary_frame = cut < slot.frames ? cut : UINT32_MAX;
   if (!slot.isChopSlice() || slot.chop_slice_index >= slot.chop_slice_count) {
     slot.chop_group_id = 0;
     slot.chop_slice_index = 0;
@@ -32993,11 +33443,27 @@ static bool save_kit_to_storage(kp::storage_base_t& storage, const char* path)
   doc["resume"] = is_resume;
   if (!is_resume) { doc["assets"] = asset_dir; }
   JsonArray samples = doc["samples"].to<JsonArray>();
+  const sample_asset_t* written_chop_assets[def::pad::pad_count] = {};
   for (int i = 0; i < (int)def::pad::pad_count; ++i) {
     auto& slot = sampler_pool_t::slot[i];
     if (!slot.isValid()) { continue; }
     std::string file = slot.file_path;
-    if (!is_resume) {
+    const bool shared_chop = has_shared_chop_source(slot);
+    if (shared_chop && is_resume) {
+      char asset_path[80];
+      if (!save_session_chop_source(slot, asset_path, sizeof(asset_path))) { return false; }
+      file = asset_path;
+    } else if (shared_chop) {
+      int owner = 0;
+      while (owner < i && written_chop_assets[owner] != slot.asset) { ++owner; }
+      char asset_path[128];
+      snprintf(asset_path, sizeof(asset_path), "%s/chop%02d.wav", asset_dir.c_str(), owner + 1);
+      if (owner == i) {
+        if (!save_pcm_as_wav(storage, asset_path, slot.asset->pcm, slot.asset->frames, slot.sample_rate)) { return false; }
+        written_chop_assets[i] = slot.asset;
+      }
+      file = asset_path;
+    } else if (!is_resume) {
       char asset_path[128];
       snprintf(asset_path, sizeof(asset_path), "%s/pad%02d.wav", asset_dir.c_str(), i + 1);
       if (!save_pcm_as_wav(storage, asset_path, slot.pcm, slot.frames, slot.sample_rate)) { return false; }
@@ -33007,6 +33473,11 @@ static bool save_kit_to_storage(kp::storage_base_t& storage, const char* path)
     s["internalPad"] = i;
     s["name"] = slot.name;
     s["file"] = file;
+    if (shared_chop) {
+      s["assetOffsetFrames"] = chop_asset_offset(slot);
+      s["sliceFrames"] = slot.frames;
+      if (is_resume) { s["chopSessionId"] = slot.asset->chop_session_id; }
+    }
     s["start"] = slot.start_frame;
     s["end"] = slot.end_frame;
     s["volume"] = slot.volume_q8;
@@ -33104,6 +33575,8 @@ static bool save_kit_to_storage(kp::storage_base_t& storage, const char* path)
   audio_beat_data["volume"] = audio_beat.volume_q8;
   audio_beat_data["repeats"] = audio_beat.loop_repeats;
   audio_beat_data["tempoQ8"] = audio_beat.tempo_q8;
+  if (audio_beat.source_bpm_x100) { audio_beat_data["sourceBpmX100"] = audio_beat.source_bpm_x100; }
+  if (audio_beat_runtime_tempo_q16) { audio_beat_data["tempoQ16"] = audio_beat_runtime_tempo_q16; }
   audio_beat_data["fittedLengthMs"] = audio_beat.fitted_length_msec;
   JsonArray sections = loop["sections"].to<JsonArray>();
   for (uint8_t section_index = 0; section_index < loop_section_count; ++section_index) {
@@ -33582,6 +34055,35 @@ static bool load_project_file(const char* path)
   return loaded;
 }
 
+static bool load_project_chop_source(uint8_t pad, const char* name, const char* file,
+                                     uint32_t offset, uint32_t frames)
+{
+  kp::storage_read_stream_t stream;
+  if (!kp::storage_sd.openReadStream(file, &stream)) { return false; }
+  audio_beat_wav_stream_t info;
+  bool ok = parse_audio_beat_wav_stream(&stream, &info)
+    && info.audio_format == 1 && info.bits_per_sample == 16 && info.channels == 1
+    && info.frames <= info.sample_rate * sampler_pool_t::max_sample_sec
+    && offset < info.frames && frames >= 16 && frames <= info.frames - offset
+    && info.frames * sizeof(int16_t) <= sampler_pool_t::freeBytes();
+  int16_t* pcm = ok ? audio_pcm_alloc(info.frames * sizeof(int16_t)) : nullptr;
+  ok = pcm && kp::storage_sd.seekStream(&stream, info.data_offset);
+  for (uint32_t first = 0; ok && first < info.frames;) {
+    const uint32_t count = std::min<uint32_t>(4096, info.frames - first);
+    ok = read_audio_beat_stream_bytes(&stream, reinterpret_cast<uint8_t*>(pcm + first),
+                                      count * sizeof(int16_t));
+    first += count;
+    draw_busy_status_dots_tick();
+  }
+  kp::storage_sd.closeReadStream(&stream);
+  if (!ok || !sampler_pool_t::loadPcmOwnedPreserved(pad, name, pcm, info.frames, info.sample_rate)) {
+    free(pcm);
+    return false;
+  }
+  auto& slot = sampler_pool_t::slot[pad];
+  return sampler_pool_t::loadSharedSlice(pad, name, slot.asset, offset, frames, info.sample_rate);
+}
+
 static bool load_kit_from_storage(kp::storage_base_t& storage, const char* path, bool allow_sd_assets)
 {
   if (!path || !storage.beginStorage()) { return false; }
@@ -33658,6 +34160,8 @@ static bool load_kit_from_storage(kp::storage_base_t& storage, const char* path,
     }
   };
   JsonArray samples = doc["samples"].as<JsonArray>();
+  struct loaded_chop_source_t { const char* file; sample_asset_t* asset; uint32_t rate; };
+  std::vector<loaded_chop_source_t> loaded_chop_sources;
   for (JsonObject s : samples) {
     draw_startup_loading_frame(is_resume ? "RESTORING SOUNDS" : "LOADING SOUNDS");
     int pad = s["internalPad"] | -1;
@@ -33699,12 +34203,40 @@ static bool load_kit_from_storage(kp::storage_base_t& storage, const char* path,
       continue;
     }
     if (!kp::storage_sd.beginStorage()) { continue; }
-    int audio_size = kp::storage_sd.getFileSize(file);
-    if (audio_size <= 4 || audio_size > 3200 * 1024) { continue; }
-    uint8_t* audio_data = temp_alloc((size_t)audio_size);
-    if (!audio_data) { continue; }
-    int audio_len = kp::storage_sd.loadFromFileToMemory(file, audio_data, (size_t)audio_size);
-    if (audio_len > 4 && load_audio_memory_to_pad((uint8_t)pad, file, s["name"] | "", audio_data, audio_len)) {
+    const char* name = s["name"] | "";
+    bool loaded = false;
+    if (!s["sliceFrames"].isNull()) {
+      const uint32_t offset = s["assetOffsetFrames"] | UINT32_MAX;
+      const uint32_t frames = s["sliceFrames"] | 0u;
+      const auto prior = std::find_if(loaded_chop_sources.begin(), loaded_chop_sources.end(),
+        [file](const auto& asset) { return asset.asset->isValid() && strcmp(asset.file, file) == 0; });
+      if (prior != loaded_chop_sources.end()) {
+        if (offset < prior->asset->frames && frames <= prior->asset->frames - offset) {
+          loaded = sampler_pool_t::loadSharedSlice((uint8_t)pad, name, prior->asset, offset, frames, prior->rate);
+        }
+      } else if (load_project_chop_source((uint8_t)pad, name, file, offset, frames)) {
+        auto& slot = sampler_pool_t::slot[pad];
+        loaded_chop_sources.push_back({file, slot.asset, slot.sample_rate});
+        if (is_resume) {
+          const uint16_t id = s["chopSessionId"] | 0u;
+          char expected[80];
+          snprintf(expected, sizeof(expected), "%s/chop%02u.wav", sampler_session_dir, (unsigned)id);
+          if (id && strcmp(expected, file) == 0) { slot.asset->chop_session_id = id; }
+        }
+        loaded = true;
+      }
+      if (!loaded) { skipped_sd_assets = true; }
+    } else {
+      const int audio_size = kp::storage_sd.getFileSize(file);
+      if (audio_size <= 4 || audio_size > 3200 * 1024) { continue; }
+      uint8_t* audio_data = temp_alloc((size_t)audio_size);
+      if (!audio_data) { continue; }
+      const int audio_len = kp::storage_sd.loadFromFileToMemory(file, audio_data, (size_t)audio_size);
+      loaded = audio_len > 4
+        && load_audio_memory_to_pad((uint8_t)pad, file, name, audio_data, audio_len);
+      free(audio_data);
+    }
+    if (loaded) {
       auto& slot = sampler_pool_t::slot[pad];
       snprintf(slot.file_path, sizeof(slot.file_path), "%s", file);
       slot.start_frame = std::min<uint32_t>((uint32_t)(s["start"] | 0), slot.frames);
@@ -33729,7 +34261,6 @@ static bool load_kit_from_storage(kp::storage_base_t& storage, const char* path,
       load_chop_metadata(s, slot);
       restore_synth_settings((uint8_t)pad, slot, s, nullptr);
     }
-    free(audio_data);
   }
 
   JsonObject sampler = doc["sampler"].as<JsonObject>();
@@ -33840,7 +34371,10 @@ static bool load_kit_from_storage(kp::storage_base_t& storage, const char* path,
     audio_beat.loop_repeats = repeats <= 1 ? 1 : (repeats <= 2 ? 2 : 4);
     audio_beat.tempo_q8 = std::clamp<uint16_t>(audio_beat_data["tempoQ8"] | 256u,
                                                      32u, 2048u);
-    audio_beat_runtime_tempo_q16 = 0;
+    const uint16_t bpm = audio_beat_data["sourceBpmX100"] | audio_beat.source_bpm_x100;
+    audio_beat.source_bpm_x100 = bpm >= 2000 && bpm <= 48000 ? bpm : 0;
+    const uint32_t tempo_q16 = audio_beat_data["tempoQ16"] | 0u;
+    audio_beat_runtime_tempo_q16 = tempo_q16 >= 8192u && tempo_q16 <= 524288u ? tempo_q16 : 0u;
     audio_beat.fitted_length_msec = audio_beat_data["fittedLengthMs"] | 0u;
     beat_format = beat_format_t::audio;
     snprintf(beat_name, sizeof(beat_name), "%s", beat["name"] | (audio_beat_data["name"] | "AUDIO BEAT"));
@@ -34327,7 +34861,7 @@ static bool load_resume_kit(void)
   return load_kit_from_storage(kp::storage_littlefs, sampler_resume_path, true);
 }
 
-static void save_resume_kit(void)
+static bool save_resume_kit(void)
 {
   clear_synth_runtime();
   sampler_audio_t::stopAll();
@@ -34344,13 +34878,14 @@ static void save_resume_kit(void)
     M5.delay(3);
   }
 #endif
-  save_kit_to_storage(kp::storage_littlefs, sampler_resume_path);
+  const bool saved = save_kit_to_storage(kp::storage_littlefs, sampler_resume_path);
   save_sampler_groove_resume();
 #if defined(KANPLAY_AMY_INTEGRATION) && !defined(M5UNIFIED_PC_BUILD)
   if (!amy_was_paused) {
     sampler_amy_engine::setRadioConnectionPaused(false);
   }
 #endif
+  return saved;
 }
 
 //-------------------------------------------------------------------------
@@ -34578,6 +35113,7 @@ bool sampler_web_export_state(std::string& out)
   audio_beat_data["volume"] = audio_beat.volume_q8;
   audio_beat_data["frames"] = audio_beat.frames;
   audio_beat_data["sampleRate"] = audio_beat.sample_rate;
+  if (audio_beat.source_bpm_x100) { audio_beat_data["sourceBpmX100"] = audio_beat.source_bpm_x100; }
   audio_beat_data["tempoQ8"] = audio_beat.tempo_q8;
   audio_beat_data["fittedLengthMs"] = audio_beat.fitted_length_msec;
   JsonArray events = loop["events"].to<JsonArray>();
@@ -34620,7 +35156,8 @@ static bool start_web_pad_preview(const sample_slot_t& slot, bool beat)
   memcpy(pcm, slot.pcm + start, (size_t)frames * sizeof(int16_t));
   menu_preview_pcm = pcm;
   if (!sampler_audio_t::play(menu_preview_voice, pcm, frames, slot.sample_rate,
-                            false, slot.reverse, slot.volume_q8, slot.pitch_q8,
+                            false, slot.reverse, slot.volume_q8,
+                            beat ? slot.pitch_q8 : sample_playback_pitch(slot),
                             slot.reverse ? frames - 1 : 0)) {
     clear_menu_preview();
     return false;

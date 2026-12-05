@@ -35,6 +35,8 @@
 
 `Fn1`はPreviewです。サンプルシンセ画面では、`Fn1`を押している間Sustainが続き、離すとReleaseへ移ります。
 
+`Fn3`の`BACK`でサンプル編集画面に戻ります。
+
 <!-- IMAGE SYNTH-02: Sample Synth画面。Sustain、In、Out、Relと波形上のSustain区間が読める状態。 -->
 
 ## 3. Attack、Tune、In / Out、Releaseを調整する

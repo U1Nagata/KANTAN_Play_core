@@ -1,7 +1,7 @@
 # KANTAN Sampler Product Specification
 
 - 最終同期日: 2026-12-05
-- 同期確認バージョン: 0.9.13
+- 同期確認バージョン: 0.9.14
 
 この文書は、KANTAN Samplerのマニュアル、広告、Webサイト、製品紹介で使用する
 **製品仕様の正本**です。ユーザーが触れる名称、操作、対応形式、制限はこの文書を優先します。
@@ -272,6 +272,8 @@ Editでは次を使用できます。
 Start / End編集中にPreviewを再生し、目的位置でStart / End Padを押すと現在位置を設定できます。
 Start / Endを長押しすると、その境界を解除します。確定後の処理中は待機画面を表示します。
 
+P3の`Time`から`Beat Point`と`Beat Sync`を設定します。WAVのACIDと固定テンポのiXML、およびMP3のID3 TBPMから元BPMを取得します。元BPMがある新規サンプルでは`Beat Sync`がオンになり、再生速度と音程が現在のテンポに追従します。元BPMがない場合は`Beat Sync`がグレー表示になります。
+
 ### Sample Synth
 
 通常SampleをBass / Melody / Chordの音源として使用できます。
@@ -279,12 +281,13 @@ Start / Endを長押しすると、その境界を解除します。確定後の
 - Pad Base Noteを自動推定または手動設定
 - Attack後の安定区間を解析し、適性がある素材だけSustain Loopを使用
 - Attack、Loop In / Out、Release、サンプル固有のTuneを編集可能
+- Fn3の`BACK`でサンプル編集画面に戻る
 - Release: 10 / 50 / 100 / 200 / 500 / 750 / 1000 / 1250 / 1500 ms
 - Loop点はゼロクロスだけでなく、前後波形の類似性も使って選択
 - 音程変化、音色変化、減衰が大きい素材は無理にLoopしない
 
 Chop Sliceは拍頭AnchorとChoke処理を持つリズム素材のため、Synth音源には割り当てません。
-SliceのStart / End、Pitch、Reverse、再Chopも無効にし、タイミング情報を保護します。
+通常のStart / End、Pitch、Reverse、再Chopを無効にし、タイミング情報を保護します。`Time`の`Slice Start / End`では、元波形を共有する隣のSliceと連動して境界を編集できます。
 
 ### Chop
 
@@ -582,7 +585,10 @@ File Editorはファイル管理を中心とし、演奏状態やRec設定を操
 
 - Sample、Beat、Kit、Project、Musicの一覧、Upload、Download、Rename、Delete
 - Sampleの参照元を `Device Preset`、`SD / Samples`、すべてのSD下位フォルダーから1つ選び、選択中の場所だけを一覧表示
-- 選択したPadへのSample割り当てとSampleのPreview
+- SampleとBeatのPadへの音源割り当て。パッドや音源名をタップして試聴し、同じ項目をタップして停止
+- 音源をPadへドラッグ＆ドロップして割り当て
+- Sample Kitの読み込み・保存はSample、Beat Kitの読み込み・保存はBeatの`Pad Assignment`から操作
+- Beat Kitは、順番に並べたWAVからWebファイラーで作成可能
 - Start / End、Pitch、Volume、RepeatなどのSample編集は本体で行う
 - BeatのLoad / Clear / Volume、Rec設定、ProjectのSave / Load / Clearなど、演奏状態を変える操作は本体で行う
 - `.ktkit`は単一ファイルとしてUpload / Download / Rename / Deleteする

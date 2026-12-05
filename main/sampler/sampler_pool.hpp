@@ -24,6 +24,7 @@ struct sample_asset_t {
   int16_t* pcm = nullptr;
   uint32_t frames = 0;
   uint16_t references = 0;
+  uint16_t chop_session_id = 0;
 
   bool isValid(void) const { return pcm != nullptr && frames != 0; }
   size_t bytes(void) const { return (size_t)frames * sizeof(int16_t); }
@@ -89,6 +90,9 @@ struct sample_slot_t {
   uint8_t chop_slice_count = 0;
   uint32_t chop_native_loop_msec = 0;
   uint16_t chop_tempo_q8 = 256;
+  uint32_t chop_boundary_frame = UINT32_MAX; // Logical cut, relative to this Slot's PCM.
+  uint16_t source_bpm_x100 = 0;
+  bool beat_sync_enabled = true;
   // 登録時に作る縮小波形。Pad再描画時のPCM全走査を避ける。
   // PCMアドレスは削除後の読み込みで再利用されるため、描画キャッシュは
   // この世代番号で別の音声であることを判定する。保存データには含めない。
@@ -109,8 +113,13 @@ struct sample_slot_t {
   bool isChopSlice(void) const {
     return chop_group_id != 0 && chop_slice_count != 0 && chop_native_loop_msec != 0;
   }
-  uint16_t samplerPlaybackPitchQ8(void) const {
-    const uint32_t tempo = isChopSlice() ? chop_tempo_q8 : 256u;
+  bool beatSyncAvailable(void) const { return source_bpm_x100 != 0 && !isChopSlice(); }
+  uint16_t samplerPlaybackPitchQ8(uint32_t transport_bpm_x100 = 0) const {
+    uint32_t tempo = isChopSlice() ? chop_tempo_q8 : 256u;
+    if (beat_sync_enabled && beatSyncAvailable() && transport_bpm_x100) {
+      tempo = (transport_bpm_x100 * 256u + source_bpm_x100 / 2u) / source_bpm_x100;
+      tempo = tempo < 128u ? 128u : tempo > 512u ? 512u : tempo;
+    }
     const uint32_t combined = ((uint32_t)pitch_q8 * tempo + 128u) >> 8;
     return (uint16_t)(combined < 32u ? 32u : combined > 2048u ? 2048u : combined);
   }
@@ -225,6 +234,7 @@ public:
   static bool loadSharedSlice(uint8_t index, const char* display_name,
                               sample_asset_t* asset, uint32_t asset_offset,
                               uint32_t frames, uint32_t sample_rate);
+  static void refreshWaveform(uint8_t index);
 
   // PCMとPad設定をそのまま複製する。移動後の「もう一度タップして複写」に使う。
   // シーケンスイベントは呼び出し側で扱うため、ここでは複製しない。

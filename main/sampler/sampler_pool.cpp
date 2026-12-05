@@ -533,6 +533,9 @@ static size_t compactable_asset_bytes(const sample_asset_t& asset)
   uint16_t slot_references = 0;
   for (const auto& sample : sampler_pool_t::slot) {
     if (sample.asset != &asset) { continue; }
+    // Timing edits require the original coordinates and the PCM on both
+    // sides of each cut. Packing overlapping Slices would destroy both.
+    if (sample.isChopSlice()) { return 0; }
     if (!sample.isValid() || sample.pcm < asset.pcm
      || sample.pcm + sample.frames > asset.pcm + asset.frames) {
       return 0;
@@ -595,6 +598,7 @@ size_t sampler_pool_t::compactSparseAssets(void)
     int16_t* former_pcm = asset.pcm;
     asset.pcm = packed_pcm;
     asset.frames = packed_frames;
+    asset.chop_session_id = 0;
     pool_free(former_pcm);
     reclaimed += reclaimable;
   }
@@ -1202,6 +1206,13 @@ bool sampler_pool_t::loadSharedSlice(uint8_t index, const char* display_name,
                                sample_rate, display_name, false);
   build_waveform_cache(slot[index]);
   return slot[index].isValid();
+}
+
+void sampler_pool_t::refreshWaveform(uint8_t index)
+{
+  if (index < def::pad::pad_count && slot[index].isValid()) {
+    build_waveform_cache(slot[index]);
+  }
 }
 
 bool sampler_pool_t::clone(uint8_t destination, uint8_t source)

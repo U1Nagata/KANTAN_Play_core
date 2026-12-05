@@ -6,6 +6,7 @@
 #include "sampler_music_player.hpp"
 
 #include "sampler_audio.hpp"
+#include "sampler_source_tempo.hpp"
 #include "sampler_text.hpp"
 #include "../file_manage.hpp"
 
@@ -74,6 +75,7 @@ static char current_title[64] = {};
 static volatile uint32_t position_frames = 0;
 static volatile uint32_t duration_frames = 0;
 static volatile uint32_t source_rate = output_rate;
+static volatile uint16_t source_bpm_x100 = 0;
 static volatile uint32_t base_position_frames = 0;
 // Exact audible transport: base at the last destructive ring reset plus
 // frames physically consumed by I2S. Decoder queues may run seconds ahead.
@@ -377,6 +379,7 @@ static void close_source(bool clear_track = true)
   if (clear_track) {
     current_path[0] = 0;
     current_title[0] = 0;
+    source_bpm_x100 = 0;
   }
   if (ring_pcm) { sampler_audio_t::attachDeckStream(ring_pcm, ring_frames); }
 }
@@ -450,6 +453,7 @@ static bool open_source(const char* path, bool reuse_metadata = false)
   if (!path_copy[0] || !kp::storage_sd.beginStorage()
    || !kp::storage_sd.openReadStream(path_copy, &file_stream)) { return false; }
   source_open = true;
+  if (!reuse_metadata) { source_bpm_x100 = read_source_tempo(&file_stream); }
   snprintf(current_path, sizeof(current_path), "%s", path_copy);
   const char* name = strrchr(path_copy, '/');
   name = name ? name + 1 : path_copy;
@@ -1376,6 +1380,7 @@ uint32_t sampler_music_player_t::positionMilliseconds(void)
   return (uint32_t)(((uint64_t)position_frames * 1000u) / output_rate);
 }
 uint32_t sampler_music_player_t::durationSeconds(void) { return duration_frames / output_rate; }
+uint16_t sampler_music_player_t::sourceBpmX100(void) { return source_bpm_x100; }
 uint32_t sampler_music_player_t::underruns(void) { return sampler_audio_t::deckStreamUnderruns(); }
 bool sampler_music_player_t::hasTrack(void) { return track_selected; }
 const char* sampler_music_player_t::path(void)
