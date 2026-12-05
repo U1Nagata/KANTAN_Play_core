@@ -40,12 +40,9 @@ input,select { min-width:0; border:1px solid var(--line); border-radius:4px; pad
 .kit-open-file { text-align:left; }
 .kit-file-management { margin-top:12px; }
 .kit-file-management summary { cursor:pointer; }
-.beat-section + .beat-section { margin-top:12px; }
-.beat-section > h2 { margin:0; font-size:15px; }
-.beat-section > h2 > button { display:flex; align-items:center; justify-content:space-between; width:100%; min-height:44px; padding:8px 12px; font-weight:700; text-align:left; }
-.beat-section > h2 > button::after { content:''; width:7px; height:7px; border-right:2px solid currentColor; border-bottom:2px solid currentColor; transform:rotate(-45deg); }
-.beat-section > h2 > button[aria-expanded="true"] { color:var(--accent); }
-.beat-section > h2 > button[aria-expanded="true"]::after { transform:rotate(45deg); }
+.beat-tabs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px; }
+.beat-tabs > button { min-height:44px; padding:8px 4px; font-weight:700; text-align:center; }
+.beat-tabs > button[aria-selected="true"] { background:var(--accent); border-color:var(--accent); color:#07212b; }
 .beat-section-content { padding-top:8px; }
 .beat-section-content > .panel + .panel { margin-top:12px; }
 .beat-section-content > .panel > h3:first-child { margin-top:0; }

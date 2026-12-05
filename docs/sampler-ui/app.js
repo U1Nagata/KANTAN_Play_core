@@ -517,7 +517,7 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, KIT_PAD_COUNT, KIT_SAMPLE_RAT
     const pads = beat ? state.beat.pads : state.pads;
     const pad = pads.find(item => item.pad === (beat ? selectedBeatPad : selectedPad)) || pads[0];
     const panel = el('div', {class:'panel assignment-panel'},
-      el('h2', {}, beat ? 'Beat Pads' : 'Assignment target'),
+      el('h2', {}, beat ? 'Beat Pads' : 'Pad Assignment'),
       state.kit ? kitToolbar(target) : null,
       el('div', {class:'pad-grid compact'}, [...pads].sort((a,b) => a.pad - b.pad).map(p => padCard(p,target))),
       el('p', {class:'assignment-current'}, 'Selected: Pad ' + pad.label + ' · ' + (pad.name || 'Empty')));
@@ -756,29 +756,42 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, KIT_PAD_COUNT, KIT_SAMPLE_RAT
       : el('p',{class:'panel'}, supported
         ? 'Pad assignment is available in Pattern Beat mode. Switch modes on the device to assign samples.'
         : 'Update the device firmware to use Beat pad assignment.');
-    const sections = [
+    const tabs = [
       ['pattern', 'Beat Pattern', pattern],
       ['assignment', 'Pad Assignment', assignment]
     ].map(([key, title, content]) => {
       const panelId = 'beat-' + key + '-panel';
-      const panel = el('div',{id:panelId,class:'beat-section-content'},content);
-      const button = el('button',{id:'beat-' + key + '-heading',type:'button',
-        'aria-controls':panelId,onclick:() => {
-          beatSection = beatSection === key ? (key === 'pattern' ? 'assignment' : 'pattern') : key;
-          updateSections();
-        }},title);
-      return {key,button,panel,section:el('section',{class:'beat-section'},
-        el('h2',{},button),panel)};
+      const tabId = 'beat-' + key + '-tab';
+      const panel = el('div',{id:panelId,class:'beat-section-content',role:'tabpanel',
+        'aria-labelledby':tabId},content);
+      const button = el('button',{id:tabId,type:'button',role:'tab',
+        'aria-controls':panelId,onclick:()=>selectBeatTab(key)},title);
+      return {key,button,panel};
     });
-    function updateSections() {
-      for (const {key,button,panel} of sections) {
-        const expanded = beatSection === key;
-        button.setAttribute('aria-expanded',String(expanded));
-        panel.hidden = !expanded;
+    function selectBeatTab(next) {
+      beatSection = next;
+      for (const {key,button,panel} of tabs) {
+        const selected = beatSection === key;
+        button.setAttribute('aria-selected',String(selected));
+        button.tabIndex = selected ? 0 : -1;
+        panel.hidden = !selected;
       }
     }
-    updateSections();
-    root.replaceChildren(...sections.map(item => item.section));
+    const tabList = el('div',{class:'beat-tabs',role:'tablist','aria-label':'Beat'},
+      tabs.map(({button})=>button));
+    tabList.addEventListener('keydown',event=>{
+      const index = tabs.findIndex(({button})=>button === event.target);
+      if (index < 0) return;
+      const last = tabs.length - 1;
+      const next = {ArrowLeft:(index + last) % tabs.length,ArrowRight:(index + 1) % tabs.length,
+        Home:0,End:last}[event.key];
+      if (typeof next !== 'number') return;
+      event.preventDefault();
+      selectBeatTab(tabs[next].key);
+      tabs[next].button.focus();
+    });
+    selectBeatTab(beatSection);
+    root.replaceChildren(tabList,...tabs.map(({panel})=>panel));
     updatePreviewControls(root);
   }
   function renderKit() {
