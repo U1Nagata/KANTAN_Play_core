@@ -29,6 +29,7 @@
 #endif
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <ctime>
 #include <string>
@@ -1805,6 +1806,8 @@ static bool synth_menu_preview_note_active = false;
 static bool synth_menu_preview_uses_amy = false;
 static bool synth_menu_preview_sample_active = false;
 static uint32_t synth_menu_preview_stop_msec = 0;
+// Low bits record whether the request started audio and still owns the voice.
+static std::atomic<uint32_t> web_preview_result{0};
 // SOUND Fn1 uses the menu audition voice so preview never steals a Pad voice
 // from the running sequencer. This flag owns only the control-surface state.
 static bool sound_page_preview_active = false;
@@ -1969,8 +1972,7 @@ static bool parse_midi_beat_file(const char* path, parsed_beat_pattern_t* patter
                                 bool* has_channel_10 = nullptr);
 static bool load_midi_beat_file(const char* path, const char* display_name,
                                 uint8_t start_note = 0, bool* skipped_notes = nullptr);
-static bool play_menu_pattern_preview(const char* source, uint8_t start_note = 0,
-                                      bool use_current_kit = true);
+static bool play_menu_pattern_preview(const char* source, uint8_t start_note = 0);
 static void clear_active_beat(void);
 static bool load_builtin_audio_beat(const char* builtin_id);
 static bool load_builtin_sample_to_pad(uint8_t pad, const char* builtin_id,
@@ -10927,7 +10929,7 @@ static bool play_selected_menu_file_preview(void)
   static constexpr uint32_t preview_ms = 2000;
   if (!menu_file_preview_available()) { return false; }
   if (kit_edit_state == kit_edit_state_t::select_midi_beat_mapping) {
-    return play_menu_pattern_preview(pending_beat_path, midi_beat_start_notes[menu_cursor], false);
+    return play_menu_pattern_preview(pending_beat_path, midi_beat_start_notes[menu_cursor]);
   }
 
   if (kit_edit_state == kit_edit_state_t::select_bgm_pad) {
@@ -29450,6 +29452,7 @@ static void release_menu_ktsynth_preview(void)
 
 static void clear_menu_preview(void)
 {
+  web_preview_result.fetch_and(~1u);
   sampler_audio_t::stop(menu_preview_voice);
   sampler_audio_t::stop(menu_preview_layer2_voice);
   if (synth_menu_preview_note_active) {
@@ -31756,7 +31759,7 @@ static bool load_midi_beat_file(const char* path, const char* display_name,
   clear_audio_beat();
   audio_beat.loop_repeats = section_repeats;
   loop_reset_recording_state();
-  if (!load_builtin_beat_sounds()) { return false; }
+  stop_beat_voices();
   beat_format = beat_format_t::pattern;
   snprintf(beat_name, sizeof(beat_name), "%s", display_name && display_name[0] ? display_name : "MIDI PATTERN");
   beat_pattern_base_length_msec = pattern.length_ms;
@@ -31791,14 +31794,15 @@ static bool load_midi_beat_file(const char* path, const char* display_name,
   return !loop_events.empty();
 }
 
-static bool play_menu_pattern_preview(const char* source, uint8_t start_note, bool use_current_kit)
+static bool play_menu_pattern_preview(const char* source, uint8_t start_note)
 {
   static constexpr uint32_t preview_rate = 32000;
   static constexpr uint32_t preview_max_ms = 8000;
   if (!source || !source[0]) { return false; }
 
   parsed_beat_pattern_t pattern;
-  const bool parsed = strncmp(source, "pattern:", 8) == 0
+  const bool builtin_pattern = strncmp(source, "pattern:", 8) == 0;
+  const bool parsed = builtin_pattern
     ? parse_builtin_beat_pattern(builtin_beat_pattern_index(source + 8), &pattern)
     : parse_midi_beat_file(source, &pattern, start_note);
   if (!parsed || pattern.events.empty() || pattern.length_ms == 0) { return false; }
@@ -31821,13 +31825,23 @@ static bool play_menu_pattern_preview(const char* source, uint8_t start_note, bo
   for (size_t event_index = 0; event_index < pattern.events.size(); ++event_index) {
     const auto& event = pattern.events[event_index];
     if (event.order >= def::pad::pad_count || event.pos_ms >= duration_ms) { continue; }
+    const uint8_t pad = display_order_to_pad(event.order);
+    const auto& active = beat_pool_t::slot[pad];
+    const bool has_sample = active.isValid() && active.playFrames() != 0;
+    if (!builtin_pattern && !has_sample) { continue; }
+    const bool use_active = has_sample && (!builtin_pattern || beat_format == beat_format_t::pattern);
     const uint32_t output_start = (uint32_t)(((uint64_t)event.pos_ms * preview_rate) / 1000u);
     uint32_t output_limit = output_frames;
-    // Closed/Open hats share the Beat choke group. Limit the earlier sample at
-    // the next hat event instead of retaining another live voice or sequencer.
-    if (event.order == 7 || event.order == 11) {
+    const bool choked = builtin_pattern ? event.order == 7 || event.order == 11 : !beat_pad_overlap[pad];
+    if (choked) {
       for (size_t next = event_index + 1; next < pattern.events.size(); ++next) {
-        if (pattern.events[next].order == 7 || pattern.events[next].order == 11) {
+        const auto order = pattern.events[next].order;
+        if (order >= def::pad::pad_count) { continue; }
+        const uint8_t next_pad = display_order_to_pad(order);
+        const auto& next_slot = beat_pool_t::slot[next_pad];
+        const bool next_chokes = builtin_pattern ? order == 7 || order == 11
+          : !beat_pad_overlap[next_pad] && next_slot.isValid() && next_slot.playFrames() != 0;
+        if (next_chokes) {
           output_limit = std::min<uint32_t>(output_limit,
             (uint32_t)(((uint64_t)pattern.events[next].pos_ms * preview_rate) / 1000u));
           break;
@@ -31836,9 +31850,6 @@ static bool play_menu_pattern_preview(const char* source, uint8_t start_note, bo
     }
     if (output_limit <= output_start) { continue; }
 
-    const uint8_t pad = display_order_to_pad(event.order);
-    const auto& active = beat_pool_t::slot[pad];
-    const bool use_active = use_current_kit && beat_format == beat_format_t::pattern && active.isValid();
     wav_info_t wav = {};
     const sample_source_t* builtin = nullptr;
     const int16_t* builtin_pcm = nullptr;
@@ -31880,8 +31891,9 @@ static bool play_menu_pattern_preview(const char* source, uint8_t start_note, bo
       int32_t a = 0;
       int32_t b = 0;
       if (use_active) {
-        a = active.pcm[active.playStart() + frame];
-        b = active.pcm[active.playStart() + next_frame];
+        const auto* pcm = active.pcm + active.playStart();
+        a = pcm[active.reverse ? source_frames - 1 - frame : frame];
+        b = pcm[active.reverse ? source_frames - 1 - next_frame : next_frame];
       } else if (builtin_pcm) {
         a = builtin_pcm[frame];
         b = builtin_pcm[next_frame];
@@ -31900,7 +31912,7 @@ static bool play_menu_pattern_preview(const char* source, uint8_t start_note, bo
       rendered = true;
     }
   }
-  if (!rendered) { free(output); return false; }
+  if (!rendered && builtin_pattern) { free(output); return false; }
 
   menu_preview_pcm = output;
   menu_preview_frames = output_frames;
@@ -34430,6 +34442,7 @@ bool sampler_web_export_state(std::string& out)
   JsonDocument doc;
   doc["version"] = 1;
   doc["commandRevision"] = sampler_web_command_revision;
+  doc["tapPreview"] = true;
   doc["sampleRate"] = sampler_audio_t::sample_rate;
   doc["synthBackend"] = firmware_synth_backend_label;
   JsonObject folders = doc["folders"].to<JsonObject>();
@@ -34572,6 +34585,42 @@ bool sampler_web_export_state(std::string& out)
   return true;
 }
 
+bool sampler_web_export_preview_state(std::string& out)
+{
+  const uint32_t result = web_preview_result.load();
+  JsonDocument doc;
+  doc["id"] = result >> 2;
+  doc["started"] = (result & 2u) != 0;
+  doc["playing"] = (result & 1u) != 0 && sampler_audio_t::isPlaying(menu_preview_voice);
+  serializeJson(doc, out);
+  return true;
+}
+
+static bool start_web_pad_preview(const sample_slot_t& slot, bool beat)
+{
+  if (!slot.isValid() || !slot.sample_rate) { return false; }
+  const uint32_t frames = std::min(slot.playFrames(), slot.sample_rate * 2u);
+  if (!frames) { return false; }
+  // Keep the preview independent of a Pad assignment changing during playback.
+  auto* pcm = (int16_t*)audio_pcm_alloc((size_t)frames * sizeof(int16_t));
+  if (!pcm) { return false; }
+  const uint32_t start = slot.reverse ? slot.playEnd() - frames : slot.playStart();
+  memcpy(pcm, slot.pcm + start, (size_t)frames * sizeof(int16_t));
+  menu_preview_pcm = pcm;
+  if (!sampler_audio_t::play(menu_preview_voice, pcm, frames, slot.sample_rate,
+                            false, slot.reverse, slot.volume_q8, slot.pitch_q8,
+                            slot.reverse ? frames - 1 : 0)) {
+    clear_menu_preview();
+    return false;
+  }
+  if (!beat) {
+    sampler_audio_t::setVoicePitchScaleQ12(menu_preview_voice, sample_synth_pitch_scale_q12(slot));
+  }
+  synth_menu_preview_sample_active = true;
+  synth_menu_preview_stop_msec = M5.millis() + 2000;
+  return true;
+}
+
 bool sampler_web_get_audio(bool background, uint8_t pad, sampler_web_audio_t& out)
 {
   out = {};
@@ -34614,6 +34663,19 @@ static void service_sampler_web_command(void)
   if (deserializeJson(doc, command)) { return; }
   const char* action = doc["action"] | "";
   const bool beat_target = strcmp(doc["target"] | "", "beat") == 0;
+  const uint32_t preview_id = (doc["previewId"] | 0u) & 0x3fffffffu;
+  if (strcmp(action, "previewPad") == 0 || strcmp(action, "stopFilePreview") == 0) {
+    clear_menu_preview();
+    bool started = false;
+    if (strcmp(action, "previewPad") == 0) {
+      const int pad = doc["pad"] | -1;
+      if (pad >= 0 && pad < def::pad::pad_count && (!beat_target || beat_format == beat_format_t::pattern)) {
+        started = start_web_pad_preview(beat_target ? beat_pool_t::slot[pad] : sampler_pool_t::slot[pad], beat_target);
+      }
+    }
+    web_preview_result.store((preview_id << 2) | (started ? 3u : 0u));
+    return;
+  }
   if (strcmp(action, "playPad") == 0) {
     int pad = doc["pad"] | -1;
     if (pad >= 0 && pad < def::pad::pad_count) {
@@ -34635,14 +34697,16 @@ static void service_sampler_web_command(void)
     return;
   }
   if (strcmp(action, "previewWav") == 0) {
+    if (preview_id) { clear_menu_preview(); }
     const char* path = doc["file"] | "";
+    bool started = false;
     if (strncmp(path, "builtin:", 8) == 0) {
       if (const auto* audio_beat_data = find_builtin_audio_beat(path)) {
         clear_menu_preview();
-        decode_menu_wav_preview(audio_beat_data->source.data, audio_beat_data->source.size(),
+        started = decode_menu_wav_preview(audio_beat_data->source.data, audio_beat_data->source.size(),
                                 std::clamp<uint32_t>(doc["maxMs"] | 2000, 250, 2000));
       } else {
-        play_menu_builtin_preview(path, std::clamp<uint32_t>(doc["maxMs"] | 2000, 250, 2000));
+        started = play_menu_builtin_preview(path, std::clamp<uint32_t>(doc["maxMs"] | 2000, 250, 2000));
       }
     } else if (sampler_web_audio_path_is_in(path, "/sampler/samples")
      || sampler_web_audio_path_is_in(path, "/sampler/loops")) {
@@ -34659,9 +34723,10 @@ static void service_sampler_web_command(void)
           synth_menu_preview_stop_msec = 0;
         }
       } else {
-        play_menu_audio_preview(path, max_ms);
+        started = play_menu_audio_preview(path, max_ms);
       }
     }
+    if (preview_id) { web_preview_result.store((preview_id << 2) | (started ? 3u : 0u)); }
     return;
   }
   if (strcmp(action, "previewBeat") == 0 || strcmp(action, "playBgm") == 0) {

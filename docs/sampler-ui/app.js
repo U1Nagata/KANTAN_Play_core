@@ -21,6 +21,11 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
   let state = null;
   let selectedPad = 0;
   let selectedBeatPad = 0;
+  let beatSection = 'pattern';
+  let activePreview = null;
+  let previewQueue = Promise.resolve();
+  let legacyPreviewAction = null;
+  let previewId = Math.floor(Math.random() * 0x3ffffffe);
   let files = { samples: [], loops: [], kits: [], projects: [], music: [] };
   let folders = { samples: [], loops: [], kits: [], projects: [], music: [] };
   const DEVICE_PRESET = '@device-preset';
@@ -320,18 +325,112 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
     const name = String(file.name || file.file || '');
     return kind === 'kits' ? name.replace(/\.(ktkit|json)$/i,'') : name;
   }
+  function updatePreviewControls(root = document) {
+    for (const control of root.querySelectorAll('[data-preview-key]')) {
+      const current = activePreview?.key === control.dataset.previewKey ? activePreview : null;
+      control.setAttribute('aria-pressed', String(Boolean(current)));
+      control.querySelector('.preview-status').textContent = current
+        ? (current.playing ? 'Playing · Tap to stop' : 'Loading… · Tap to stop') : '';
+    }
+  }
+  async function previewRequest(payload) {
+    const id = previewId = previewId % 0x3fffffff + 1;
+    await request('/api/sampler/command', {
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,previewId:id})
+    });
+    const deadline = Date.now() + 10000;
+    while (Date.now() < deadline) {
+      const result = await readPreviewState();
+      if (result.id === id) return result;
+      await sleep(100);
+    }
+    throw new Error('Preview timed out');
+  }
+  function readPreviewState() {
+    return request('/api/sampler/state?preview=1', {cache:'no-store'}).then(r=>r.json());
+  }
+  async function followPreview(item, result) {
+    while (activePreview === item && result.playing) {
+      item.playing = true;
+      updatePreviewControls();
+      await sleep(150);
+      if (activePreview !== item) return;
+      const next = await readPreviewState();
+      if (next.id !== result.id) break;
+      result = next;
+    }
+  }
+  function togglePreview(key, payload, duration = 1000) {
+    const previous = activePreview;
+    const item = payload && previous?.key !== key ? {key,playing:false} : null;
+    if (!item && !previous) return;
+    activePreview = item;
+    updatePreviewControls();
+    const queued = previewQueue.then(async () => {
+      if (activePreview !== item) return;
+      if (PREVIEW) return {playing:Boolean(item)};
+      if (state.tapPreview) {
+        return previewRequest(item ? payload : {action:'stopFilePreview'});
+      }
+      if (legacyPreviewAction) {
+        await command({action:legacyPreviewAction === 'previewPad' ? 'stopAudio' : 'stopSynthPreview'},false);
+        legacyPreviewAction = null;
+        await sleep(120);
+      }
+      if (item) {
+        await command({...payload,action:payload.action === 'previewPad' ? 'playPad' : payload.action},false);
+        legacyPreviewAction = payload.action;
+        return {playing:true};
+      }
+    });
+    previewQueue = queued.catch(()=>{});
+    queued.then(async result => {
+      if (!item || !result || activePreview !== item) return;
+      if (state.tapPreview && !PREVIEW) {
+        if (!result.started) throw new Error('Preview unavailable');
+        await followPreview(item,result);
+      } else {
+        item.playing = true;
+        updatePreviewControls();
+        await sleep(duration);
+      }
+    }).catch(err => {
+      if (activePreview === item) status(err.message,true);
+    }).finally(() => {
+      if (item && activePreview === item) {
+        activePreview = null;
+        updatePreviewControls();
+      }
+    });
+  }
+  function previewFileLabel(name, file) {
+    const key = 'file:' + file;
+    return el('button',{type:'button',class:'name preview-name','data-preview-key':key,
+      onclick:()=>togglePreview(key,{action:'previewWav',file,maxMs:1000})},
+      el('span',{},name),el('small',{class:'preview-status'}));
+  }
   function padCard(pad, target) {
     const beat = target === 'beat';
+    const key = target + ':pad:' + pad.pad;
     return el('button', {
       class:'pad' + (pad.pad === (beat ? selectedBeatPad : selectedPad) ? ' selected' : '') + (!pad.frames ? ' empty' : ''),
+      'data-preview-key':pad.frames ? key : null,
       onclick:() => {
-        if (beat) { selectedBeatPad = pad.pad; renderBeat(); }
-        else { selectedPad = pad.pad; renderSamples(); }
+        const changed = pad.pad !== (beat ? selectedBeatPad : selectedPad);
+        if (beat) { selectedBeatPad = pad.pad; if (changed) renderBeat(); }
+        else { selectedPad = pad.pad; if (changed) renderSamples(); }
+        togglePreview(key,pad.frames ? {action:'previewPad',target,pad:pad.pad} : null,
+          1000 * pad.frames / (pad.sampleRate || 48000));
+        if (changed) {
+          const view = $(beat ? '#beat-view' : '#sample-view');
+          $('.pad.selected', view)?.focus({preventScroll:true});
+        }
       }
-    }, el('strong', {}, 'P' + pad.label), el('small', {}, pad.name || 'Empty'));
+    }, el('strong', {}, 'P' + pad.label), el('small', {}, pad.name || 'Empty'),
+    el('small',{class:'preview-status'}));
   }
   async function padCommand(payload, target) {
-    try { await command({...payload, ...(target === 'beat' ? {target} : {})}, payload.action !== 'playPad'); }
+    try { await command({...payload, ...(target === 'beat' ? {target} : {})}); }
     catch(err) { status(err.message, true); }
   }
   function assignmentPanel(target) {
@@ -343,7 +442,6 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
       el('div', {class:'pad-grid compact'}, [...pads].sort((a,b) => a.pad - b.pad).map(p => padCard(p,target))),
       el('p', {class:'assignment-current'}, 'Selected: Pad ' + pad.label + ' · ' + (pad.name || 'Empty')));
     panel.append(el('div', {class:'actions'},
-      el('button', {onclick:()=>padCommand({action:'playPad',pad:pad.pad},target),disabled:pad.frames?null:''}, 'Play Pad'),
       el('button', {class:'danger',onclick:()=>padCommand({action:'clearPad',pad:pad.pad},target)}, 'Clear assignment')));
     return panel;
   }
@@ -356,9 +454,8 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
     const list = el('ul',{class:'file-list'});
     for (const file of builtinFiles('samples')) {
       const details = file.category ? el('small',{},file.category) : null;
-      const play = el('button',{title:'Preview file',onclick:async()=>await command({action:'previewWav',file:file.file,maxMs:1000},false)},'Play');
       const name = target === 'beat' && file.beatName ? file.beatName : fileDisplayLabel('samples',file);
-      list.append(el('li',{},el('span',{class:'name'},name),details,play,assignButton(file.file,target)));
+      list.append(el('li',{},previewFileLabel(name,file.file),details,assignButton(file.file,target)));
     }
     return list;
   }
@@ -371,6 +468,7 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
   function renderSamples() {
     const root = $('#sample-view'); root.innerHTML = '';
     root.append(assignmentPanel('sample'), sampleLibrary('sample'));
+    updatePreviewControls(root);
     renderSynth();
   }
   function renderSynth() {
@@ -556,13 +654,38 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
   function renderBeat() {
     const root = $('#beat-view');
     if (!root) return;
-    root.innerHTML = '';
     const supported = Array.isArray(state.beat?.pads);
     const assignable = supported && state.beat.format === 'pattern';
-    if (assignable) root.append(assignmentPanel('beat'), sampleLibrary('beat'));
-    else if (supported) root.append(el('p',{class:'panel'},'Select a Pattern Beat on the device to assign sounds to Beat Pads.'));
-    root.append(el('div',{class:'panel'},el('h2',{},'Beat files'),folderPanel('loops'),
-      filePanel('loops','.wav,.mp3,.mid,.midi',assignable ? 'beat' : false)));
+    const pattern = el('div',{class:'panel'},el('h3',{},'Beat Files'),folderPanel('loops'),
+      filePanel('loops','.wav,.mp3,.mid,.midi'));
+    const assignment = assignable
+      ? [assignmentPanel('beat'), sampleLibrary('beat'),
+        el('div',{class:'panel'},el('h3',{},'Audio from the Beat Folder'),folderPanel('loops',false),
+          filePanel('loops','.wav,.mp3','beat',{assignmentOnly:true}))]
+      : el('p',{class:'panel'}, supported
+        ? 'Pad assignment is available in Pattern Beat mode. Switch modes on the device to assign samples.'
+        : 'Update the device firmware to use Beat pad assignment.');
+    const sections = [
+      ['pattern', 'Beat Pattern', pattern],
+      ['assignment', 'Pad Assignment', assignment]
+    ].map(([key, title, content]) => {
+      const panelId = 'beat-' + key + '-panel';
+      const panel = el('div',{id:panelId,class:'beat-section-content'},content);
+      const button = el('button',{id:'beat-' + key + '-heading',type:'button',
+        'aria-controls':panelId,onclick:() => { beatSection = key; updateSections(); }},title);
+      return {key,button,panel,section:el('section',{class:'beat-section'},
+        el('h2',{},button),panel)};
+    });
+    function updateSections() {
+      for (const {key,button,panel} of sections) {
+        const expanded = beatSection === key;
+        button.setAttribute('aria-expanded',String(expanded));
+        panel.hidden = !expanded;
+      }
+    }
+    updateSections();
+    root.replaceChildren(...sections.map(item => item.section));
+    updatePreviewControls(root);
   }
   function renderKit() {
     const root = $('#kit-view');
@@ -599,7 +722,7 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
   function folderLabel(kind, path) {
     return 'SD / ' + folderRootLabel(kind) + (path ? ' / ' + path.split('/').join(' / ') : '');
   }
-  function folderPanel(kind) {
+  function folderPanel(kind, allowCreate = true) {
     const current = activeFolder(kind);
     const options = [];
     if (kind === 'samples') options.push(el('option',{value:DEVICE_PRESET,selected:current===DEVICE_PRESET?'':null},'Device Preset'));
@@ -610,18 +733,25 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
     const choose = el('select', {}, options);
     choose.addEventListener('change', async () => { browseFolders[kind] = choose.value; await refresh(); });
     const create = el('button',{onclick:async()=>{const name=prompt('Folder name');if(name) await createFolder(kind,current,name);}},'New folder');
-    return el('div',{class:'folder-panel'},el('div',{class:'row folder-picker'},el('label',{},'Location'),choose,current===DEVICE_PRESET?null:create));
+    return el('div',{class:'folder-panel'},el('div',{class:'row folder-picker'},el('label',{},'Location'),choose,allowCreate && current!==DEVICE_PRESET ? create : null));
   }
   function filePanel(kind, accept, assignable = false, options = {}) {
     const uploadOnly=options.uploadOnly===true,uploadFolder=options.uploadFolder??activeFolder(kind);
     const list = el('ul',{class:'file-list'});
     for (const file of files[kind]) {
-      const preview = kind !== 'music' && /\.(wav|mp3)$/i.test(file.name)
-        ? el('button',{title:'Preview file',onclick:async()=>await command({action:'previewWav',file:rootFolder(kind)+'/'+(activeFolder(kind) ? activeFolder(kind)+'/' : '')+file.name,maxMs:1000},false)},'Play')
-        : null;
-      const assign = assignable && (assignable !== 'beat' || /\.(wav|mp3)$/i.test(file.name))
+      const isAudio = /\.(wav|mp3)$/i.test(file.name);
+      if (options.assignmentOnly && !isAudio) continue;
+      const name = fileDisplayLabel(kind,file);
+      const label = (kind === 'samples' || kind === 'loops') && isAudio
+        ? previewFileLabel(name,browserFilePath(kind,file.name))
+        : el('span',{class:'name'},name);
+      const assign = assignable && (assignable !== 'beat' || isAudio)
         ? assignButton(browserFilePath(kind,file.name),assignable)
         : null;
+      if (options.assignmentOnly) {
+        list.append(el('li',{},label,assign));
+        continue;
+      }
       const download = el('button',{onclick:()=>downloadFile(kind,file.name)},'↓');
       const rename = el('button',{onclick:async()=>{
         let next=prompt('New file name',file.name);
@@ -632,8 +762,9 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
         catch(err) { status('Rename failed: '+err.message,true); }
       }},'Rename');
       const remove = el('button',{class:'danger',onclick:async()=>{if(confirm('Delete '+file.name+'?')) await deleteFile(kind,file.name);}},'×');
-      list.append(el('li',{},el('span',{class:'name'},fileDisplayLabel(kind,file)),el('small',{},Math.ceil(file.size/1024)+' KB'),preview,assign,download,rename,remove));
+      list.append(el('li',{},label,el('small',{},Math.ceil(file.size/1024)+' KB'),assign,download,rename,remove));
     }
+    if (options.assignmentOnly) return list.childElementCount ? list : el('p',{},'No WAV or MP3 files in this folder.');
     let queuedFiles = [];
     const input = el('input',{type:'file',accept,multiple:'',class:'upload-input'});
     const dropTitle = el('strong',{},'Drop files here');
@@ -806,6 +937,6 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
     await refresh();
   }
   function render() { if(!state)return; renderSamples();renderBeat();renderKit();renderProject();renderMusic(); }
-  function setupTabs() { for(const tab of document.querySelectorAll('.tab')) tab.addEventListener('click',()=>{for(const t of document.querySelectorAll('.tab'))t.classList.toggle('active',t===tab);for(const v of document.querySelectorAll('.view'))v.classList.toggle('active',v.id===tab.dataset.view);}); }
+  function setupTabs() { for(const tab of document.querySelectorAll('.tab')) tab.addEventListener('click',()=>{if(!tab.classList.contains('active'))togglePreview(null,null);for(const t of document.querySelectorAll('.tab'))t.classList.toggle('active',t===tab);for(const v of document.querySelectorAll('.view'))v.classList.toggle('active',v.id===tab.dataset.view);}); }
   document.addEventListener('DOMContentLoaded',()=>{setupTabs();$('#refresh').addEventListener('click',refresh);refresh();});
 })();

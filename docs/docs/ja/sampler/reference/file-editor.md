@@ -28,12 +28,14 @@ File Editorを開いている間は、ファイル保護のため本体の演奏
 1. `Sample`タブを開きます
 2. `Assignment target`で割り当て先パッドを選びます
 3. `Location`を選びます
-4. 使いたいサンプルの`Play`で音を確認します
+4. 使いたいサンプルのファイル名をタップして音を確認します
 5. `Assign`を押します
 
 <!-- IMAGE FILE-01: Sampleタブ全体。Assignment targetとLocationが同時に見える画面。 -->
 
-`Beat`タブから割り当てる場合は、本体でPattern Beatを選んでからFile Editorを開きます。`Beat Pads`で割り当て先を選び、内蔵音源かSD上のWAV／MP3を`Assign`します。`Play Pad`で割り当て後の音を確認できます。サンプルを差し替えても、パターンに記録された演奏は保持されます。
+`Beat`タブでは最初に`Beat Pattern`が開きます。本体がPattern Beatモードのときは、`Pad Assignment`を開き、`Beat Pads`で割り当て先を選びます。内蔵音源かSD上のWAV／MP3を`Assign`します。サンプルを差し替えても、パターンに記録された演奏は保持されます。
+
+音源が入っているパッドは、パッドをタップすると試聴できます。再生中は`Playing · Tap to stop`と表示され、同じパッドやファイル名をもう一度タップすると停止します。
 
 ### Locationの意味
 

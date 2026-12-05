@@ -676,7 +676,7 @@ static esp_err_t response_main_handler(httpd_req_t *req)
   httpd_resp_sendstr_chunk(req, "</title><link rel=\"stylesheet\" href=\"");
   httpd_resp_sendstr_chunk(req, base);
   httpd_resp_sendstr_chunk(req,
-    "/app.css?v=104-kts2-layer2\"></head><body>"
+    "/app.css?v=109-tap-preview\"></head><body>"
     // sampler-ui/index.htmlと同じ最小シェルを本体側で返す。CSS/JSはGitHub
     // Pagesから読み、APIだけを本体のlocation.originへ向ける。
 #if defined(KANPLAY_SAMPLER)
@@ -701,7 +701,7 @@ static esp_err_t response_main_handler(httpd_req_t *req)
     "<script>window.KANPLAY={api:location.origin};</script>"
     "<script type=\"module\" src=\"");
   httpd_resp_sendstr_chunk(req, base);
-  httpd_resp_sendstr_chunk(req, "/app.js?v=107-beat-pads\"></script></body></html>");
+  httpd_resp_sendstr_chunk(req, "/app.js?v=109-tap-preview\"></script></body></html>");
   httpd_resp_sendstr_chunk(req, nullptr);
   return ESP_OK;
 }

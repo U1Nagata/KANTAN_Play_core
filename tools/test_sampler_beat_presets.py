@@ -114,7 +114,17 @@ assert "beat_preset_disco," in SOURCE
 for token, _bpm in presets:
     assert f"pattern:{token}" in WEB, f"Web preview is missing {token}"
 assert "name:'DISCO PATTERN'" in WEB
-assert "app.js?v=107-beat-pads" in INDEX
-assert "app.js?v=107-beat-pads" in WIFI
+for asset in ("app.css", "app.js"):
+    assert f"{asset}?v=109-tap-preview" in INDEX
+    assert f"{asset}?v=109-tap-preview" in WIFI
+
+midi_load = SOURCE.split("static bool load_midi_beat_file(", 2)[2].split(
+    "static bool play_menu_pattern_preview(", 1)[0]
+assert "load_builtin_beat_sounds(" not in midi_load
+assert "beat_pool_t::" not in midi_load
+assert "beat_pad_overlap" not in midi_load
+assert "play_menu_pattern_preview(pending_beat_path, midi_beat_start_notes[menu_cursor])" in SOURCE
+assert "if (!builtin_pattern && !has_sample) { continue; }" in SOURCE
 
 print("PASS: 8 simple Beat presets, fixed Crash/Ride roles, legacy migration, and DISCO defaults")
+print("PASS: MIDI Beat import retains pad assignments and MIDI preview skips empty pads")

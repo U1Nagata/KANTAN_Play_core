@@ -15,6 +15,7 @@ namespace sampler_ns {
 // HTTPタスクは状態を直接変更せず、JSON要求をアプリ更新ループへ渡す。
 bool sampler_web_enqueue_command(const uint8_t* data, size_t size);
 bool sampler_web_export_state(std::string& out);
+bool sampler_web_export_preview_state(std::string& out);
 // SD操作の直前にアプリ更新ループへ全音停止を依頼し、完了まで待つ。
 // remount=true はSDの再初期化もメインループ側で直列に実行する。
 bool sampler_web_prepare_storage_operation(bool remount = false);

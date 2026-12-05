@@ -589,7 +589,10 @@ static esp_err_t response_state(httpd_req_t* req)
 {
   sampler_web_note_client_access();
   std::string json;
-  if (!sampler_web_export_state(json)) { return send_error(req, "500 Internal Server Error", "state unavailable"); }
+  const bool ok = query_is_one(req, "preview")
+    ? sampler_web_export_preview_state(json) : sampler_web_export_state(json);
+  if (!ok) { return send_error(req, "500 Internal Server Error", "state unavailable"); }
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
   httpd_resp_set_type(req, "application/json");
   return httpd_resp_send(req, json.c_str(), json.size());
 }
