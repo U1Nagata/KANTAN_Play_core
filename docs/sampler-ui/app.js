@@ -821,6 +821,15 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, KIT_PAD_COUNT, KIT_SAMPLE_RAT
     const player = new PreviewPlayer();
     const folder = activeFolder('kits');
     const dialog = el('dialog',{class:'kit-dialog','aria-labelledby':'wav-kit-title'});
+    const help = el('p',{id:'wav-kit-help'},
+      'Create a Beat Kit from one WAV file that plays up to 12 samples in sequence. ' +
+      'Put the sounds in Pad order, starting at Pad 1. Leave at least 0.5 seconds of silence between samples.');
+    const helpButton = el('button',{type:'button',class:'wav-kit-help-button',
+      'aria-label':'WAV import help','aria-controls':'wav-kit-help','aria-expanded':'true',
+      onclick:()=>{
+        help.hidden = !help.hidden;
+        helpButton.setAttribute('aria-expanded',String(!help.hidden));
+      }},'?');
     const close = el('button',{type:'button',onclick:()=>dialog.close()},'Close');
     const feedback = el('p',{role:'status','aria-live':'polite'});
     const input = el('input',{type:'file',accept:'.wav',class:'upload-input',tabindex:'-1'});
@@ -963,8 +972,8 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, KIT_PAD_COUNT, KIT_SAMPLE_RAT
     });
     dialog.addEventListener('cancel',event=>{if (busy) event.preventDefault();});
     dialog.addEventListener('close',()=>{player.stop(true);dialog.remove();},{once:true});
-    dialog.append(el('h2',{id:'wav-kit-title'},'Create Kit from WAV'),
-      el('p',{},'Play up to 12 sounds, in order from Pad 1. Leave at least 0.5 seconds of silence between sounds.'),
+    dialog.append(el('div',{class:'wav-kit-heading'},
+      el('h2',{id:'wav-kit-title'},'Create Kit from WAV'),helpButton),help,
       input,drop,el('div',{class:'row'},el('label',{},'Silence detection',sensitivity)),
       summary,list,el('div',{class:'row'},el('label',{},'Kit name',name)),
       el('p',{class:'folder-path'},folderLabel('kits',folder)),feedback,
