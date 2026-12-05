@@ -131,7 +131,18 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
   async function listFiles(kind) {
     if (kind === 'samples' && activeFolder(kind) === DEVICE_PRESET) return {files:[]};
     const path = activeFolder(kind);
-    return request('/api/sampler/files/' + kind + (path ? '?path=' + encodeURIComponent(path) : '')).then(r => r.json());
+    const response = await request('/api/sampler/files/' + kind + (path ? '?path=' + encodeURIComponent(path) : ''));
+    const body = await response.text();
+    try {
+      return JSON.parse(body);
+    } catch (error) {
+      // The Kit-enabled firmware omitted separators between file objects.
+      // Skip quoted strings so filenames containing braces stay unchanged.
+      const repaired = body.replace(/"(?:\\.|[^"\\])*"|\}\s*(?=\{)/g,
+        token => token[0] === '}' ? '},' : token);
+      if (repaired === body) throw error;
+      return JSON.parse(repaired);
+    }
   }
   async function listFolders(kind, relative = activeFolder(kind)) {
     const path = relative ? '?path=' + encodeURIComponent(relative) : '';
