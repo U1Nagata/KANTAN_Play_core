@@ -502,9 +502,9 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
     return list;
   }
   function sampleLibrary(target) {
-    const library = el('div', {class:'panel'}, el('h2', {}, 'Sample source'), folderPanel('samples'));
-    if(activeFolder('samples') === DEVICE_PRESET)library.append(presetFilePanel(target),el('h3',{},'Upload to SD'),filePanel('samples','.wav,.mp3',false,{uploadOnly:true,uploadFolder:''}));
-    else library.append(filePanel('samples', target === 'beat' ? '.wav,.mp3' : '.wav,.mp3,.ktsynth', target));
+    const accept = target === 'beat' || activeFolder('samples') === DEVICE_PRESET ? '.wav,.mp3' : '.wav,.mp3,.ktsynth';
+    const library = el('div', {class:'panel'}, el('h2', {}, 'Sample source'), folderPanel('samples', accept));
+    library.append(activeFolder('samples') === DEVICE_PRESET ? presetFilePanel(target) : filePanel('samples', target));
     return library;
   }
   function renderSamples() {
@@ -701,10 +701,10 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
     const pad = assignable ? state.beat.pads.find(item => item.pad === selectedBeatPad) : null;
     const pattern = [
       el('div',{class:'panel'},el('h3',{},'Beat Files'),folderPanel('loops'),
-        filePanel('loops','.wav,.mp3,.mid,.midi')),
+        filePanel('loops')),
       pad ? el('div',{class:'panel'},el('h3',{},'Audio from the Beat Folder'),
         el('p',{class:'assignment-current'},'Assign to Beat Pad ' + pad.label),
-        filePanel('loops','.wav,.mp3','beat',{assignmentOnly:true})) : null
+        filePanel('loops','beat',{assignmentOnly:true})) : null
     ];
     const assignment = assignable
       ? [assignmentPanel('beat'), sampleLibrary('beat')]
@@ -742,7 +742,7 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
     root.innerHTML='';
     const tab = $('[data-view="kit-view"]');
     if (tab) tab.hidden = Boolean(state.kit);
-    if (!state.kit) root.append(el('div',{class:'panel'},el('h2',{},'Kit package files'),folderPanel('kits'),filePanel('kits','.ktkit,.json')));
+    if (!state.kit) root.append(el('div',{class:'panel'},el('h2',{},'Kit package files'),folderPanel('kits'),filePanel('kits')));
   }
   const kitTitle = target => target === 'beat' ? 'Beat Kit' : 'Sample Kit';
   const currentKitFile = target => state.kit[target + 'File'] || '';
@@ -827,7 +827,7 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
         el('button',{type:'button',class:'name kit-open-file',onclick:()=>applyKitDialog(dialog,browserFilePath('kits',file.name),true)},kitStem(file.name)))));
       const manage = el('details',{class:'kit-file-management',open:dialog.manage ? '' : null,
         ontoggle:event=>{ if (event.currentTarget.isConnected) dialog.manage = event.currentTarget.open; }},
-      el('summary',{},'Manage Kit Files'),filePanel('kits','.ktkit,.json'));
+      el('summary',{},'Manage Kit Files'),filePanel('kits'));
       node.replaceChildren(heading,error,folderPanel('kits'),matching.length ? list
         : el('p',{},'No ' + title + ' files in this folder.'),manage,el('div',{class:'actions'},cancel));
       return;
@@ -847,7 +847,7 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
         return;
       }
       applyKitDialog(dialog,file,false);
-    }},input ? [folderPanel('kits'),el('label',{class:'kit-name'},'Kit Name',input)]
+    }},input ? [folderPanel('kits',null),el('label',{class:'kit-name'},'Kit Name',input)]
       : el('p',{},'Overwrite “' + kitStem(dialog.path) + '”?'),
     el('div',{class:'actions'},cancel,save));
     node.replaceChildren(heading,error,form);
@@ -864,7 +864,7 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
     const root = $('#project-view');
     if (!root) return;
     root.innerHTML='';
-    root.append(el('div',{class:'panel'},el('h2',{},'Project files'),folderPanel('projects'),filePanel('projects','.json')));
+    root.append(el('div',{class:'panel'},el('h2',{},'Project files'),folderPanel('projects'),filePanel('projects')));
   }
   function renderMusic() {
     const root = $('#music-view');
@@ -873,7 +873,7 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
     root.append(el('div',{class:'panel'},
       el('h2',{},'Music files'),
       folderPanel('music'),
-      filePanel('music','.wav,.mp3')));
+      filePanel('music')));
   }
   function folderRootLabel(kind) {
     return {samples:'Samples',loops:'Beat',kits:'Kits',projects:'Projects',music:'Music'}[kind] || kind;
@@ -881,8 +881,9 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
   function folderLabel(kind, path) {
     return 'SD / ' + folderRootLabel(kind) + (path ? ' / ' + path.split('/').join(' / ') : '');
   }
-  function folderPanel(kind) {
+  function folderPanel(kind, accept = {loops:'.wav,.mp3,.mid,.midi',kits:'.ktkit,.json',projects:'.json',music:'.wav,.mp3'}[kind]) {
     const current = activeFolder(kind);
+    const isPreset = current === DEVICE_PRESET;
     const options = [];
     if (kind === 'samples') options.push(el('option',{value:DEVICE_PRESET,selected:current===DEVICE_PRESET?'':null},'Device Preset'));
     options.push(el('option',{value:'',selected:current===''?'':null},folderLabel(kind,'')));
@@ -891,11 +892,13 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
     }
     const choose = el('select', {}, options);
     choose.addEventListener('change', async () => { browseFolders[kind] = choose.value; await refresh(); });
-    const create = el('button',{onclick:async()=>{const name=prompt('Folder name');if(name) await createFolder(kind,current,name);}},'New folder');
-    return el('div',{class:'folder-panel'},el('div',{class:'row folder-picker'},el('label',{},'Location'),choose,current===DEVICE_PRESET?null:create));
+    const create = el('button',{type:'button',onclick:async()=>{const name=prompt('Folder name');if(name) await createFolder(kind,current,name);}},'New folder');
+    const upload = accept ? el('button',{type:'button',class:'primary folder-upload','aria-haspopup':'dialog',
+      onclick:()=>openUploadDialog(kind,accept,isPreset?'':current,isPreset)},
+      el('span',{'aria-hidden':'true'},'⤒'),'Upload') : null;
+    return el('div',{class:'folder-panel'},el('div',{class:'row folder-picker'},el('label',{},'Location'),choose,isPreset?null:create,upload));
   }
-  function filePanel(kind, accept, assignable = false, options = {}) {
-    const uploadOnly=options.uploadOnly===true,uploadFolder=options.uploadFolder??activeFolder(kind);
+  function filePanel(kind, assignable = false, options = {}) {
     const list = el('ul',{class:'file-list'});
     for (const file of files[kind]) {
       const isAudio = /\.(wav|mp3)$/i.test(file.name);
@@ -924,7 +927,18 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
       list.append(el('li',{},label,el('small',{},Math.ceil(file.size/1024)+' KB'),assign,download,rename,remove));
     }
     if (options.assignmentOnly) return list.childElementCount ? list : el('p',{},'No WAV or MP3 files in this folder.');
+    return list;
+  }
+  function openUploadDialog(kind, accept, uploadFolder, fromPreset) {
     let queuedFiles = [];
+    let uploading = false;
+    const close = el('button',{type:'button',autofocus:'',onclick:()=>dialog.close()},'Close');
+    const feedback = el('p',{class:'upload-feedback',role:'status'});
+    const dialog = el('dialog',{class:'upload-dialog','aria-labelledby':'upload-dialog-title','aria-describedby':'upload-destination'},
+      el('div',{class:'upload-dialog-heading'},el('h2',{id:'upload-dialog-title'},'Upload to SD'),close),
+      el('p',{class:'folder-path',id:'upload-destination'},folderLabel(kind,uploadFolder)));
+    dialog.addEventListener('cancel',event=>{if(uploading)event.preventDefault();});
+    dialog.addEventListener('close',()=>dialog.remove(),{once:true});
     const input = el('input',{type:'file',accept,multiple:'',class:'upload-input'});
     const dropTitle = el('strong',{},'Drop files here');
     const dropDetail = el('span',{},'or click to choose multiple files');
@@ -951,6 +965,7 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
         .some(rule=>rule[0]==='.' ? name.endsWith(rule) : file.type===rule);
     };
     const selectFiles = selected => {
+      if(uploading)return;
       const supported=[]; const seen=new Set(); let skipped=0;
       for(const file of Array.from(selected||[])) {
         const key=file.name.toLowerCase();
@@ -965,11 +980,11 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
       dropDetail.textContent=queuedFiles.length
         ? queuedFiles.slice(0,3).map(file=>file.name).join(', ')+(queuedFiles.length>3?' +'+(queuedFiles.length-3)+' more':'')
         : 'or click to choose multiple files';
-      if(skipped)status(skipped+' unsupported or duplicate '+(skipped===1?'file was':'files were')+' skipped',true);
+      feedback.textContent=skipped ? skipped+' unsupported or duplicate '+(skipped===1?'file was':'files were')+' skipped' : '';
     };
-    dropZone.addEventListener('click',()=>{if(!upload.disabled||queuedFiles.length===0)input.click();});
+    dropZone.addEventListener('click',()=>{if(!uploading)input.click();});
     dropZone.addEventListener('keydown',event=>{
-      if(event.key==='Enter'||event.key===' '){event.preventDefault();input.click();}
+      if(event.key==='Enter'||event.key===' '){event.preventDefault();if(!uploading)input.click();}
     });
     input.addEventListener('change',()=>selectFiles(input.files));
     for(const eventName of ['dragenter','dragover'])dropZone.addEventListener(eventName,event=>{
@@ -981,7 +996,10 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
     });
     dropZone.addEventListener('drop',event=>selectFiles(event.dataTransfer?.files));
     upload.addEventListener('click',async()=>{
-      if(!queuedFiles.length)return;
+      if(uploading||!queuedFiles.length)return;
+      uploading=true;
+      close.disabled=true;
+      feedback.textContent='';
       const batch=[...queuedFiles];
       const totalBytes=batch.reduce((sum,file)=>sum+Math.max(1,file.size),0);
       let completedBytes=0; let succeeded=0; const failures=[];
@@ -997,17 +1015,17 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
         } catch(err) { failures.push(file.name+': '+err.message); }
         completedBytes+=Math.max(1,file.size);
       }
-      input.value=''; queuedFiles=[];
-      upload.disabled=false; input.disabled=false; dropZone.classList.remove('disabled');
-      progress.hidden=true; progress.classList.remove('saving');
-      if(uploadOnly&&succeeded)browseFolders[kind]=uploadFolder;
+      dialog.close();
+      if(fromPreset&&succeeded)browseFolders[kind]=uploadFolder;
       try { await refresh(); }
       finally {
         if(failures.length)status('Uploaded '+succeeded+' of '+batch.length+'. '+failures.join(' | '),true);
         else status('Uploaded '+succeeded+(succeeded===1?' file':' files'));
       }
     });
-    return el('div',{},el('div',{class:'upload-area'},input,dropZone,upload),progress,uploadOnly?null:list);
+    dialog.append(el('div',{class:'upload-area'},input,dropZone,upload),progress,feedback);
+    document.body.append(dialog);
+    dialog.showModal();
   }
   async function renameFile(kind, name, next) {
     const relative = activeFolder(kind);

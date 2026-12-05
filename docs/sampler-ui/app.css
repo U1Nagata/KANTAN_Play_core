@@ -48,6 +48,16 @@ input,select { min-width:0; border:1px solid var(--line); border-radius:4px; pad
 .folder-panel { margin:0 0 10px; padding:8px; border:1px solid var(--line); border-radius:5px; background:#151a22; }
 .folder-path { color:var(--accent); font-size:12px; overflow-wrap:anywhere; }
 .folder-picker { margin:0; }
+.folder-picker select { min-width:0; }
+.folder-picker button { flex:none; white-space:nowrap; }
+.folder-upload { display:inline-flex; align-items:center; justify-content:center; gap:5px; margin-left:auto; }
+.folder-upload span { font-size:16px; line-height:1; }
+.upload-dialog { box-sizing:border-box; width:min(480px,calc(100% - 24px)); padding:16px; background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:7px; }
+.upload-dialog::backdrop { background:rgba(0,0,0,.65); }
+.upload-dialog-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.upload-dialog-heading h2 { margin:0; font-size:16px; }
+.upload-feedback { color:var(--muted); overflow-wrap:anywhere; }
+.upload-feedback:empty { display:none; }
 .file-list li { display:flex; align-items:center; gap:6px; padding:6px 0; border-bottom:1px solid var(--line); }
 .file-list .name { flex:1; overflow-wrap:anywhere; } .file-list small { color:var(--muted); }
 .preview-name { min-width:0; text-align:left; }
@@ -157,7 +167,10 @@ input,select { min-width:0; border:1px solid var(--line); border-radius:4px; pad
   .actions > button { min-height:38px; padding:7px 6px; }
   .actions > input[type="file"] { grid-column:1 / -1; width:100%; min-width:0; }
   .folder-panel { padding:9px; }
-  .folder-picker button { width:100%; min-height:38px; }
+  .row.folder-picker { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:6px; margin:0; }
+  .folder-picker > label { grid-column:1 / -1; }
+  .folder-picker button { min-height:38px; padding-inline:6px; }
+  .folder-upload { grid-column:3; }
 
   /* 本体と同じ4列を保ち、パッド選択の対応関係を崩さない。 */
   .pad-grid { grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px; }
