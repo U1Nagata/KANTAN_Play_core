@@ -2,6 +2,7 @@ import { parseSf2, listSoundPrograms, initialSoundProgramIndex, resolvePresetReg
 import { resamplePcm, trimLoopTail, PreviewPlayer } from './converter/audio.js?v=104-kts2-layer2';
 import { encodeKtSynth, parseKtSynth, estimateKtSynthBytes, gainPercentToQ8, attenuationCbToGainPercent, KTSYNTH_MAX_BYTES } from './converter/ktsynth.js?v=104-kts2-layer2';
 import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-kts2-layer2';
+import { decodeKitWav, splitKitWav, encodeBeatKit, KIT_PAD_COUNT, KIT_SAMPLE_RATE } from './converter/beat-kit.js?v=115';
 
 (() => {
   const PREVIEW = !(window.KANPLAY && window.KANPLAY.api) || new URLSearchParams(location.search).has('demo');
@@ -129,9 +130,8 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
     const relative = activeFolder(kind);
     return rootFolder(kind) + '/' + (relative ? relative + '/' : '') + name;
   }
-  async function listFiles(kind) {
-    if (kind === 'samples' && activeFolder(kind) === DEVICE_PRESET) return {files:[]};
-    const path = activeFolder(kind);
+  async function listFiles(kind, path = activeFolder(kind)) {
+    if (kind === 'samples' && path === DEVICE_PRESET) return {files:[]};
     const response = await request('/api/sampler/files/' + kind + (path ? '?path=' + encodeURIComponent(path) : ''));
     const body = await response.text();
     try {
@@ -812,8 +812,165 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
     return el('div',{class:'kit-toolbar'},
       el('span',{class:'kit-current',title:path},kitTitle(target) + ' · ' + (kitStem(path) || 'Unsaved Kit')),
       button('open','Open Kit','M3 7h7l2 2h9l-3 10H3z'),
+      target === 'beat' ? el('button',{type:'button',onclick:openWavKitDialog},'Create Kit from WAV') : null,
       button('save','Save','M4 3h13l3 3v15H4z M8 3v6h8V3 M8 21v-8h8v8'),
       button('copy','Save As…','M4 3h13l3 3v15H4z M12 10v8 M8 14h8'));
+  }
+  function openWavKitDialog() {
+    togglePreview(null,null);
+    const player = new PreviewPlayer();
+    const folder = activeFolder('kits');
+    const dialog = el('dialog',{class:'kit-dialog','aria-labelledby':'wav-kit-title'});
+    const close = el('button',{type:'button',onclick:()=>dialog.close()},'Close');
+    const feedback = el('p',{role:'status','aria-live':'polite'});
+    const input = el('input',{type:'file',accept:'.wav',class:'upload-input',tabindex:'-1'});
+    const drop = el('button',{type:'button',class:'upload-dropzone',onclick:()=>input.click()},
+      el('strong',{},'Drop WAV here or choose a file'));
+    const name = el('input',{type:'text',maxlength:80,autocomplete:'off'});
+    const sensitivity = el('select',{},
+      el('option',{value:'-60'},'Standard'),
+      el('option',{value:'-72'},'Detect quieter sounds'),
+      el('option',{value:'-48'},'Ignore background noise'));
+    const list = el('ol',{class:'wav-kit-sounds'});
+    const summary = el('p',{},'Choose a WAV to preview the Pad assignments.');
+    const save = el('button',{type:'button',class:'primary',disabled:''},'Save & Apply Beat Kit');
+    const stop = el('button',{type:'button',onclick:()=>player.stop(true)},'Stop preview');
+    let pcm;
+    let samples = [];
+    let soundCount = 0;
+    let busy = false;
+    let savedFile = '';
+
+    function updateControls() {
+      close.disabled = input.disabled = drop.disabled = name.disabled = sensitivity.disabled = busy;
+      save.disabled = busy || !soundCount || soundCount > KIT_PAD_COUNT;
+      save.textContent = savedFile ? 'Apply Saved Beat Kit' : 'Save & Apply Beat Kit';
+    }
+    function showSounds() {
+      player.stop(true);
+      const split = splitKitWav(pcm, Number(sensitivity.value));
+      samples = split.samples;
+      soundCount = split.count;
+      savedFile = '';
+      list.replaceChildren(...samples.map(({pcm,shortened}, index)=>
+        el('li',{},el('span',{},'Pad ' + (index + 1) + ' · ' + (pcm.length / KIT_SAMPLE_RATE).toFixed(2) + ' s' +
+          (shortened ? ' · Faded to 2 s' : '')),
+        el('button',{type:'button',onclick:async()=>{
+          if (busy) return;
+          try {
+            await player.play(pcm,{sampleRate:KIT_SAMPLE_RATE,previewNote:60,rootNote:60,
+              tuneCents:0,releaseMs:20,gainQ8:256});
+            if (busy || !dialog.open) player.stop(true);
+          } catch(err) { feedback.textContent = err.message; }
+        }},'Preview'))));
+      summary.textContent = soundCount > KIT_PAD_COUNT
+        ? soundCount + ' sounds found. Adjust detection or use a WAV with up to 12 sounds.'
+        : soundCount === 0 ? 'No sounds found. Try a different detection setting.'
+        : soundCount + ' of 12 Pads filled.' + (soundCount < KIT_PAD_COUNT ? ' Remaining Pads will be empty.' : '');
+      updateControls();
+    }
+    async function selectWav(file) {
+      if (!file || busy) return;
+      player.stop(true);
+      busy = true;
+      pcm = null;
+      samples = [];
+      soundCount = 0;
+      savedFile = '';
+      list.replaceChildren();
+      summary.textContent = '';
+      feedback.textContent = 'Analyzing WAV…';
+      updateControls();
+      try {
+        pcm = await decodeKitWav(file);
+        name.value = file.name.replace(/\.wav$/i,'').replace(/[\\/:"*?<>|]/g,'_');
+        showSounds();
+        feedback.textContent = '';
+      } catch(err) {
+        feedback.textContent = 'Could not read WAV: ' + err.message;
+      } finally {
+        busy = false;
+        updateControls();
+      }
+    }
+    input.addEventListener('change',()=>{selectWav(input.files[0]);input.value='';});
+    drop.addEventListener('dragover',event=>{event.preventDefault();drop.classList.add('dragging');});
+    drop.addEventListener('dragleave',()=>drop.classList.remove('dragging'));
+    drop.addEventListener('drop',event=>{
+      event.preventDefault();
+      drop.classList.remove('dragging');
+      const dropped = event.dataTransfer?.files;
+      if (dropped?.length === 1) selectWav(dropped[0]);
+      else if (!busy) feedback.textContent = 'Drop one WAV file.';
+    });
+    sensitivity.addEventListener('change',()=>{if (pcm) showSounds();});
+    name.addEventListener('input',()=>{savedFile='';updateControls();});
+    save.addEventListener('click',async()=>{
+      if (busy || save.disabled) return;
+      const stem = name.value.trim().replace(/\.ktkit$/i,'').trim();
+      const filename = stem + '.ktkit';
+      const relative = folder ? folder + '/' + filename : filename;
+      const path = rootFolder('kits') + '/' + relative;
+      if (!stem || stem.startsWith('.') || stem.includes('..') || /[\\/:"*?<>|]/.test(stem)
+        || new TextEncoder().encode(path).length >= 96) {
+        feedback.textContent = 'Choose a valid kit name and a shorter folder path.';
+        return;
+      }
+      const orderedPads = [...state.beat.pads].sort((a,b)=>a.label-b.label);
+      if (state.beat.format !== 'pattern' || orderedPads.length !== KIT_PAD_COUNT) {
+        feedback.textContent = 'Switch to Pattern Beat mode first.';
+        return;
+      }
+      if (!confirm('Replace the current Beat Pad sounds with ' + stem + '?' +
+        (samples.length < KIT_PAD_COUNT ? ' Unfilled Pads will be cleared.' : ''))) return;
+      player.stop(true);
+      busy = true;
+      updateControls();
+      try {
+        await previewQueue;
+        if (savedFile !== path) {
+          feedback.textContent = 'Saving Beat Kit…';
+          const bytes = encodeBeatKit(samples,orderedPads.map(pad=>pad.pad));
+          if (PREVIEW) {
+            if (previewFiles.kits.some(file=>file.name.toLowerCase() === filename.toLowerCase()
+              && (file.folder || '') === folder)) throw new Error('This filename already exists. Choose a new name.');
+            const pads = orderedPads.map((pad,index)=>({
+              ...previewPad(pad.pad,samples[index] ? 'Sound ' + (index + 1) : ''),
+              label:pad.label,frames:samples[index]?.pcm.length || 0,sampleRate:KIT_SAMPLE_RATE,
+            }));
+            previewFiles.kits.push({name:filename,folder,size:bytes.length,kitType:'beat',pads});
+          } else {
+            const listing = await listFiles('kits',folder);
+            if (listing.files.some(file=>file.name.toLowerCase() === filename.toLowerCase())) {
+              throw new Error('This filename already exists. Choose a new name.');
+            }
+            await uploadRequest('/api/sampler/files/kits/' + encodeURIComponent(relative) + '?createOnly=1',
+              new Blob([bytes],{type:'application/vnd.instachord.ktkit'}),()=>{});
+          }
+          savedFile = path;
+        }
+        feedback.textContent = 'Applying Beat Kit…';
+        await command({action:'loadKit',target:'beat',file:path});
+        cleanKitSnapshots.beat = kitSnapshot('beat');
+        dialog.close();
+        status('Beat Kit saved and applied.');
+      } catch(err) {
+        feedback.textContent = (savedFile ? 'Saved to SD. Could not confirm application: ' : '') + err.message;
+      } finally {
+        busy = false;
+        updateControls();
+      }
+    });
+    dialog.addEventListener('cancel',event=>{if (busy) event.preventDefault();});
+    dialog.addEventListener('close',()=>{player.stop(true);dialog.remove();},{once:true});
+    dialog.append(el('h2',{id:'wav-kit-title'},'Create Kit from WAV'),
+      el('p',{},'Play up to 12 sounds, in order from Pad 1. Leave at least 0.5 seconds of silence between sounds.'),
+      input,drop,el('div',{class:'row'},el('label',{},'Silence detection',sensitivity)),
+      summary,list,el('div',{class:'row'},el('label',{},'Kit name',name)),
+      el('p',{class:'folder-path'},folderLabel('kits',folder)),feedback,
+      el('div',{class:'actions'},save,stop,close));
+    document.body.append(dialog);
+    dialog.showModal();
   }
   function openKitDialog(target, action) {
     togglePreview(null,null);

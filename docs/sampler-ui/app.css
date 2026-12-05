@@ -30,6 +30,9 @@ input,select { min-width:0; border:1px solid var(--line); border-radius:4px; pad
 .kit-dialog { width:min(560px,calc(100% - 24px)); max-height:calc(100% - 24px); padding:16px; background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:7px; }
 .kit-dialog::backdrop { background:#0009; }
 .kit-dialog h2 { margin:0 0 14px; font-size:17px; }
+.kit-dialog .upload-dropzone { width:100%; box-sizing:border-box; align-items:center; }
+.wav-kit-sounds { list-style:none; padding:0; margin:8px 0; }
+.wav-kit-sounds li { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:4px 0; }
 .kit-name { display:grid; gap:6px; margin:12px 0; }
 .kit-open-file { text-align:left; }
 .kit-file-management { margin-top:12px; }

@@ -400,6 +400,10 @@ static esp_err_t put_file(httpd_req_t* req, const web_dir_t& dir, const std::str
   }
   if (req->content_len == 0 || (size_t)req->content_len > dir.max_bytes) { return send_error(req, "413 Payload Too Large", "file too large"); }
   std::string path = full_path(dir, name);
+  const bool create_only = is_ktkit_name(name) && query_is_one(req, "createOnly");
+  if (create_only && kanplay_ns::storage_sd.getFileSize(path.c_str()) >= 0) {
+    return send_error(req, "409 Conflict", "This filename already exists. Choose a new name.");
+  }
   if (is_ktsynth_name(name) && !query_is_one(req, "overwrite")
    && kanplay_ns::storage_sd.getFileSize(path.c_str()) >= 0) {
     return send_error(req, "409 Conflict", "a KANTAN Synth tone with the same name already exists");
@@ -505,6 +509,10 @@ static esp_err_t put_file(httpd_req_t* req, const web_dir_t& dir, const std::str
   }
 
   const bool replacing = kanplay_ns::storage_sd.getFileSize(path.c_str()) >= 0;
+  if (create_only && replacing) {
+    kanplay_ns::storage_sd.removeFile(temporary.c_str());
+    return send_error(req, "409 Conflict", "This filename already exists. Choose a new name.");
+  }
   if (replacing && !kanplay_ns::storage_sd.renameFile(path.c_str(), backup.c_str())) {
     kanplay_ns::storage_sd.removeFile(temporary.c_str());
     return send_error(req, "500 Internal Server Error", "replace failed");
