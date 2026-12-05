@@ -128,6 +128,8 @@ static SemaphoreHandle_t sampler_web_command_mutex = nullptr;
 #endif
 static std::string sampler_web_pending_command;
 static volatile uint32_t sampler_web_command_revision = 0;
+static volatile uint32_t sampler_web_beat_pad_revision = 0;
+static char sampler_web_beat_pad_error[40] = {};
 static volatile bool sampler_web_storage_stop_requested = false;
 static volatile bool sampler_web_storage_stop_done = false;
 static volatile bool sampler_web_storage_remount_requested = false;
@@ -2005,7 +2007,8 @@ static void draw_sd_safe_remove_screen(void);
 static void process_encoder_value(uint8_t encoder, uint32_t value);
 static void process_encoder_delta(uint8_t encoder, int8_t delta);
 static bool load_audio_to_pad(uint8_t pad, const char* path, const char* display_name,
-                              char* error, size_t error_len, bool beat_target = false);
+                              char* error, size_t error_len, bool beat_target = false,
+                              bool keep_beat_events = false);
 static void prepare_pad_for_new_sample(uint8_t pad);
 static void clear_pad_sample(uint8_t pad, bool remove_loop_events);
 static void clear_sound_pad_sample(performance_page_t page, uint8_t pad,
@@ -29794,7 +29797,7 @@ static bool load_audio_memory_to_pad(uint8_t pad, const char* source_path, const
   if (mp3_result) { *mp3_result = mp3_decode_result_t::ok; }
   const bool ktsynth = has_lower_suffix(source_path ? source_path : "", ".ktsynth");
   if (ktsynth && beat_target) { return false; }
-  if (beat_target) { clear_sound_pad_sample(performance_page_t::drum, pad, false); }
+  if (beat_target) { stop_beat_voices(); }
   else { prepare_pad_for_new_sample(pad); }
   sampler_pool_t::setProgressCallback(draw_busy_status_dots_tick);
   if (has_lower_suffix(source_path ? source_path : "", ".mp3")) {
@@ -29905,7 +29908,8 @@ static void select_synth_file(void)
 }
 
 static bool load_audio_to_pad(uint8_t pad, const char* path, const char* display_name,
-                              char* error, size_t error_len, bool beat_target)
+                              char* error, size_t error_len, bool beat_target,
+                              bool keep_beat_events)
 {
   static constexpr const size_t max_audio_file_size = 3200 * 1024;
   if (pad >= def::pad::pad_count || !path || !path[0]) {
@@ -29946,7 +29950,7 @@ static bool load_audio_to_pad(uint8_t pad, const char* path, const char* display
   if (!ok) {
     const bool valid = beat_target ? beat_pool_t::slot[pad].isValid()
                                    : sampler_pool_t::slot[pad].isValid();
-    if (!valid) {
+    if (!valid && !keep_beat_events) {
       if (beat_target) { loop_remove_page_pad_events(performance_page_t::drum, pad); }
       else { loop_remove_pad_events(pad); }
       loop_reset_recording_state_if_empty();
@@ -29960,9 +29964,16 @@ static bool load_audio_to_pad(uint8_t pad, const char* path, const char* display
     return false;
   }
 
-  if (beat_target) { loop_remove_page_pad_events(performance_page_t::drum, pad); }
-  else { loop_remove_pad_events(pad); }
-  loop_reset_recording_state_if_empty();
+  if (beat_target) {
+    if (!keep_beat_events) {
+      loop_remove_page_pad_events(performance_page_t::drum, pad);
+      loop_reset_recording_state_if_empty();
+      beat_pad_overlap[pad] = true;
+    }
+  } else {
+    loop_remove_pad_events(pad);
+    loop_reset_recording_state_if_empty();
+  }
   auto& slot = beat_target ? beat_pool_t::slot[pad] : sampler_pool_t::slot[pad];
   snprintf(slot.file_path, sizeof(slot.file_path), "%s", path);
   set_rec_wave_pad(pad);
@@ -30615,6 +30626,16 @@ static bool load_builtin_beat_sounds(void)
   beat_pad_overlap[display_order_to_pad(7)] = false;
   beat_pad_overlap[display_order_to_pad(11)] = false;
   return ok;
+}
+
+static bool restore_builtin_beat_pad(uint8_t pad, const char* id, bool library_sample)
+{
+  if (!library_sample) {
+    if (const auto* sound = find_builtin_beat_sound(id, pad_display_number(pad) - 1u)) {
+      return load_builtin_beat_sound(pad, *sound);
+    }
+  }
+  return load_builtin_sample_to_pad(pad, id, true);
 }
 
 static bool select_builtin_beat_kit(beat_drum_kit_t kit)
@@ -31981,7 +32002,7 @@ static bool load_builtin_sample_to_pad(uint8_t pad, const char* builtin_id,
   const char* name = builtin_sample_name(builtin_id);
   for (const auto& src : builtin_samples) {
     if (strcmp(name, src.name) == 0) {
-      if (beat_target) { clear_sound_pad_sample(performance_page_t::drum, pad, false); }
+      if (beat_target) { stop_beat_voices(); }
       else { prepare_pad_for_new_sample(pad); }
       sampler_pool_t::setProgressCallback(draw_busy_status_dots_tick);
       const bool loaded = beat_target
@@ -31989,8 +32010,10 @@ static bool load_builtin_sample_to_pad(uint8_t pad, const char* builtin_id,
         : sampler_pool_t::loadWav(pad, src.name, src.data, src.size());
       sampler_pool_t::setProgressCallback(nullptr);
       if (!loaded) { return false; }
-      if (!beat_target) { apply_builtin_sample_preset(pad, src); }
+      if (beat_target) { beat_pad_overlap[pad] = true; }
+      else { apply_builtin_sample_preset(pad, src); }
       auto& slot = beat_target ? beat_pool_t::slot[pad] : sampler_pool_t::slot[pad];
+      slot.beat_library_sample = beat_target;
       snprintf(slot.file_path, sizeof(slot.file_path),
                "builtin:%s", src.name);
       return true;
@@ -32911,6 +32934,7 @@ static bool save_beat_kit_to_storage(const char* path)
     item["name"] = slot.name;
     if (!strncmp(slot.file_path, "builtin:", 8)) {
       item["builtinId"] = slot.file_path + 8;
+      if (slot.beat_library_sample) { item["librarySample"] = true; }
     } else {
       item["assetId"] = asset_id_for(slot);
       if (slot.builtin_beat_name) { item["builtinName"] = true; }
@@ -33023,6 +33047,7 @@ static bool save_kit_to_storage(kp::storage_base_t& storage, const char* path)
       item["internalPad"] = pad;
       item["name"] = slot.name;
       if (beat_name_is_builtin(slot)) { item["builtinName"] = true; }
+      if (slot.beat_library_sample) { item["librarySample"] = true; }
       item["file"] = file;
       item["volume"] = slot.volume_q8;
       item["pitch"] = slot.pitch_q8;
@@ -33467,13 +33492,7 @@ static bool load_beat_ktkit(const char* path, bool create_rollback)
     const uint8_t pad = item["internalPad"].as<uint8_t>();
     const char* builtin_id = item["builtinId"] | "";
     if (builtin_id[0]) {
-      const uint8_t order = pad_display_number(pad) - 1u;
-      if (const auto* source = find_builtin_beat_sound(builtin_id, order)) {
-        ok = load_builtin_beat_sound(pad, *source);
-      } else if (const auto* source = find_builtin_sample_source(builtin_id)) {
-        ok = beat_pool_t::loadWav(pad, builtin_drum_display_name(*source).c_str(),
-                                  source->data, source->size());
-      } else { ok = false; }
+      ok = restore_builtin_beat_pad(pad, builtin_id, item["librarySample"] | false);
     } else {
       const auto* asset = ktkit_find_asset(package, item["assetId"].as<uint32_t>());
       uint8_t* pcm = reinterpret_cast<uint8_t*>(audio_pcm_alloc(asset->size));
@@ -33736,14 +33755,8 @@ static bool load_kit_from_storage(kp::storage_base_t& storage, const char* path,
       if (pad < 0 || pad >= (int)def::pad::pad_count || !file[0]) { continue; }
       bool loaded = false;
       if (!strncmp(file, "builtin:", 8)) {
-        const char* name = builtin_sample_name(file);
-        if (const auto* beat_source = find_builtin_beat_sound(
-              name, pad_display_number((uint8_t)pad) - 1u)) {
-          loaded = load_builtin_beat_sound((uint8_t)pad, *beat_source);
-        } else if (const auto* source = find_builtin_sample_source(name)) {
-          loaded = beat_pool_t::loadWav((uint8_t)pad, builtin_drum_display_name(*source).c_str(),
-                                        source->data, source->size());
-        }
+        loaded = restore_builtin_beat_pad((uint8_t)pad, builtin_sample_name(file),
+                                          item["librarySample"] | false);
       } else if (allow_sd_assets && kp::storage_sd.beginStorage()) {
         const int audio_size = kp::storage_sd.getFileSize(file);
         if (audio_size > 4 && audio_size <= 3200 * 1024) {
@@ -34432,6 +34445,7 @@ bool sampler_web_export_state(std::string& out)
     JsonObject item = builtin_samples_json.add<JsonObject>();
     item["name"] = source.name;
     item["file"] = std::string("builtin:") + source.name;
+    if (source.drum_filename) { item["beatName"] = builtin_drum_display_name(source); }
     item["category"] = sample_category_name(source.category);
     if (source.beat_anchor_ms >= 0) {
       item["beatAnchorMs"] = source.beat_anchor_ms;
@@ -34522,6 +34536,17 @@ bool sampler_web_export_state(std::string& out)
   beat["name"] = beat_name;
   beat["volume"] = beat_volume;
   beat["tempoBpmX2"] = beat_tempo_bpm_x2;
+  beat["padRevision"] = sampler_web_beat_pad_revision;
+  beat["padError"] = sampler_web_beat_pad_error;
+  JsonArray beat_pads = beat["pads"].to<JsonArray>();
+  for (uint8_t pad = 0; pad < def::pad::pad_count; ++pad) {
+    const auto& slot = beat_pool_t::slot[pad];
+    JsonObject item = beat_pads.add<JsonObject>();
+    item["pad"] = pad;
+    item["label"] = pad_display_number(pad);
+    item["name"] = slot.name;
+    item["frames"] = slot.frames;
+  }
   JsonObject audio_beat_data = loop["background"].to<JsonObject>();
   audio_beat_data["name"] = audio_beat.name;
   audio_beat_data["file"] = audio_beat.file_path;
@@ -34588,9 +34613,13 @@ static void service_sampler_web_command(void)
   JsonDocument doc;
   if (deserializeJson(doc, command)) { return; }
   const char* action = doc["action"] | "";
+  const bool beat_target = strcmp(doc["target"] | "", "beat") == 0;
   if (strcmp(action, "playPad") == 0) {
     int pad = doc["pad"] | -1;
-    if (pad >= 0 && pad < def::pad::pad_count) { trigger_pad(pad); }
+    if (pad >= 0 && pad < def::pad::pad_count) {
+      if (beat_target) { trigger_beat_pad((uint8_t)pad, false); }
+      else { trigger_pad(pad); }
+    }
     return;
   }
   if (strcmp(action, "stopAudio") == 0) {
@@ -34745,6 +34774,45 @@ static void service_sampler_web_command(void)
   }
   if (strcmp(action, "newProject") == 0) {
     start_new_project();
+    return;
+  }
+  if (beat_target && (strcmp(action, "assignSample") == 0 || strcmp(action, "clearPad") == 0)) {
+    const int pad = doc["pad"] | -1;
+    const char* path = doc["file"] | "";
+    char error[sizeof(sampler_web_beat_pad_error)] = {};
+    bool ok = false;
+    if (pad < 0 || pad >= def::pad::pad_count || beat_format != beat_format_t::pattern) {
+      snprintf(error, sizeof(error), "Select a Pattern Beat and a valid Pad");
+    } else if (strcmp(action, "clearPad") == 0) {
+      clear_sound_pad_sample(performance_page_t::drum, (uint8_t)pad, false);
+      ok = true;
+    } else {
+      const bool overlap = beat_pad_overlap[pad];
+      clear_menu_preview();
+      if (!strncmp(path, "builtin:", 8)) {
+        ok = load_builtin_sample_to_pad((uint8_t)pad, path, true);
+      } else if (strlen(path) >= sizeof(sample_slot_t::file_path)) {
+        snprintf(error, sizeof(error), "Sample path is too long");
+      } else if (is_audio_file_name(path)
+              && (sampler_web_path_is_in(path, "/sampler/samples", "")
+               || sampler_web_path_is_in(path, "/sampler/loops", ""))) {
+        ok = load_audio_to_pad((uint8_t)pad, path, nullptr, error, sizeof(error), true, true);
+      }
+      if (ok) {
+        beat_pad_overlap[pad] = overlap;
+        beat_pool_t::slot[pad].choke_enabled = !overlap;
+      }
+    }
+    if (ok) {
+      reset_grid_cache((uint8_t)performance_page_t::drum);
+      request_wave_draw();
+      request_pad_draw(pad);
+      save_resume_kit();
+    } else if (!error[0]) {
+      snprintf(error, sizeof(error), "Could not assign Beat Pad");
+    }
+    snprintf(sampler_web_beat_pad_error, sizeof(sampler_web_beat_pad_error), "%s", error);
+    sampler_web_beat_pad_revision = sampler_web_beat_pad_revision + 1;
     return;
   }
   if (strcmp(action, "assignSample") == 0) {

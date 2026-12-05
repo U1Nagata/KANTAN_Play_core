@@ -2,7 +2,7 @@
 
 File Editorは、PCやスマートフォンからKANTAN SamplerのSDカード内ファイルを管理する画面です。
 
-サンプルタブではファイル管理に加えて、内蔵PresetまたはSD上のサンプルをパッドへAssignできます。サンプルのStart / End、Pitch、Volumeなどは本体で編集します。
+サンプルタブとビートタブでは、内蔵PresetまたはSD上のサンプルをパッドへAssignできます。サンプルのStart / End、Pitch、Volumeなどは本体で編集します。
 
 ## File Editorでできること
 
@@ -32,6 +32,8 @@ File Editorを開いている間は、ファイル保護のため本体の演奏
 5. `Assign`を押します
 
 <!-- IMAGE FILE-01: Sampleタブ全体。Assignment targetとLocationが同時に見える画面。 -->
+
+`Beat`タブから割り当てる場合は、本体でPattern Beatを選んでからFile Editorを開きます。`Beat Pads`で割り当て先を選び、内蔵音源かSD上のWAV／MP3を`Assign`します。`Play Pad`で割り当て後の音を確認できます。サンプルを差し替えても、パターンに記録された演奏は保持されます。
 
 ### Locationの意味
 

@@ -20,6 +20,7 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
   };
   let state = null;
   let selectedPad = 0;
+  let selectedBeatPad = 0;
   let files = { samples: [], loops: [], kits: [], projects: [], music: [] };
   let folders = { samples: [], loops: [], kits: [], projects: [], music: [] };
   const DEVICE_PRESET = '@device-preset';
@@ -65,7 +66,10 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
         {name:'BREAK',file:'pattern:BREAK'},{name:'FUNK',file:'pattern:FUNK'},
         {name:'REGGAE',file:'pattern:REGGAE'}
       ],
-      beat:{format:'pattern',name:'DISCO PATTERN',volume:100,drumKit:'dance'},
+      beat:{format:'pattern',name:'DISCO PATTERN',volume:100,drumKit:'dance',
+        pads:['Kick Dance','Snare Dance','Side Stick Dance','Clap Dance','Tom Low Dance',
+          'Tom Mid Dance','Tom High Dance','HiHat Closed Dance','Shaker Dance',
+          'Crash Dance','Ride Dance','HiHat Open Dance'].map((name, index) => previewPad(index,name))},
       loop:{ lengthMs:4000, lengthFixed:true, quantize:true, noteGridIndex:4, noteOffGridIndex:4,
         background:{ file:'', name:'', frames:0, sampleRate:48000, volume:208 },
         events:[
@@ -149,6 +153,20 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
   function status(text, error = false) { const n = $('#status'); n.textContent = text; n.style.color = error ? 'var(--danger)' : ''; }
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   async function waitForCommandApplied(payload) {
+    if (payload.target === 'beat' && ['assignSample', 'clearPad'].includes(payload.action)) {
+      const revision = state.beat.padRevision;
+      const until = Date.now() + 20000;
+      while (Date.now() < until) {
+        const next = await request('/api/sampler/state').then(r => r.json());
+        if (next.beat.padRevision !== revision) {
+          state = next;
+          if (next.beat.padError) throw new Error(next.beat.padError);
+          return;
+        }
+        await sleep(150);
+      }
+      throw new Error('Beat Pad operation timed out');
+    }
     if (['saveProject','loadProject','newProject','projectRenamed','kitRenamed','documentDeleted'].includes(payload.action)) {
       const revision = Number(state && state.commandRevision || 0);
       const until = Date.now() + 20000;
@@ -244,11 +262,13 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
   }
   function previewFileName(path) { return (path || '').split('/').pop().replace(/\.(wav|mp3)$/i, ''); }
   function applyPreviewCommand(payload) {
-    const pad = previewState.pads.find(p => p.pad === payload.pad);
+    const pads = payload.target === 'beat' ? previewState.beat.pads : previewState.pads;
+    const pad = pads?.find(p => p.pad === payload.pad);
     if (payload.action === 'setPad' && pad) Object.assign(pad, payload);
     if (payload.action === 'clearPad' && pad) Object.assign(pad, previewPad(pad.pad, ''));
     if (payload.action === 'assignSample' && pad) {
-      Object.assign(pad, previewPad(pad.pad, previewFileName(payload.file)));
+      const name = payload.file.startsWith('builtin:') ? payload.file.slice(8) : previewFileName(payload.file);
+      Object.assign(pad, previewPad(pad.pad, name), {file:payload.file});
     }
     if (payload.action === 'loadBeat' || payload.action === 'loadBgm') {
       if (String(payload.file).startsWith('pattern:')) {
@@ -300,39 +320,57 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
     const name = String(file.name || file.file || '');
     return kind === 'kits' ? name.replace(/\.(ktkit|json)$/i,'') : name;
   }
-  function padCard(pad) {
+  function padCard(pad, target) {
+    const beat = target === 'beat';
     return el('button', {
-      class:'pad' + (pad.pad === selectedPad ? ' selected' : '') + (!pad.frames ? ' empty' : ''),
-      onclick:() => { selectedPad = pad.pad; renderSamples(); }
+      class:'pad' + (pad.pad === (beat ? selectedBeatPad : selectedPad) ? ' selected' : '') + (!pad.frames ? ' empty' : ''),
+      onclick:() => {
+        if (beat) { selectedBeatPad = pad.pad; renderBeat(); }
+        else { selectedPad = pad.pad; renderSamples(); }
+      }
     }, el('strong', {}, 'P' + pad.label), el('small', {}, pad.name || 'Empty'));
   }
-  function assignmentPanel() {
-    const pad = state.pads.find(item => item.pad === selectedPad) || state.pads[0];
+  async function padCommand(payload, target) {
+    try { await command({...payload, ...(target === 'beat' ? {target} : {})}, payload.action !== 'playPad'); }
+    catch(err) { status(err.message, true); }
+  }
+  function assignmentPanel(target) {
+    const beat = target === 'beat';
+    const pads = beat ? state.beat.pads : state.pads;
+    const pad = pads.find(item => item.pad === (beat ? selectedBeatPad : selectedPad)) || pads[0];
     const panel = el('div', {class:'panel assignment-panel'},
-      el('h2', {}, 'Assignment target'),
-      el('div', {class:'pad-grid compact'}, [...state.pads].sort((a,b) => a.pad - b.pad).map(padCard)),
+      el('h2', {}, beat ? 'Beat Pads' : 'Assignment target'),
+      el('div', {class:'pad-grid compact'}, [...pads].sort((a,b) => a.pad - b.pad).map(p => padCard(p,target))),
       el('p', {class:'assignment-current'}, 'Selected: Pad ' + pad.label + ' · ' + (pad.name || 'Empty')));
     panel.append(el('div', {class:'actions'},
-      el('button', {onclick:async()=>await command({action:'playPad',pad:pad.pad},false),disabled:pad.frames?null:''}, 'Play Pad'),
-      el('button', {class:'danger',onclick:async()=>await command({action:'clearPad',pad:pad.pad})}, 'Clear assignment')));
+      el('button', {onclick:()=>padCommand({action:'playPad',pad:pad.pad},target),disabled:pad.frames?null:''}, 'Play Pad'),
+      el('button', {class:'danger',onclick:()=>padCommand({action:'clearPad',pad:pad.pad},target)}, 'Clear assignment')));
     return panel;
   }
-  function presetFilePanel() {
+  function assignButton(file, target) {
+    return el('button',{class:'primary',onclick:()=>padCommand({
+      action:'assignSample',pad:target === 'beat' ? selectedBeatPad : selectedPad,file
+    },target)},'Assign');
+  }
+  function presetFilePanel(target) {
     const list = el('ul',{class:'file-list'});
     for (const file of builtinFiles('samples')) {
       const details = file.category ? el('small',{},file.category) : null;
       const play = el('button',{title:'Preview file',onclick:async()=>await command({action:'previewWav',file:file.file,maxMs:1000},false)},'Play');
-      const assign = el('button',{class:'primary',onclick:async()=>await command({action:'assignSample',pad:selectedPad,file:file.file})},'Assign');
-      list.append(el('li',{},el('span',{class:'name'},fileDisplayLabel('samples',file)),details,play,assign));
+      const name = target === 'beat' && file.beatName ? file.beatName : fileDisplayLabel('samples',file);
+      list.append(el('li',{},el('span',{class:'name'},name),details,play,assignButton(file.file,target)));
     }
     return list;
   }
+  function sampleLibrary(target) {
+    const library = el('div', {class:'panel'}, el('h2', {}, 'Sample source'), folderPanel('samples'));
+    if(activeFolder('samples') === DEVICE_PRESET)library.append(presetFilePanel(target),el('h3',{},'Upload to SD'),filePanel('samples','.wav,.mp3',false,{uploadOnly:true,uploadFolder:''}));
+    else library.append(filePanel('samples', target === 'beat' ? '.wav,.mp3' : '.wav,.mp3,.ktsynth', target));
+    return library;
+  }
   function renderSamples() {
     const root = $('#sample-view'); root.innerHTML = '';
-    const library = el('div', {class:'panel'}, el('h2', {}, 'Sample source'), folderPanel('samples'));
-    if(activeFolder('samples') === DEVICE_PRESET)library.append(presetFilePanel(),el('h3',{},'Upload to SD'),filePanel('samples','.wav,.mp3',false,{uploadOnly:true,uploadFolder:''}));
-    else library.append(filePanel('samples', '.wav,.mp3,.ktsynth', true));
-    root.append(assignmentPanel(), library);
+    root.append(assignmentPanel('sample'), sampleLibrary('sample'));
     renderSynth();
   }
   function renderSynth() {
@@ -519,7 +557,12 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
     const root = $('#beat-view');
     if (!root) return;
     root.innerHTML = '';
-    root.append(el('div',{class:'panel'},el('h2',{},'Beat files'),folderPanel('loops'),filePanel('loops','.wav,.mp3,.mid,.midi')));
+    const supported = Array.isArray(state.beat?.pads);
+    const assignable = supported && state.beat.format === 'pattern';
+    if (assignable) root.append(assignmentPanel('beat'), sampleLibrary('beat'));
+    else if (supported) root.append(el('p',{class:'panel'},'Select a Pattern Beat on the device to assign sounds to Beat Pads.'));
+    root.append(el('div',{class:'panel'},el('h2',{},'Beat files'),folderPanel('loops'),
+      filePanel('loops','.wav,.mp3,.mid,.midi',assignable ? 'beat' : false)));
   }
   function renderKit() {
     const root = $('#kit-view');
@@ -576,8 +619,8 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
       const preview = kind !== 'music' && /\.(wav|mp3)$/i.test(file.name)
         ? el('button',{title:'Preview file',onclick:async()=>await command({action:'previewWav',file:rootFolder(kind)+'/'+(activeFolder(kind) ? activeFolder(kind)+'/' : '')+file.name,maxMs:1000},false)},'Play')
         : null;
-      const assign = assignable
-        ? el('button',{class:'primary',onclick:async()=>await command({action:'assignSample',pad:selectedPad,file:browserFilePath(kind,file.name)})},'Assign')
+      const assign = assignable && (assignable !== 'beat' || /\.(wav|mp3)$/i.test(file.name))
+        ? assignButton(browserFilePath(kind,file.name),assignable)
         : null;
       const download = el('button',{onclick:()=>downloadFile(kind,file.name)},'↓');
       const rename = el('button',{onclick:async()=>{
