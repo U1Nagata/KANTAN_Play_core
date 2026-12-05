@@ -60,6 +60,13 @@ input,select { min-width:0; border:1px solid var(--line); border-radius:4px; pad
 .upload-feedback:empty { display:none; }
 .file-list li { display:flex; align-items:center; gap:6px; padding:6px 0; border-bottom:1px solid var(--line); }
 .file-list .name { flex:1; overflow-wrap:anywhere; } .file-list small { color:var(--muted); }
+.sample-drag-source { display:flex; align-items:center; gap:4px; min-width:0; }
+.sample-drag-handle { flex:none; padding:3px 5px; color:var(--muted); font-size:19px; cursor:grab; user-select:none; }
+.sample-drag-handle:active { cursor:grabbing; color:var(--accent); }
+.beat-drag-pads { display:none; }
+.sample-drag-active .beat-drag-pads { display:grid; margin-bottom:8px; }
+.sample-drag-active .pad { outline:1px dashed var(--accent); opacity:1; }
+.sample-drag-active .pad.drop-hover { outline:2px solid var(--accent); background:#273c48; }
 .preview-name { min-width:0; text-align:left; }
 .preview-name .preview-status, .pad .preview-status { display:block; color:var(--accent); white-space:normal; }
 .preview-name .preview-status:empty, .pad .preview-status:empty { display:none; }

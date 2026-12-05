@@ -21,6 +21,7 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
   let state = null;
   let selectedPad = 0;
   let selectedBeatPad = 0;
+  let draggedSample = null;
   let beatSection = 'pattern';
   let kitDialog = null;
   const cleanKitSnapshots = {};
@@ -450,10 +451,30 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
       onclick:()=>togglePreview(key,{action:'previewWav',file,maxMs:1000})},
       el('span',{},name),el('small',{class:'preview-status'}));
   }
+  function clearSampleDrag() {
+    if (!draggedSample) return;
+    draggedSample.view.classList.remove('sample-drag-active');
+    draggedSample.view.querySelectorAll('.pad.drop-hover').forEach(pad => pad.classList.remove('drop-hover'));
+    draggedSample = null;
+  }
+  function draggableSampleLabel(label, file, name, target) {
+    const handle = el('span',{class:'sample-drag-handle',draggable:'true',title:'Drag ' + name + ' to a Pad','aria-hidden':'true'},'⠿');
+    handle.addEventListener('dragstart',event=>{
+      if (!event.dataTransfer) return;
+      clearSampleDrag();
+      const view = $(target === 'beat' ? '#beat-view' : '#sample-view');
+      event.dataTransfer.effectAllowed = 'copy';
+      event.dataTransfer.setData('application/x-kantan-sample', 'assign');
+      draggedSample = {file,target,view};
+      view.classList.add('sample-drag-active');
+    });
+    handle.addEventListener('dragend', clearSampleDrag);
+    return el('div',{class:'name sample-drag-source'},handle,label);
+  }
   function padCard(pad, target) {
     const beat = target === 'beat';
     const key = target + ':pad:' + pad.pad;
-    return el('button', {
+    const card = el('button', {
       class:'pad' + (pad.pad === (beat ? selectedBeatPad : selectedPad) ? ' selected' : '') + (!pad.frames ? ' empty' : ''),
       'data-preview-key':pad.frames ? key : null,
       onclick:() => {
@@ -469,6 +490,23 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
       }
     }, el('strong', {}, 'P' + pad.label), el('small', {}, pad.name || 'Empty'),
     el('small',{class:'preview-status'}));
+    card.addEventListener('dragover',event=>{
+      if (draggedSample?.target !== target) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'copy';
+      card.classList.add('drop-hover');
+    });
+    card.addEventListener('dragleave',event=>{
+      if (!card.contains(event.relatedTarget)) card.classList.remove('drop-hover');
+    });
+    card.addEventListener('drop',event=>{
+      if (draggedSample?.target !== target) return;
+      event.preventDefault();
+      const {file} = draggedSample;
+      clearSampleDrag();
+      assignSampleToPad(file,target,pad.pad);
+    });
+    return card;
   }
   async function padCommand(payload, target) {
     try { await command({...payload, ...(target === 'beat' ? {target} : {})}); }
@@ -488,16 +526,19 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
     return panel;
   }
   function assignButton(file, target) {
-    return el('button',{class:'primary',onclick:()=>padCommand({
-      action:'assignSample',pad:target === 'beat' ? selectedBeatPad : selectedPad,file
-    },target)},'Assign');
+    return el('button',{class:'primary',onclick:()=>assignSampleToPad(
+      file,target,target === 'beat' ? selectedBeatPad : selectedPad)},'Assign');
+  }
+  function assignSampleToPad(file, target, pad) {
+    return padCommand({action:'assignSample',pad,file},target);
   }
   function presetFilePanel(target) {
     const list = el('ul',{class:'file-list'});
     for (const file of builtinFiles('samples')) {
       const details = file.category ? el('small',{},file.category) : null;
       const name = target === 'beat' && file.beatName ? file.beatName : fileDisplayLabel('samples',file);
-      list.append(el('li',{},previewFileLabel(name,file.file),details,assignButton(file.file,target)));
+      const label = draggableSampleLabel(previewFileLabel(name,file.file),file.file,name,target);
+      list.append(el('li',{},label,details,assignButton(file.file,target)));
     }
     return list;
   }
@@ -508,6 +549,7 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
     return library;
   }
   function renderSamples() {
+    if (draggedSample?.target === 'sample') clearSampleDrag();
     const root = $('#sample-view'); root.innerHTML = '';
     root.append(assignmentPanel('sample'), sampleLibrary('sample'));
     updatePreviewControls(root);
@@ -696,6 +738,7 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
   function renderBeat() {
     const root = $('#beat-view');
     if (!root) return;
+    if (draggedSample?.target === 'beat') clearSampleDrag();
     const supported = Array.isArray(state.beat?.pads);
     const assignable = supported && state.beat.format === 'pattern';
     const pad = assignable ? state.beat.pads.find(item => item.pad === selectedBeatPad) : null;
@@ -703,6 +746,8 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
       el('div',{class:'panel'},el('h3',{},'Beat Files'),folderPanel('loops'),
         filePanel('loops')),
       pad ? el('div',{class:'panel'},el('h3',{},'Audio from the Beat Folder'),
+        el('div',{class:'pad-grid compact beat-drag-pads'},
+          [...state.beat.pads].sort((a,b)=>a.pad-b.pad).map(item=>padCard(item,'beat'))),
         el('p',{class:'assignment-current'},'Assign to Beat Pad ' + pad.label),
         filePanel('loops','beat',{assignmentOnly:true})) : null
     ];
@@ -904,12 +949,13 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
       const isAudio = /\.(wav|mp3)$/i.test(file.name);
       if (options.assignmentOnly && !isAudio) continue;
       const name = fileDisplayLabel(kind,file);
-      const label = (kind === 'samples' || kind === 'loops') && isAudio
-        ? previewFileLabel(name,browserFilePath(kind,file.name))
+      const path = browserFilePath(kind,file.name);
+      const canAssign = assignable && (assignable !== 'beat' || isAudio);
+      let label = (kind === 'samples' || kind === 'loops') && isAudio
+        ? previewFileLabel(name,path)
         : el('span',{class:'name'},name);
-      const assign = assignable && (assignable !== 'beat' || isAudio)
-        ? assignButton(browserFilePath(kind,file.name),assignable)
-        : null;
+      if (canAssign) label = draggableSampleLabel(label,path,name,assignable);
+      const assign = canAssign ? assignButton(path,assignable) : null;
       if (options.assignmentOnly) {
         list.append(el('li',{},label,assign));
         continue;
