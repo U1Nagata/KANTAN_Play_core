@@ -1,7 +1,7 @@
 # KANTAN Sampler Product Specification
 
-- 最終同期日: 2026-10-27
-- 同期確認バージョン: 0.9.11
+- 最終同期日: 2026-12-05
+- 同期確認バージョン: 0.9.13
 
 この文書は、KANTAN Samplerのマニュアル、広告、Webサイト、製品紹介で使用する
 **製品仕様の正本**です。ユーザーが触れる名称、操作、対応形式、制限はこの文書を優先します。
@@ -126,6 +126,8 @@ Audio BeatとPattern Beatは排他的で、同時に2レイヤーとして扱い
 - 内蔵パターン: Disco / Pop / Rock / House / Hip Hop / Break / Funk / Reggae
 - 内蔵Kit: Acoustic / Dance / Chiptune
 - SDからStandard MIDI File（`.mid` / `.midi`）を読み込み可能
+- MIDI読み込みではGM、または半音順（開始ノート24・36・48・60）を選択して試聴可能。一部のノートを取り込めなかった場合は読み込み後に通知
+- BEAT Padには割り当てた音源名の先頭を1行で表示。英字は最大5文字、全角を含む名前は最大3文字。編集画面ではフルネームを表示
 - Pad演奏で新しいPatternを作成可能
 - PatternはNoteごとのVelocity `1〜127`を保持。未指定および本体Pad入力は110、127をAccentとして使用
 - Tap Tempoと0.5 BPM単位の微調整

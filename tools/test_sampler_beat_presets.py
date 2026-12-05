@@ -82,11 +82,19 @@ midi_body = block(
 midi_notes = [int(value) for value in re.findall(r"\b\d+\b", re.sub(r"//.*", "", midi_body))]
 assert midi_notes == [36, 40, 37, 39, 41, 43, 45, 42, 70, 49, 51, 46]
 
-label_body = block(
-    r"static constexpr const char\* beat_pad_labels\[def::pad::pad_count\]\s*=\s*\{(.*?)\n\};"
-)
-labels = re.findall(r'"([^"]+)"', label_body)
-assert labels[-4:] == ["SHAKER", "CRASH", "RIDE", "HH-O"]
+assert "load_builtin_beat_sound(pad, sounds[order])" in SOURCE
+
+samples = (ROOT / "main/sampler/sampler_samples.hpp").read_text()
+embedded = {}
+for path, symbol in re.findall(r'SAMPLER_IMPORT_WAV\("([^"]+)",\s*(\w+)\);', samples):
+    assert (ROOT / "docs/Sample_Sound" / path).is_file(), path
+    embedded.setdefault(symbol, []).append(Path(path).stem)
+drum_ids = dict(re.findall(r'\{\s*"([^"]+)",\s*(\w+),[^\n]+_filename\s*\}', samples))
+roles = ("Kick_", "Snare_", "Side_Stick_", "Clap_", "Tom_", "Tom_", "Tom_",
+         "HiHat_Closed_", "Shaker_", "Crash_", "Ride_", "HiHat_Open_")
+for kit in ("acoustic", "dance", "chiptune"):
+    for source, role in zip(quoted_sources(f"{kit}_beat_sounds")[-1], roles):
+        assert all(stem.startswith(role) for stem in embedded[drum_ids[source]]), (kit, source, role)
 
 for array_name in ("acoustic_beat_sounds", "chiptune_beat_sounds", "dance_beat_sounds"):
     for sources in quoted_sources(array_name):

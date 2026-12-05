@@ -39,8 +39,9 @@ struct sample_asset_t {
 
 struct sample_slot_t {
   static constexpr const uint8_t waveform_bins = 96;
-  char name[24] = { 0 };
-  char file_path[80] = { 0 };  // Kit保存用のSD上WAVパス。録音直後など未保存PCMは空。
+  char name[96] = { 0 };  // Preserve the source filename through Kit/Project saves.
+  char file_path[96] = { 0 };  // Kit保存用のSD上WAVパス。録音直後など未保存PCMは空。
+  bool builtin_beat_name = false;  // A Project can bundle a WAV from a built-in sound.
   int16_t* pcm = nullptr;   // PSRAM上のモノラルPCM (未使用時 nullptr)
   sample_asset_t* asset = nullptr;  // pcmの所有者。Chop Sliceでは複数Padで共有する。
   uint32_t frames = 0;

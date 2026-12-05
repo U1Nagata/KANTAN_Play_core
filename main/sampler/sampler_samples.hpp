@@ -20,6 +20,7 @@ namespace sampler_ns {
 
 #define SAMPLER_IMPORT_WAV(filename, symbol) \
 extern "C" const uint8_t symbol[], sizeof_##symbol[]; \
+static constexpr const char* symbol##_filename = filename; \
 asm (\
   ".section __DATA,__data \n"\
   ".balign 4\n_"\
@@ -35,6 +36,7 @@ asm (\
 
 #define SAMPLER_IMPORT_WAV(filename, symbol) \
 extern "C" const uint8_t symbol[], sizeof_##symbol[]; \
+static constexpr const char* symbol##_filename = filename; \
 asm (\
   ".section .rodata\n"\
   ".balign 4\n"\
@@ -48,57 +50,57 @@ asm (\
 
 #endif
 
-SAMPLER_IMPORT_WAV("kick.wav",                                wav_kick);
-SAMPLER_IMPORT_WAV("Snare.wav",                               wav_snare);
-SAMPLER_IMPORT_WAV("clap.wav",                                wav_clap);
+SAMPLER_IMPORT_WAV("Acoustic_Drums/Kick_Acoustic.wav",                                wav_kick);
+SAMPLER_IMPORT_WAV("Acoustic_Drums/Snare_Acoustic.wav",                               wav_snare);
+SAMPLER_IMPORT_WAV("Acoustic_Drums/Clap_Acoustic.wav",                                wav_clap);
 #if defined(KANPLAY_AMY_INTEGRATION)
-SAMPLER_IMPORT_WAV("Acoustic_Drums/08_Acoustic_Hat_Open.wav", wav_hihat);
+SAMPLER_IMPORT_WAV("Acoustic_Drums/HiHat_Open_Acoustic_Short.wav", wav_hihat);
 #else
-SAMPLER_IMPORT_WAV("Hat.wav",                                 wav_hihat);
+SAMPLER_IMPORT_WAV("Acoustic_Drums/HiHat_Open_Acoustic.wav",                                 wav_hihat);
 #endif
 SAMPLER_IMPORT_WAV("chin.wav",                                wav_chin);
 #if defined(KANPLAY_AMY_INTEGRATION)
-SAMPLER_IMPORT_WAV("Acoustic_Drums/09_Acoustic_Cowbell.wav",  wav_cowbell);
+SAMPLER_IMPORT_WAV("Acoustic_Drums/Cowbell_Acoustic_Short.wav",  wav_cowbell);
 #else
-SAMPLER_IMPORT_WAV("Cowbell.wav",                             wav_cowbell);
+SAMPLER_IMPORT_WAV("Acoustic_Drums/Cowbell_Acoustic.wav",                             wav_cowbell);
 #endif
 SAMPLER_IMPORT_WAV("Piko.wav",                                wav_piko);
 SAMPLER_IMPORT_WAV("Tom.wav",                                 wav_tom);
 SAMPLER_IMPORT_WAV("Air-Horn.wav",                            wav_air_horn);
 SAMPLER_IMPORT_WAV("Cat.wav",                                 wav_cat);
 SAMPLER_IMPORT_WAV("Gunshot.wav",                             wav_gunshot);
-SAMPLER_IMPORT_WAV("Hat_Close.wav",                           wav_hat_close);
+SAMPLER_IMPORT_WAV("Acoustic_Drums/HiHat_Closed_Acoustic.wav",                           wav_hat_close);
 SAMPLER_IMPORT_WAV("Jump.wav",                                wav_jump);
 SAMPLER_IMPORT_WAV("Laser.wav",                               wav_laser);
 SAMPLER_IMPORT_WAV("Sheep.wav",                               wav_sheep);
-SAMPLER_IMPORT_WAV("Acoustic_Drums/01_Acoustic_Tom_Low.wav",  wav_acoustic_tom_low);
-SAMPLER_IMPORT_WAV("Acoustic_Drums/02_Acoustic_Tom_Mid.wav",  wav_acoustic_tom_mid);
-SAMPLER_IMPORT_WAV("Acoustic_Drums/03_Acoustic_Tom_High.wav", wav_acoustic_tom_high);
-SAMPLER_IMPORT_WAV("Acoustic_Drums/04_Acoustic_Rim.wav",      wav_acoustic_rim);
-SAMPLER_IMPORT_WAV("Acoustic_Drums/05_Acoustic_Crash.wav",    wav_acoustic_crash);
-SAMPLER_IMPORT_WAV("Acoustic_Drums/07_Acoustic_Shaker.wav",   wav_acoustic_shaker);
+SAMPLER_IMPORT_WAV("Acoustic_Drums/Tom_Low_Acoustic.wav",  wav_acoustic_tom_low);
+SAMPLER_IMPORT_WAV("Acoustic_Drums/Tom_Mid_Acoustic.wav",  wav_acoustic_tom_mid);
+SAMPLER_IMPORT_WAV("Acoustic_Drums/Tom_High_Acoustic.wav", wav_acoustic_tom_high);
+SAMPLER_IMPORT_WAV("Acoustic_Drums/Side_Stick_Acoustic.wav",      wav_acoustic_rim);
+SAMPLER_IMPORT_WAV("Acoustic_Drums/Crash_Acoustic.wav",    wav_acoustic_crash);
+SAMPLER_IMPORT_WAV("Acoustic_Drums/Shaker_Acoustic.wav",   wav_acoustic_shaker);
 #if !defined(KANPLAY_AMY_INTEGRATION)
-SAMPLER_IMPORT_WAV("Acoustic_Drums/06_Acoustic_Ride.wav",     wav_acoustic_ride);
-SAMPLER_IMPORT_WAV("Chiptune_Drums/01_Chip_Kick.wav",         wav_chip_kick);
-SAMPLER_IMPORT_WAV("Chiptune_Drums/02_Chip_Snare.wav",        wav_chip_snare);
-SAMPLER_IMPORT_WAV("Chiptune_Drums/03_Chip_Clap.wav",         wav_chip_clap);
-SAMPLER_IMPORT_WAV("Chiptune_Drums/04_Chip_Hat_Closed.wav",   wav_chip_hat_closed);
-SAMPLER_IMPORT_WAV("Chiptune_Drums/05_Chip_Hat_Open.wav",     wav_chip_hat_open);
-SAMPLER_IMPORT_WAV("Chiptune_Drums/06_Chip_Tom.wav",          wav_chip_tom);
-SAMPLER_IMPORT_WAV("Chiptune_Drums/07_Chip_Rim.wav",          wav_chip_rim);
-SAMPLER_IMPORT_WAV("Chiptune_Drums/08_Chip_Cowbell.wav",      wav_chip_cowbell);
-SAMPLER_IMPORT_WAV("Dance_Drums/01_Dance_Kick.wav",           wav_dance_kick);
-SAMPLER_IMPORT_WAV("Dance_Drums/02_Dance_Snare.wav",          wav_dance_snare);
-SAMPLER_IMPORT_WAV("Dance_Drums/03_Dance_Rim.wav",            wav_dance_rim);
-SAMPLER_IMPORT_WAV("Dance_Drums/04_Dance_Clap.wav",           wav_dance_clap);
-SAMPLER_IMPORT_WAV("Dance_Drums/05_Dance_Tom_Low.wav",        wav_dance_tom_low);
-SAMPLER_IMPORT_WAV("Dance_Drums/06_Dance_Tom_Mid.wav",        wav_dance_tom_mid);
-SAMPLER_IMPORT_WAV("Dance_Drums/07_Dance_Tom_High.wav",       wav_dance_tom_high);
-SAMPLER_IMPORT_WAV("Dance_Drums/08_Dance_Hat_Closed.wav",     wav_dance_hat_closed);
-SAMPLER_IMPORT_WAV("Dance_Drums/09_Dance_Shaker.wav",         wav_dance_shaker);
-SAMPLER_IMPORT_WAV("Dance_Drums/10_Dance_Crash.wav",          wav_dance_crash);
-SAMPLER_IMPORT_WAV("Dance_Drums/11_Dance_Ride.wav",           wav_dance_ride);
-SAMPLER_IMPORT_WAV("Dance_Drums/12_Dance_Hat_Open.wav",       wav_dance_hat_open);
+SAMPLER_IMPORT_WAV("Acoustic_Drums/Ride_Acoustic.wav",     wav_acoustic_ride);
+SAMPLER_IMPORT_WAV("Chiptune_Drums/Kick_Chip.wav",         wav_chip_kick);
+SAMPLER_IMPORT_WAV("Chiptune_Drums/Snare_Chip.wav",        wav_chip_snare);
+SAMPLER_IMPORT_WAV("Chiptune_Drums/Clap_Chip.wav",         wav_chip_clap);
+SAMPLER_IMPORT_WAV("Chiptune_Drums/HiHat_Closed_Chip.wav",   wav_chip_hat_closed);
+SAMPLER_IMPORT_WAV("Chiptune_Drums/HiHat_Open_Chip.wav",     wav_chip_hat_open);
+SAMPLER_IMPORT_WAV("Chiptune_Drums/Tom_Chip.wav",          wav_chip_tom);
+SAMPLER_IMPORT_WAV("Chiptune_Drums/Side_Stick_Chip.wav",          wav_chip_rim);
+SAMPLER_IMPORT_WAV("Chiptune_Drums/Cowbell_Chip.wav",      wav_chip_cowbell);
+SAMPLER_IMPORT_WAV("Dance_Drums/Kick_Dance.wav",           wav_dance_kick);
+SAMPLER_IMPORT_WAV("Dance_Drums/Snare_Dance.wav",          wav_dance_snare);
+SAMPLER_IMPORT_WAV("Dance_Drums/Side_Stick_Dance.wav",            wav_dance_rim);
+SAMPLER_IMPORT_WAV("Dance_Drums/Clap_Dance.wav",           wav_dance_clap);
+SAMPLER_IMPORT_WAV("Dance_Drums/Tom_Low_Dance.wav",        wav_dance_tom_low);
+SAMPLER_IMPORT_WAV("Dance_Drums/Tom_Mid_Dance.wav",        wav_dance_tom_mid);
+SAMPLER_IMPORT_WAV("Dance_Drums/Tom_High_Dance.wav",       wav_dance_tom_high);
+SAMPLER_IMPORT_WAV("Dance_Drums/HiHat_Closed_Dance.wav",     wav_dance_hat_closed);
+SAMPLER_IMPORT_WAV("Dance_Drums/Shaker_Dance.wav",         wav_dance_shaker);
+SAMPLER_IMPORT_WAV("Dance_Drums/Crash_Dance.wav",          wav_dance_crash);
+SAMPLER_IMPORT_WAV("Dance_Drums/Ride_Dance.wav",           wav_dance_ride);
+SAMPLER_IMPORT_WAV("Dance_Drums/HiHat_Open_Dance.wav",       wav_dance_hat_open);
 #endif
 // Deterministic mono factory one-shots generated by generate_presets.py.
 SAMPLER_IMPORT_WAV("Generated_Presets/Kick_Deep.wav",         wav_preset_kick_deep);
@@ -109,8 +111,8 @@ SAMPLER_IMPORT_WAV("Generated_Presets/Tom_Low.wav",           wav_preset_tom_low
 SAMPLER_IMPORT_WAV("Generated_Presets/Tom_High.wav",          wav_preset_tom_high);
 SAMPLER_IMPORT_WAV("Generated_Presets/HiHat_Closed.wav",      wav_preset_hihat_closed);
 SAMPLER_IMPORT_WAV("Generated_Presets/HiHat_Open.wav",        wav_preset_hihat_open);
-SAMPLER_IMPORT_WAV("Generated_Presets/Cymbal_Crash.wav",      wav_preset_cymbal_crash);
-SAMPLER_IMPORT_WAV("Generated_Presets/Cymbal_Ride.wav",       wav_preset_cymbal_ride);
+SAMPLER_IMPORT_WAV("Generated_Presets/Crash_Synth.wav",      wav_preset_cymbal_crash);
+SAMPLER_IMPORT_WAV("Generated_Presets/Ride_Synth.wav",       wav_preset_cymbal_ride);
 SAMPLER_IMPORT_WAV("Generated_Presets/Perc_Shaker.wav",       wav_preset_perc_shaker);
 SAMPLER_IMPORT_WAV("Generated_Presets/Perc_Wood.wav",         wav_preset_perc_wood);
 SAMPLER_IMPORT_WAV("Generated_Presets/FX_Riser.wav",          wav_preset_fx_riser);
@@ -194,6 +196,7 @@ struct sample_source_t {
   const uint8_t* data;     // WAVファイル先頭
   const uint8_t* size_sym; // サイズシンボル (アドレス値がサイズ)
   sample_category_t category = sample_category_t::fx;
+  const char* drum_filename = nullptr;  // Source WAV for the built-in drum display name.
   // -1: no authored Beat Anchor. Non-negative values place the perceived
   // vowel/onset on the Note Grid while retaining the consonant as pre-roll.
   int16_t beat_anchor_ms = -1;
@@ -212,49 +215,49 @@ struct sample_source_t {
 };
 
 static const sample_source_t builtin_samples[] = {
-  { "KICK",    wav_kick,          sizeof_wav_kick,          sample_category_t::kick       },
-  { "SNARE",   wav_snare,         sizeof_wav_snare,         sample_category_t::snare      },
-  { "CLAP",    wav_clap,          sizeof_wav_clap,          sample_category_t::percussion },
-  { "HAT",     wav_hihat,         sizeof_wav_hihat,         sample_category_t::hihat      },
+  { "KICK",    wav_kick,          sizeof_wav_kick,          sample_category_t::kick, wav_kick_filename },
+  { "SNARE",   wav_snare,         sizeof_wav_snare,         sample_category_t::snare, wav_snare_filename },
+  { "CLAP",    wav_clap,          sizeof_wav_clap,          sample_category_t::percussion, wav_clap_filename },
+  { "HAT",     wav_hihat,         sizeof_wav_hihat,         sample_category_t::hihat, wav_hihat_filename },
   { "PIKO",    wav_piko,          sizeof_wav_piko,          sample_category_t::fx         },
-  { "COWBELL", wav_cowbell,       sizeof_wav_cowbell,       sample_category_t::percussion },
+  { "COWBELL", wav_cowbell,       sizeof_wav_cowbell,       sample_category_t::percussion, wav_cowbell_filename },
   { "CHIN",    wav_chin,          sizeof_wav_chin,          sample_category_t::cymbal     },
   { "TOM",     wav_tom,           sizeof_wav_tom,           sample_category_t::tom        },
   { "AIR HORN", wav_air_horn,      sizeof_wav_air_horn,      sample_category_t::fx         },
   { "CAT",      wav_cat,           sizeof_wav_cat,           sample_category_t::voice      },
   { "GUNSHOT",  wav_gunshot,       sizeof_wav_gunshot,       sample_category_t::fx         },
-  { "HAT CLOSE",wav_hat_close,     sizeof_wav_hat_close,     sample_category_t::hihat      },
+  { "HAT CLOSE",wav_hat_close,     sizeof_wav_hat_close,     sample_category_t::hihat, wav_hat_close_filename },
   { "JUMP",     wav_jump,          sizeof_wav_jump,          sample_category_t::fx         },
   { "LASER",    wav_laser,         sizeof_wav_laser,         sample_category_t::fx         },
   { "SHEEP",    wav_sheep,         sizeof_wav_sheep,         sample_category_t::voice      },
-  { "TOM LOW",  wav_acoustic_tom_low,  sizeof_wav_acoustic_tom_low,  sample_category_t::tom        },
-  { "TOM MID",  wav_acoustic_tom_mid,  sizeof_wav_acoustic_tom_mid,  sample_category_t::tom        },
-  { "TOM HIGH", wav_acoustic_tom_high, sizeof_wav_acoustic_tom_high, sample_category_t::tom        },
-  { "RIM",      wav_acoustic_rim,      sizeof_wav_acoustic_rim,      sample_category_t::percussion },
-  { "CRASH",    wav_acoustic_crash,    sizeof_wav_acoustic_crash,    sample_category_t::cymbal     },
-  { "SHAKER",   wav_acoustic_shaker,   sizeof_wav_acoustic_shaker,   sample_category_t::percussion },
+  { "TOM LOW",  wav_acoustic_tom_low,  sizeof_wav_acoustic_tom_low,  sample_category_t::tom, wav_acoustic_tom_low_filename },
+  { "TOM MID",  wav_acoustic_tom_mid,  sizeof_wav_acoustic_tom_mid,  sample_category_t::tom, wav_acoustic_tom_mid_filename },
+  { "TOM HIGH", wav_acoustic_tom_high, sizeof_wav_acoustic_tom_high, sample_category_t::tom, wav_acoustic_tom_high_filename },
+  { "RIM",      wav_acoustic_rim,      sizeof_wav_acoustic_rim,      sample_category_t::percussion, wav_acoustic_rim_filename },
+  { "CRASH",    wav_acoustic_crash,    sizeof_wav_acoustic_crash,    sample_category_t::cymbal, wav_acoustic_crash_filename },
+  { "SHAKER",   wav_acoustic_shaker,   sizeof_wav_acoustic_shaker,   sample_category_t::percussion, wav_acoustic_shaker_filename },
 #if !defined(KANPLAY_AMY_INTEGRATION)
-  { "RIDE",     wav_acoustic_ride,     sizeof_wav_acoustic_ride,     sample_category_t::cymbal     },
-  { "CHIP KICK",   wav_chip_kick,       sizeof_wav_chip_kick,       sample_category_t::kick       },
-  { "CHIP SNARE",  wav_chip_snare,      sizeof_wav_chip_snare,      sample_category_t::snare      },
-  { "CHIP CLAP",   wav_chip_clap,       sizeof_wav_chip_clap,       sample_category_t::percussion },
-  { "CHIP HAT C",  wav_chip_hat_closed, sizeof_wav_chip_hat_closed, sample_category_t::hihat      },
-  { "CHIP HAT O",  wav_chip_hat_open,   sizeof_wav_chip_hat_open,   sample_category_t::hihat      },
-  { "CHIP TOM",    wav_chip_tom,        sizeof_wav_chip_tom,        sample_category_t::tom        },
-  { "CHIP RIM",    wav_chip_rim,        sizeof_wav_chip_rim,        sample_category_t::percussion },
-  { "CHIP COWBELL",wav_chip_cowbell,    sizeof_wav_chip_cowbell,    sample_category_t::percussion },
-  { "DANCE KICK",   wav_dance_kick,       sizeof_wav_dance_kick,       sample_category_t::kick       },
-  { "DANCE SNARE",  wav_dance_snare,      sizeof_wav_dance_snare,      sample_category_t::snare      },
-  { "DANCE RIM",    wav_dance_rim,        sizeof_wav_dance_rim,        sample_category_t::percussion },
-  { "DANCE CLAP",   wav_dance_clap,       sizeof_wav_dance_clap,       sample_category_t::percussion },
-  { "DANCE TOM L",  wav_dance_tom_low,    sizeof_wav_dance_tom_low,    sample_category_t::tom        },
-  { "DANCE TOM M",  wav_dance_tom_mid,    sizeof_wav_dance_tom_mid,    sample_category_t::tom        },
-  { "DANCE TOM H",  wav_dance_tom_high,   sizeof_wav_dance_tom_high,   sample_category_t::tom        },
-  { "DANCE HAT C",  wav_dance_hat_closed, sizeof_wav_dance_hat_closed, sample_category_t::hihat      },
-  { "DANCE SHAKER", wav_dance_shaker,     sizeof_wav_dance_shaker,     sample_category_t::percussion },
-  { "DANCE CRASH",  wav_dance_crash,      sizeof_wav_dance_crash,      sample_category_t::cymbal     },
-  { "DANCE RIDE",   wav_dance_ride,       sizeof_wav_dance_ride,       sample_category_t::cymbal     },
-  { "DANCE HAT O",  wav_dance_hat_open,   sizeof_wav_dance_hat_open,   sample_category_t::hihat      },
+  { "RIDE",     wav_acoustic_ride,     sizeof_wav_acoustic_ride,     sample_category_t::cymbal, wav_acoustic_ride_filename },
+  { "CHIP KICK",   wav_chip_kick,       sizeof_wav_chip_kick,       sample_category_t::kick, wav_chip_kick_filename },
+  { "CHIP SNARE",  wav_chip_snare,      sizeof_wav_chip_snare,      sample_category_t::snare, wav_chip_snare_filename },
+  { "CHIP CLAP",   wav_chip_clap,       sizeof_wav_chip_clap,       sample_category_t::percussion, wav_chip_clap_filename },
+  { "CHIP HAT C",  wav_chip_hat_closed, sizeof_wav_chip_hat_closed, sample_category_t::hihat, wav_chip_hat_closed_filename },
+  { "CHIP HAT O",  wav_chip_hat_open,   sizeof_wav_chip_hat_open,   sample_category_t::hihat, wav_chip_hat_open_filename },
+  { "CHIP TOM",    wav_chip_tom,        sizeof_wav_chip_tom,        sample_category_t::tom, wav_chip_tom_filename },
+  { "CHIP RIM",    wav_chip_rim,        sizeof_wav_chip_rim,        sample_category_t::percussion, wav_chip_rim_filename },
+  { "CHIP COWBELL",wav_chip_cowbell,    sizeof_wav_chip_cowbell,    sample_category_t::percussion, wav_chip_cowbell_filename },
+  { "DANCE KICK",   wav_dance_kick,       sizeof_wav_dance_kick,       sample_category_t::kick, wav_dance_kick_filename },
+  { "DANCE SNARE",  wav_dance_snare,      sizeof_wav_dance_snare,      sample_category_t::snare, wav_dance_snare_filename },
+  { "DANCE RIM",    wav_dance_rim,        sizeof_wav_dance_rim,        sample_category_t::percussion, wav_dance_rim_filename },
+  { "DANCE CLAP",   wav_dance_clap,       sizeof_wav_dance_clap,       sample_category_t::percussion, wav_dance_clap_filename },
+  { "DANCE TOM L",  wav_dance_tom_low,    sizeof_wav_dance_tom_low,    sample_category_t::tom, wav_dance_tom_low_filename },
+  { "DANCE TOM M",  wav_dance_tom_mid,    sizeof_wav_dance_tom_mid,    sample_category_t::tom, wav_dance_tom_mid_filename },
+  { "DANCE TOM H",  wav_dance_tom_high,   sizeof_wav_dance_tom_high,   sample_category_t::tom, wav_dance_tom_high_filename },
+  { "DANCE HAT C",  wav_dance_hat_closed, sizeof_wav_dance_hat_closed, sample_category_t::hihat, wav_dance_hat_closed_filename },
+  { "DANCE SHAKER", wav_dance_shaker,     sizeof_wav_dance_shaker,     sample_category_t::percussion, wav_dance_shaker_filename },
+  { "DANCE CRASH",  wav_dance_crash,      sizeof_wav_dance_crash,      sample_category_t::cymbal, wav_dance_crash_filename },
+  { "DANCE RIDE",   wav_dance_ride,       sizeof_wav_dance_ride,       sample_category_t::cymbal, wav_dance_ride_filename },
+  { "DANCE HAT O",  wav_dance_hat_open,   sizeof_wav_dance_hat_open,   sample_category_t::hihat, wav_dance_hat_open_filename },
 #endif
   { "DEEP KICK",    wav_preset_kick_deep,      sizeof_wav_preset_kick_deep,      sample_category_t::kick       },
   { "TIGHT KICK",   wav_preset_kick_tight,     sizeof_wav_preset_kick_tight,     sample_category_t::kick       },
@@ -264,23 +267,23 @@ static const sample_source_t builtin_samples[] = {
   { "SYNTH TOM HIGH",wav_preset_tom_high,      sizeof_wav_preset_tom_high,       sample_category_t::tom        },
   { "CLOSED HAT",   wav_preset_hihat_closed,   sizeof_wav_preset_hihat_closed,   sample_category_t::hihat      },
   { "OPEN HAT",     wav_preset_hihat_open,     sizeof_wav_preset_hihat_open,     sample_category_t::hihat      },
-  { "SYNTH CRASH",  wav_preset_cymbal_crash,   sizeof_wav_preset_cymbal_crash,   sample_category_t::cymbal     },
-  { "SYNTH RIDE",   wav_preset_cymbal_ride,    sizeof_wav_preset_cymbal_ride,    sample_category_t::cymbal     },
+  { "SYNTH CRASH",  wav_preset_cymbal_crash,   sizeof_wav_preset_cymbal_crash,   sample_category_t::cymbal, wav_preset_cymbal_crash_filename },
+  { "SYNTH RIDE",   wav_preset_cymbal_ride,    sizeof_wav_preset_cymbal_ride,    sample_category_t::cymbal, wav_preset_cymbal_ride_filename },
   { "SYNTH SHAKER", wav_preset_perc_shaker,    sizeof_wav_preset_perc_shaker,    sample_category_t::percussion },
   { "WOOD",         wav_preset_perc_wood,      sizeof_wav_preset_perc_wood,      sample_category_t::percussion },
   { "RISER",        wav_preset_fx_riser,       sizeof_wav_preset_fx_riser,       sample_category_t::fx         },
   { "FALL",         wav_preset_fx_fall,        sizeof_wav_preset_fx_fall,        sample_category_t::fx         },
   // Authored from the first stable voiced/vowel region of each waveform.
   // VOICE 1 begins on its vowel; the others retain their leading consonant.
-  { "VOICE 1",      wav_voice_1,               sizeof_wav_voice_1,               sample_category_t::voice,  0 },
-  { "VOICE 2",      wav_voice_2,               sizeof_wav_voice_2,               sample_category_t::voice, 40 },
-  { "VOICE 3",      wav_voice_3,               sizeof_wav_voice_3,               sample_category_t::voice, 70 },
-  { "VOICE 4",      wav_voice_4,               sizeof_wav_voice_4,               sample_category_t::voice, 65 },
-  { "GO",           wav_voice_go,              sizeof_wav_voice_go,              sample_category_t::voice, 25 },
-  { "HA",           wav_voice_ha,              sizeof_wav_voice_ha,              sample_category_t::voice, 75 },
-  { "HEY",          wav_voice_hey,             sizeof_wav_voice_hey,             sample_category_t::voice, 40 },
-  { "YEAH",         wav_voice_yeah,            sizeof_wav_voice_yeah,            sample_category_t::voice, 20 },
-  { "HAI",          wav_voice_hai,             sizeof_wav_voice_hai,             sample_category_t::voice, 55 },
+  { "VOICE 1",      wav_voice_1,               sizeof_wav_voice_1,               sample_category_t::voice, nullptr,  0 },
+  { "VOICE 2",      wav_voice_2,               sizeof_wav_voice_2,               sample_category_t::voice, nullptr, 40 },
+  { "VOICE 3",      wav_voice_3,               sizeof_wav_voice_3,               sample_category_t::voice, nullptr, 70 },
+  { "VOICE 4",      wav_voice_4,               sizeof_wav_voice_4,               sample_category_t::voice, nullptr, 65 },
+  { "GO",           wav_voice_go,              sizeof_wav_voice_go,              sample_category_t::voice, nullptr, 25 },
+  { "HA",           wav_voice_ha,              sizeof_wav_voice_ha,              sample_category_t::voice, nullptr, 75 },
+  { "HEY",          wav_voice_hey,             sizeof_wav_voice_hey,             sample_category_t::voice, nullptr, 40 },
+  { "YEAH",         wav_voice_yeah,            sizeof_wav_voice_yeah,            sample_category_t::voice, nullptr, 20 },
+  { "HAI",          wav_voice_hai,             sizeof_wav_voice_hai,             sample_category_t::voice, nullptr, 55 },
 };
 static constexpr const size_t builtin_sample_count = sizeof(builtin_samples) / sizeof(builtin_samples[0]);
 // The factory kit intentionally leaves the top row empty. Additional built-in

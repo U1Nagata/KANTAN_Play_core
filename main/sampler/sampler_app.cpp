@@ -564,16 +564,16 @@ static constexpr uint8_t beat_midi_note_map[def::pad::pad_count] = {
   41, 43, 45, 42,  // Low/Mid/High Tom, Closed Hi-Hat
   70, 49, 51, 46,  // Shaker (Maracas), Crash, Ride, Open Hi-Hat
 };
-static constexpr const char* beat_pad_labels[def::pad::pad_count] = {
-  "KICK", "SNARE", "SIDE", "CLAP",
-  "TOM-L", "TOM-M", "TOM-H", "HH-C",
-  "SHAKER", "CRASH", "RIDE", "HH-O",
-};
 struct beat_sound_t {
   const char* source;
   uint16_t pitch_q8;
   uint8_t amy_pcm = 0xFF;
+  const char* variant = nullptr;
 };
+static const char* builtin_beat_sound_id(const beat_sound_t& sound)
+{
+  return sound.variant ? sound.variant : sound.source;
+}
 #if defined(KANPLAY_AMY_INTEGRATION)
 // AMY's tiny ROM bank supplies eleven short TR-808 one-shots. The acoustic
 // Kit keeps compact, sampled WAV one-shots; the electronic Kits select
@@ -606,7 +606,9 @@ static constexpr beat_sound_t acoustic_beat_sounds[def::pad::pad_count] = {
 };
 static constexpr beat_sound_t chiptune_beat_sounds[def::pad::pad_count] = {
   { "CHIP KICK", 256 }, { "CHIP SNARE", 256 }, { "CHIP RIM", 256 }, { "CHIP CLAP", 256 },
-  { "CHIP TOM", 220 }, { "CHIP TOM", 256 }, { "CHIP TOM", 304 }, { "CHIP HAT C", 256 },
+  { "CHIP TOM", 220, 0xFF, "Tom Low Chip" },
+  { "CHIP TOM", 256, 0xFF, "Tom Mid Chip" },
+  { "CHIP TOM", 304, 0xFF, "Tom High Chip" }, { "CHIP HAT C", 256 },
   { "SHAKER", 256 }, { "SYNTH CRASH", 256 }, { "SYNTH RIDE", 256 }, { "CHIP HAT O", 256 },
 };
 static constexpr beat_sound_t dance_beat_sounds[def::pad::pad_count] = {
@@ -2029,6 +2031,7 @@ static bool is_audio_file_name(const std::string& name);
 static bool is_sampler_file_name(const std::string& name);
 static void select_synth_file(void);
 static const sample_source_t* find_builtin_sample_source(const char* name);
+static std::string builtin_drum_display_name(const sample_source_t& source);
 static const ktsynth_source_t* find_builtin_ktsynth_source(const char* name);
 static bool load_builtin_ktsynth(uint8_t synth_index,
                                  const ktsynth_source_t& source);
@@ -5898,6 +5901,97 @@ static bool draw_fn_information_panel(void)
   return true;
 }
 
+static const char* next_beat_name_character(const char* text)
+{
+  do { ++text; } while (((uint8_t)*text & 0xC0u) == 0x80u);
+  return text;
+}
+
+static void copy_beat_label(char* output, size_t capacity, const char* name,
+                            const char* end, size_t max_chars)
+{
+  size_t used = 0;
+  for (size_t count = 0; name < end && count < max_chars; ++count) {
+    const uint8_t lead = (uint8_t)*name;
+    const size_t bytes = lead < 0x80 ? 1
+                       : lead >= 0xC2 && lead <= 0xDF ? 2
+                       : lead >= 0xE0 && lead <= 0xEF ? 3 : 0;
+    bool valid = bytes != 0 && bytes <= (size_t)(end - name) && lead >= 0x20;
+    for (size_t i = 1; valid && i < bytes; ++i) {
+      valid = ((uint8_t)name[i] & 0xC0u) == 0x80u;
+    }
+    if (valid && bytes == 3) {
+      const uint8_t second = (uint8_t)name[1];
+      valid = !(lead == 0xE0 && second < 0xA0) && !(lead == 0xED && second >= 0xA0);
+    }
+    const size_t length = valid ? bytes : 1;
+    if (used + length >= capacity) { break; }
+    if (valid) { memcpy(output + used, name, bytes); }
+    else { output[used] = '?'; }
+    used += length;
+    name = valid ? name + bytes : next_beat_name_character(name);
+  }
+  output[used] = 0;
+}
+
+static void draw_beat_name_lines(m5gfx::LovyanGFX& d, const char* name,
+                                 int x, int y, int width, int line_height,
+                                 int max_lines)
+{
+  char line[sizeof(sample_slot_t::name)] = {};
+  while (*name && max_lines-- > 0) {
+    const char* end = name;
+    do {
+      const char* next = next_beat_name_character(end);
+      const size_t bytes = next - name;
+      memcpy(line, name, bytes);
+      line[bytes] = 0;
+      if (end != name && d.textWidth(line) > width) { break; }
+      end = next;
+    } while (*end);
+    line[end - name] = 0;
+    d.drawString(line, x, y);
+    y += line_height;
+    name = end;
+  }
+}
+
+static bool beat_name_is_builtin(const sample_slot_t& slot)
+{
+  return slot.builtin_beat_name || strncmp(slot.file_path, "builtin:", 8) == 0;
+}
+
+static void draw_beat_pad_name(m5gfx::LovyanGFX& d, const sample_slot_t& slot,
+                               int x, int y, uint32_t foreground, uint32_t background)
+{
+  const bool occupied = beat_format == beat_format_t::pattern && slot.isValid();
+  const bool builtin = occupied && beat_name_is_builtin(slot);
+  if (!occupied || !slot.name[0]) {
+    d.drawFastHLine(x - 4, y, 9, foreground);
+    return;
+  }
+  char label[sizeof(slot.name)];
+  const char* end = slot.name + strlen(slot.name);
+  if (!builtin) {
+    const char* suffix = strrchr(slot.name, '.');
+    if (suffix && suffix != slot.name
+     && (!strcasecmp(suffix, ".wav") || !strcasecmp(suffix, ".mp3"))) { end = suffix; }
+  }
+  const bool has_multibyte = std::any_of((const char*)slot.name, end, [](char ch) {
+    return (uint8_t)ch >= 0x80;
+  });
+  copy_beat_label(label, sizeof(label), slot.name, end, has_multibyte ? 3 : 5);
+  d.setFont(&fonts::efontJA_16_b);
+  d.setTextSize(1);
+  d.setTextDatum(m5gfx::textdatum_t::middle_center);
+  d.setTextColor(foreground, background);
+  // Three full-width glyphs can exceed the tile at native size.
+  const int width = d.textWidth(label);
+  if (width > pad_w - 4) { d.setTextSize((float)(pad_w - 4) / width); }
+  d.drawString(label, x, y);
+  d.setTextSize(1);
+}
+
 static void draw_wave(void) {
   if (ui_surface_exclusive || page_selector_visible) { return; }
   // Core 0 may still be reading one 8px strip from this Canvas. Complete that
@@ -6240,6 +6334,13 @@ static void draw_wave(void) {
     c.setTextDatum(m5gfx::textdatum_t::top_left);
     c.setTextColor(0xFFFFFFu, 0x080810u);
     c.drawString(info, 3, h - 16);
+    if (edit_source_page == performance_page_t::drum) {
+      char label[sizeof(slot.name)];
+      copy_beat_label(label, sizeof(label), slot.name, slot.name + strlen(slot.name), sizeof(label));
+      c.setFont(&fonts::efontJA_10_b);
+      draw_beat_name_lines(c, label, 3, 2, w - 6, 10, 3);
+      c.setFont(&fonts::efontJA_16_b);
+    }
     sample_preview_cursor_prev_x = -1;
     push_wave_canvas();
     return;
@@ -7093,16 +7194,20 @@ static void draw_pad_content(m5gfx::LovyanGFX& d, int pad, int origin_x = 0, int
         "", "", "", "SWAP", "", "", "", "7th", "", "sus4", "9th", "M7"
       };
       snprintf(label, sizeof(label), "%s", modifier_labels[order]);
-    } else {
-      snprintf(label, sizeof(label), "%s",
-               beat_format == beat_format_t::pattern ? beat_pad_labels[order] : "");
     }
     if (!chord_degree_label_drawn) {
       d.setFont(&fonts::efontJA_16_b);
       d.setTextSize(1);
       d.setTextDatum(m5gfx::textdatum_t::middle_center);
       d.setTextColor(muted ? 0x707078u : 0xFFFFFFu, background);
-      d.drawString(label, x + pad_w / 2, y + cell_h / 2);
+      if (current_page == performance_page_t::drum) {
+        draw_beat_pad_name(d, beat_pool_t::slot[pad], x + pad_w / 2, y + cell_h / 2,
+                           muted ? 0x707078u : 0xFFFFFFu, background);
+      } else {
+        d.drawString(label, x + pad_w / 2, y + cell_h / 2);
+      }
+      d.setFont(current_page == performance_page_t::drum ? &fonts::efontJA_10_b
+                                                          : &fonts::efontJA_16_b);
       d.setTextDatum(m5gfx::textdatum_t::top_left);
       d.setTextColor(0x808090u, background);
       if (current_page != performance_page_t::chord || chord_degree_for_order(order) != 0) {
@@ -7165,6 +7270,10 @@ static void draw_pad_content(m5gfx::LovyanGFX& d, int pad, int origin_x = 0, int
         d.drawString("H", x + pad_w - 19, y + 1);
       }
     }
+  }
+  if (current_page == performance_page_t::drum && current_mode == sampler_mode_t::mode_sound) {
+    draw_beat_pad_name(d, beat_pool_t::slot[pad], x + pad_w / 2, y + cell_h - 9,
+                       0xFFFFFFu, background);
   }
   const bool active = pad_highlighted(pad) || pad_repeat_next_msec[pad];
   const uint32_t frame = sample_delete_targeted(pad) ? 0xFFFFFFu
@@ -13386,6 +13495,11 @@ static std::string sampler_file_display_name(const std::string& source_name, con
   }
   const bool builtin = source_name.rfind("builtin:", 0) == 0;
   std::string name = builtin ? source_name.substr(8) : source_name;
+  if (builtin && kit_shortcut_target_beat && kit_edit_state == kit_edit_state_t::select_wav) {
+    if (const auto* source = find_builtin_sample_source(name.c_str())) {
+      return builtin_drum_display_name(*source);
+    }
+  }
   const size_t dot = name.find_last_of('.');
   if (dot != std::string::npos) { name.resize(dot); }
   if (builtin) { return normalize_japanese_display_text(name); }
@@ -14331,7 +14445,9 @@ static void select_kit_wav(void)
   std::string name = f.filename;
   if (name.rfind("builtin:", 0) == 0) {
     snprintf(kit_pending_wav_path, sizeof(kit_pending_wav_path), "%s", name.c_str());
-    snprintf(kit_pending_wav_name, sizeof(kit_pending_wav_name), "%s", name.c_str() + 8);
+    const auto* source = kit_shortcut_target_beat ? find_builtin_sample_source(name.c_str() + 8) : nullptr;
+    const std::string label = source ? builtin_drum_display_name(*source) : name.substr(8);
+    snprintf(kit_pending_wav_name, sizeof(kit_pending_wav_name), "%s", label.c_str());
     clear_menu_preview();
     kit_edit_state = kit_shortcut_target_pad >= 0
       ? kit_edit_state_t::assign_confirm_shortcut : kit_edit_state_t::assign_wait_pad;
@@ -29822,7 +29938,9 @@ static bool load_audio_to_pad(uint8_t pad, const char* path, const char* display
   }
 
   mp3_decode_result_t mp3_result = mp3_decode_result_t::ok;
-  bool ok = load_audio_memory_to_pad(pad, path, display_name, tmp, (size_t)len,
+  const char* filename = strrchr(path, '/');
+  const char* name = beat_target ? (filename ? filename + 1 : path) : display_name;
+  bool ok = load_audio_memory_to_pad(pad, path, name, tmp, (size_t)len,
                                      &mp3_result, beat_target);
   free(tmp);
   if (!ok) {
@@ -30338,6 +30456,16 @@ static const sample_source_t* find_builtin_sample_source(const char* name)
   return nullptr;
 }
 
+static std::string builtin_drum_display_name(const sample_source_t& source)
+{
+  if (!source.drum_filename) { return source.name; }
+  const char* basename = strrchr(source.drum_filename, '/');
+  std::string name = basename ? basename + 1 : source.drum_filename;
+  name.resize(name.size() - 4);  // Embedded drum filenames end in .wav.
+  std::replace(name.begin(), name.end(), '_', ' ');
+  return name;
+}
+
 static const ktsynth_source_t* find_builtin_ktsynth_source(const char* name)
 {
   if (!name) { return nullptr; }
@@ -30397,8 +30525,13 @@ static const beat_sound_t* find_builtin_beat_sound(const char* name,
     acoustic_beat_sounds, dance_beat_sounds, chiptune_beat_sounds
   };
   for (const auto* kit : kits) {
+    // Old projects used one identifier for all three pitched Chip toms.
+    if (order_hint < def::pad::pad_count && !strcmp(name, kit[order_hint].source)) {
+      return &kit[order_hint];
+    }
     for (uint8_t order = 0; order < def::pad::pad_count; ++order) {
-      if (!strcmp(name, kit[order].source)) { return &kit[order]; }
+      if (!strcmp(name, builtin_beat_sound_id(kit[order]))
+       || !strcmp(name, kit[order].source)) { return &kit[order]; }
     }
   }
 #if defined(KANPLAY_AMY_INTEGRATION)
@@ -30435,19 +30568,24 @@ static const beat_sound_t* find_builtin_beat_sound(const char* name,
   return nullptr;
 }
 
-static bool load_builtin_beat_sound(uint8_t pad, const char* display_name,
-                                    const beat_sound_t& sound)
+static bool load_builtin_beat_sound(uint8_t pad, const beat_sound_t& sound)
 {
+  bool loaded = false;
   if (sound.amy_pcm != 0xFF) {
     const int16_t* pcm = nullptr;
     uint32_t frames = 0;
     uint32_t sample_rate = 0;
-    return sampler_amy_engine::pcmSample(sound.amy_pcm, &pcm, &frames, &sample_rate)
-        && beat_pool_t::loadPcm(pad, display_name, pcm, frames, sample_rate);
+    loaded = sampler_amy_engine::pcmSample(sound.amy_pcm, &pcm, &frames, &sample_rate)
+          && beat_pool_t::loadPcm(pad, sound.source, pcm, frames, sample_rate);
+  } else if (const auto* source = find_builtin_sample_source(sound.source)) {
+    const std::string name = sound.variant ? sound.variant : builtin_drum_display_name(*source);
+    loaded = beat_pool_t::loadWav(pad, name.c_str(), source->data, source->size());
   }
-  const auto* source = find_builtin_sample_source(sound.source);
-  return source && beat_pool_t::loadWav(pad, display_name,
-                                        source->data, source->size());
+  if (loaded) {
+    auto& slot = beat_pool_t::slot[pad];
+    snprintf(slot.file_path, sizeof(slot.file_path), "builtin:%s", builtin_beat_sound_id(sound));
+  }
+  return loaded;
 }
 
 static bool load_builtin_beat_sounds(void)
@@ -30465,13 +30603,12 @@ static bool load_builtin_beat_sounds(void)
   for (uint8_t order = 0; order < def::pad::pad_count; ++order) {
     draw_busy_status_dots_tick();
     const uint8_t pad = display_order_to_pad(order);
-    if (!load_builtin_beat_sound(pad, beat_pad_labels[order], sounds[order])) {
+    if (!load_builtin_beat_sound(pad, sounds[order])) {
       ok = false;
       continue;
     }
     auto& slot = beat_pool_t::slot[pad];
     slot.pitch_q8 = sounds[order].pitch_q8;
-    snprintf(slot.file_path, sizeof(slot.file_path), "builtin:%s", sounds[order].source);
   }
   // P8/P12 are the closed/open hat pair. `false` means membership in the
   // Beat choke group, not that the Pad itself is disabled.
@@ -31848,7 +31985,7 @@ static bool load_builtin_sample_to_pad(uint8_t pad, const char* builtin_id,
       else { prepare_pad_for_new_sample(pad); }
       sampler_pool_t::setProgressCallback(draw_busy_status_dots_tick);
       const bool loaded = beat_target
-        ? beat_pool_t::loadWav(pad, src.name, src.data, src.size())
+        ? beat_pool_t::loadWav(pad, builtin_drum_display_name(src).c_str(), src.data, src.size())
         : sampler_pool_t::loadWav(pad, src.name, src.data, src.size());
       sampler_pool_t::setProgressCallback(nullptr);
       if (!loaded) { return false; }
@@ -32602,6 +32739,7 @@ static bool save_session_sound_pad(performance_page_t page, uint8_t pad)
   if (!save_pcm_as_wav(kp::storage_sd, path, slot.pcm, slot.frames, slot.sample_rate)) {
     return false;
   }
+  slot.builtin_beat_name = beat_name_is_builtin(slot);
   snprintf(slot.file_path, sizeof(slot.file_path), "%s", path);
   return true;
 }
@@ -32775,6 +32913,7 @@ static bool save_beat_kit_to_storage(const char* path)
       item["builtinId"] = slot.file_path + 8;
     } else {
       item["assetId"] = asset_id_for(slot);
+      if (slot.builtin_beat_name) { item["builtinName"] = true; }
     }
     item["volume"] = slot.volume_q8;
     item["pitch"] = slot.pitch_q8;
@@ -32883,6 +33022,7 @@ static bool save_kit_to_storage(kp::storage_base_t& storage, const char* path)
       JsonObject item = beat_pads.add<JsonObject>();
       item["internalPad"] = pad;
       item["name"] = slot.name;
+      if (beat_name_is_builtin(slot)) { item["builtinName"] = true; }
       item["file"] = file;
       item["volume"] = slot.volume_q8;
       item["pitch"] = slot.pitch_q8;
@@ -33329,9 +33469,9 @@ static bool load_beat_ktkit(const char* path, bool create_rollback)
     if (builtin_id[0]) {
       const uint8_t order = pad_display_number(pad) - 1u;
       if (const auto* source = find_builtin_beat_sound(builtin_id, order)) {
-        ok = load_builtin_beat_sound(pad, item["name"] | builtin_id, *source);
+        ok = load_builtin_beat_sound(pad, *source);
       } else if (const auto* source = find_builtin_sample_source(builtin_id)) {
-        ok = beat_pool_t::loadWav(pad, item["name"] | builtin_id,
+        ok = beat_pool_t::loadWav(pad, builtin_drum_display_name(*source).c_str(),
                                   source->data, source->size());
       } else { ok = false; }
     } else {
@@ -33345,6 +33485,10 @@ static bool load_beat_ktkit(const char* path, bool create_rollback)
     }
     if (!ok) { break; }
     auto& slot = beat_pool_t::slot[pad];
+    if (builtin_id[0] && !slot.file_path[0]) {
+      snprintf(slot.file_path, sizeof(slot.file_path), "builtin:%s", builtin_id);
+    }
+    slot.builtin_beat_name = item["builtinName"] | false;
     slot.volume_q8 = item["volume"] | 256u;
     slot.pitch_q8 = item["pitch"] | 256u;
     slot.start_frame = std::min<uint32_t>(item["start"] | 0u, slot.frames);
@@ -33595,10 +33739,9 @@ static bool load_kit_from_storage(kp::storage_base_t& storage, const char* path,
         const char* name = builtin_sample_name(file);
         if (const auto* beat_source = find_builtin_beat_sound(
               name, pad_display_number((uint8_t)pad) - 1u)) {
-          loaded = load_builtin_beat_sound((uint8_t)pad, item["name"] | name,
-                                           *beat_source);
+          loaded = load_builtin_beat_sound((uint8_t)pad, *beat_source);
         } else if (const auto* source = find_builtin_sample_source(name)) {
-          loaded = beat_pool_t::loadWav((uint8_t)pad, item["name"] | name,
+          loaded = beat_pool_t::loadWav((uint8_t)pad, builtin_drum_display_name(*source).c_str(),
                                         source->data, source->size());
         }
       } else if (allow_sd_assets && kp::storage_sd.beginStorage()) {
@@ -33619,7 +33762,17 @@ static bool load_kit_from_storage(kp::storage_base_t& storage, const char* path,
       }
       if (loaded) {
         auto& slot = beat_pool_t::slot[pad];
-        snprintf(slot.file_path, sizeof(slot.file_path), "%s", file);
+        if (!slot.file_path[0]) { snprintf(slot.file_path, sizeof(slot.file_path), "%s", file); }
+        slot.builtin_beat_name = item["builtinName"] | false;
+        // Older Resume files saved imported names in a 24-byte field.
+        // Recover the original basename where the saved source still has it.
+        if (is_resume && !beat_name_is_builtin(slot)) {
+          const char* basename = strrchr(file, '/');
+          basename = basename ? basename + 1 : file;
+          if (slot.name[0] && strncmp(basename, slot.name, strlen(slot.name)) == 0) {
+            snprintf(slot.name, sizeof(slot.name), "%s", basename);
+          }
+        }
         slot.volume_q8 = item["volume"] | 256;
         slot.pitch_q8 = item["pitch"] | 256;
         slot.start_frame = std::min<uint32_t>(item["start"] | 0u, slot.frames);

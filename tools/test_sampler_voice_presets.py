@@ -38,7 +38,7 @@ def main() -> None:
         assert f'"Voice/{filename}"' in source, filename
         assert f'{{ "{label}"' in source, label
         entry = re.search(
-            rf'\{{\s*"{re.escape(label)}".*?sample_category_t::voice\s*,\s*(-?\d+)\s*\}}',
+            rf'\{{\s*"{re.escape(label)}".*?sample_category_t::voice\s*,\s*nullptr,\s*(-?\d+)\s*\}}',
             source,
         )
         assert entry and int(entry.group(1)) == anchor_ms, (label, anchor_ms)
