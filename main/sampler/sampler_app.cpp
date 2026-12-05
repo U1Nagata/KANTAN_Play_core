@@ -131,6 +131,8 @@ static std::string sampler_web_pending_command;
 static volatile uint32_t sampler_web_command_revision = 0;
 static volatile uint32_t sampler_web_beat_pad_revision = 0;
 static char sampler_web_beat_pad_error[40] = {};
+static volatile uint32_t sampler_web_kit_revision = 0;
+static const char* sampler_web_kit_error = "";
 static volatile bool sampler_web_storage_stop_requested = false;
 static volatile bool sampler_web_storage_stop_done = false;
 static volatile bool sampler_web_storage_remount_requested = false;
@@ -30160,6 +30162,7 @@ static void install_audio_beat_pcm(int16_t* pcm, uint32_t frames, uint32_t sampl
   clear_audio_beat();
   stop_beat_voices();
   beat_pool_t::clear();
+  current_beat_kit_path[0] = 0;
   beat_format = beat_format_t::audio;
   beat_pattern_base_length_msec = 0;
   beat_tempo_bpm_x2 = 0;
@@ -30612,6 +30615,7 @@ static bool load_builtin_beat_sounds(void)
   stop_beat_voices();
   M5.delay(8);
   beat_pool_t::clear();
+  current_beat_kit_path[0] = 0;
   std::fill(beat_pad_overlap, beat_pad_overlap + def::pad::pad_count, true);
   bool ok = true;
   for (uint8_t order = 0; order < def::pad::pad_count; ++order) {
@@ -31933,6 +31937,7 @@ static void clear_active_beat(void)
   stop_beat_voices();
   M5.delay(8);
   beat_pool_t::clear();
+  current_beat_kit_path[0] = 0;
   clear_audio_beat();
   if (previous == beat_format_t::pattern) {
     loop_clear_page_events(performance_page_t::drum);
@@ -32229,6 +32234,8 @@ static void clear_kit(bool redraw)
   stop_beat_voices();
   M5.delay(8);
   beat_pool_t::clear();
+  current_beat_kit_path[0] = 0;
+  current_kit_path[0] = 0;
   beat_format = beat_format_t::none;
   beat_name[0] = 0;
   for (int i = 0; i < (int)def::pad::pad_count; ++i) {
@@ -34453,6 +34460,11 @@ bool sampler_web_export_state(std::string& out)
   folders["music"] = sampler_music_dir;
   JsonObject project = doc["project"].to<JsonObject>();
   project["file"] = current_project_path;
+  JsonObject kit = doc["kit"].to<JsonObject>();
+  kit["sampleFile"] = current_kit_path;
+  kit["beatFile"] = current_beat_kit_path;
+  kit["revision"] = sampler_web_kit_revision;
+  kit["error"] = sampler_web_kit_error;
   JsonArray builtin_samples_json = doc["builtinSamples"].to<JsonArray>();
   for (const auto& source : builtin_samples) {
     JsonObject item = builtin_samples_json.add<JsonObject>();
@@ -34763,19 +34775,48 @@ static void service_sampler_web_command(void)
     }
     return;
   }
-  if (strcmp(action, "loadKit") == 0) {
+  if (strcmp(action, "loadKit") == 0 || strcmp(action, "saveKit") == 0) {
+    const bool load = strcmp(action, "loadKit") == 0;
     const char* path = doc["file"] | "";
-    if (sampler_web_kit_path_is_in(path)) { load_kit_file(path); }
-    return;
-  }
-  if (strcmp(action, "saveKit") == 0) {
-    const char* path = doc["file"] | "";
-    if (sampler_web_path_is_in(path, "/sampler/kits", ".ktkit") && kp::storage_sd.beginStorage()) {
-      ensure_sampler_sd_dirs();
-      if (save_sample_kit_to_storage(kp::storage_sd, path)) {
-        snprintf(current_kit_path, sizeof(current_kit_path), "%s", path);
+    auto& current_path = beat_target ? current_beat_kit_path : current_kit_path;
+    const bool legacy = doc["target"].isNull();
+    const bool overwrite = doc["overwrite"] | false;
+    const char* error = "";
+    const bool package = sampler_web_path_is_in(path, "/sampler/kits", "")
+                      && has_lower_suffix(path, ".ktkit");
+    if (strlen(path) >= sizeof(current_path) || strpbrk(path, "\\:\"*?<>|")
+     || (!package && !(legacy && load && sampler_web_kit_path_is_in(path)))) {
+      error = "Invalid kit filename.";
+    } else if (beat_target && beat_format != beat_format_t::pattern) {
+      error = "Switch to Pattern Beat mode first.";
+    } else if (!ensure_sampler_sd_dirs()) {
+      error = "SD card unavailable.";
+    } else if (load) {
+      clear_menu_preview();
+      const bool loaded = beat_target ? load_beat_kit_file(path) : load_kit_file(path);
+      if (!loaded) { error = "Could not open this kit."; }
+      else {
+        if (beat_target) { reset_grid_cache((uint8_t)performance_page_t::drum); }
+        else { invalidate_all_sample_pad_grid_cache(); }
+        request_wave_draw();
+        request_all_fn_draw();
+      }
+    } else if (!legacy && kp::storage_sd.getFileSize(path) >= 0) {
+      ktkit_kind_t kind;
+      if (!overwrite || strcmp(path, current_path) != 0
+       || !ktkit_read_kind(path, kind)
+       || kind != (beat_target ? ktkit_kind_t::beat : ktkit_kind_t::sampler)) {
+        error = "This filename already exists. Choose a new name.";
       }
     }
+    if (!load && !error[0]) {
+      const bool saved = beat_target ? save_current_beat_kit(path) : save_current_kit(path);
+      if (saved) { snprintf(current_path, sizeof(current_path), "%s", path); }
+      else { error = "Could not save the kit."; }
+    }
+    if (!error[0]) { save_resume_kit(); }
+    sampler_web_kit_error = error;
+    sampler_web_kit_revision = sampler_web_kit_revision + 1;
     return;
   }
   if (strcmp(action, "loadProject") == 0) {

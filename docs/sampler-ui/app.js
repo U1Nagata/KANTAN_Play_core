@@ -22,6 +22,8 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
   let selectedPad = 0;
   let selectedBeatPad = 0;
   let beatSection = 'pattern';
+  let kitDialog = null;
+  const cleanKitSnapshots = {};
   let activePreview = null;
   let previewQueue = Promise.resolve();
   let legacyPreviewAction = null;
@@ -84,7 +86,7 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
           {pad:1,pos:3000,type:'on',layer:0,velocity:110}, {pad:3,pos:3500,type:'on',layer:0,velocity:80}
         ] },
       folders:{ samples:'/sampler/samples', loops:'/sampler/loops', kits:'/sampler/kits', projects:'/sampler/projects', music:'/sampler/music' },
-      project:{file:''}, commandRevision:0
+      project:{file:''}, kit:{sampleFile:'',beatFile:'',revision:0,error:''}, commandRevision:0
     };
   }
   const previewState = createPreviewState();
@@ -95,7 +97,8 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
       {name:'Song Intro.wav',size:80896,folder:'Song1'}
     ],
     loops:[{name:'night-drive.wav',size:704000}],
-    kits:[{name:'Starter Beat.ktkit',size:184320}, {name:'Pentatonic Jam.ktkit',size:233472}],
+    kits:[{name:'Starter Beat.ktkit',size:184320,kitType:'beat'},
+      {name:'Pentatonic Jam.ktkit',size:233472,kitType:'sample'}],
     projects:[{name:'First Jam.json',size:8420}, {name:'Night Session.json',size:9172}],
     music:[{name:'Demo Track.mp3',size:3840000}]
   };
@@ -158,6 +161,20 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
   function status(text, error = false) { const n = $('#status'); n.textContent = text; n.style.color = error ? 'var(--danger)' : ''; }
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   async function waitForCommandApplied(payload) {
+    if (['loadKit','saveKit'].includes(payload.action) && state.kit) {
+      const revision = state.kit.revision;
+      const until = Date.now() + 30000;
+      while (Date.now() < until) {
+        const next = await request('/api/sampler/state').then(r=>r.json());
+        if (next.kit.revision !== revision) {
+          state = next;
+          if (next.kit.error) throw new Error(next.kit.error);
+          return;
+        }
+        await sleep(150);
+      }
+      throw new Error('Kit operation timed out.');
+    }
     if (payload.target === 'beat' && ['assignSample', 'clearPad'].includes(payload.action)) {
       const revision = state.beat.padRevision;
       const until = Date.now() + 20000;
@@ -206,7 +223,7 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
     if (PREVIEW) {
       applyPreviewCommand(payload);
       loopEventsDraft = null;
-      if (refreshAfter) render();
+      if (refreshAfter) await refresh();
       status('Preview mode');
       return;
     }
@@ -303,9 +320,22 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
       Object.assign(previewState.loop, patch);
     }
     if (payload.action === 'setEvents') previewState.loop.events = payload.events.map(event => ({...event}));
-    if (payload.action === 'saveKit') {
-      const name = payload.file.split('/').pop();
-      if (!previewFiles.kits.some(file => file.name === name)) previewFiles.kits.push({name, size:2200});
+    if (payload.action === 'saveKit' || payload.action === 'loadKit') {
+      const relative = payload.file.slice(rootFolder('kits').length + 1);
+      const parts = relative.split('/');
+      const name = parts.pop();
+      const folder = parts.join('/');
+      const file = previewFiles.kits.find(item => item.name.toLowerCase() === name.toLowerCase() && (item.folder || '') === folder);
+      const pads = payload.target === 'beat' ? previewState.beat.pads : previewState.pads;
+      if (payload.action === 'saveKit') {
+        if (file && !payload.overwrite) throw new Error('This filename already exists. Choose a new name.');
+        const entry = {name,folder,size:2200,kitType:payload.target,pads:structuredClone(pads)};
+        if (file) Object.assign(file,entry);
+        else previewFiles.kits.push(entry);
+      } else if (file?.pads) {
+        pads.splice(0,pads.length,...structuredClone(file.pads));
+      }
+      previewState.kit[payload.target + 'File'] = payload.file;
     }
     if (payload.action === 'saveProject') {
       const name = payload.file.split('/').pop();
@@ -439,6 +469,7 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
     const pad = pads.find(item => item.pad === (beat ? selectedBeatPad : selectedPad)) || pads[0];
     const panel = el('div', {class:'panel assignment-panel'},
       el('h2', {}, beat ? 'Beat Pads' : 'Assignment target'),
+      state.kit ? kitToolbar(target) : null,
       el('div', {class:'pad-grid compact'}, [...pads].sort((a,b) => a.pad - b.pad).map(p => padCard(p,target))),
       el('p', {class:'assignment-current'}, 'Selected: Pad ' + pad.label + ' · ' + (pad.name || 'Empty')));
     panel.append(el('div', {class:'actions'},
@@ -691,7 +722,117 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
     const root = $('#kit-view');
     if (!root) return;
     root.innerHTML='';
-    root.append(el('div',{class:'panel'},el('h2',{},'Kit package files'),folderPanel('kits'),filePanel('kits','.ktkit,.json')));
+    const tab = $('[data-view="kit-view"]');
+    if (tab) tab.hidden = Boolean(state.kit);
+    if (!state.kit) root.append(el('div',{class:'panel'},el('h2',{},'Kit package files'),folderPanel('kits'),filePanel('kits','.ktkit,.json')));
+  }
+  const kitTitle = target => target === 'beat' ? 'Beat Kit' : 'Sample Kit';
+  const currentKitFile = target => state.kit[target + 'File'] || '';
+  const kitStem = file => file.split('/').pop().replace(/\.(ktkit|json)$/i,'');
+  function kitSnapshot(target) {
+    const pads = target === 'beat' ? state.beat.pads : state.pads;
+    return JSON.stringify([currentKitFile(target),pads]);
+  }
+  function kitIcon(path) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+    svg.setAttribute('viewBox','0 0 24 24');
+    svg.setAttribute('aria-hidden','true');
+    const line = document.createElementNS(svg.namespaceURI,'path');
+    line.setAttribute('d',path);
+    svg.append(line);
+    return svg;
+  }
+  function kitToolbar(target) {
+    const path = currentKitFile(target);
+    const button = (mode,label,icon) => el('button',{type:'button','data-kit-action':mode,
+      onclick:()=>openKitDialog(target,mode)},kitIcon(icon),label);
+    return el('div',{class:'kit-toolbar'},
+      el('span',{class:'kit-current',title:path},kitTitle(target) + ' · ' + (kitStem(path) || 'Unsaved Kit')),
+      button('open','Open Kit','M3 7h7l2 2h9l-3 10H3z'),
+      button('save','Save','M4 3h13l3 3v15H4z M8 3v6h8V3 M8 21v-8h8v8'),
+      button('copy','Save As…','M4 3h13l3 3v15H4z M12 10v8 M8 14h8'));
+  }
+  function openKitDialog(target, action) {
+    togglePreview(null,null);
+    const path = currentKitFile(target);
+    const mode = action === 'save' && !path ? 'copy' : action;
+    const node = el('dialog',{class:'kit-dialog','aria-labelledby':'kit-dialog-title'});
+    const dialog = {node,target,action,mode,path,busy:false,error:'',name:''};
+    kitDialog = dialog;
+    node.addEventListener('cancel',event=>{ if (dialog.busy) event.preventDefault(); });
+    node.addEventListener('close',()=>{
+      if (kitDialog === dialog) kitDialog = null;
+      node.remove();
+      const view = $(target === 'beat' ? '#beat-view' : '#sample-view');
+      view?.querySelector('[data-kit-action="' + action + '"]')?.focus({preventScroll:true});
+    });
+    document.body.append(node);
+    renderKitDialog();
+    node.showModal();
+  }
+  async function applyKitDialog(dialog, file, load) {
+    if (dialog.busy) return;
+    const {target,mode} = dialog;
+    if (load && cleanKitSnapshots[target] !== kitSnapshot(target)
+     && !confirm('Open ' + kitStem(file) + '? Unsaved changes to this kit will be replaced.')) return;
+    dialog.busy = true;
+    dialog.error = '';
+    renderKitDialog();
+    try {
+      await previewQueue;
+      await command({action:load ? 'loadKit' : 'saveKit',target,file,overwrite:mode === 'save'});
+      cleanKitSnapshots[target] = kitSnapshot(target);
+      dialog.node.close();
+      status(load ? 'Kit opened.' : 'Kit saved.');
+    } catch (err) {
+      dialog.error = err.message;
+    } finally {
+      dialog.busy = false;
+      if (kitDialog === dialog && dialog.node.open) renderKitDialog();
+    }
+  }
+  function renderKitDialog() {
+    if (!kitDialog) return;
+    const dialog = kitDialog;
+    const {node,target,mode,busy} = dialog;
+    const title = kitTitle(target);
+    const heading = el('h2',{id:'kit-dialog-title'},(mode === 'open' ? 'Open ' : 'Save ') + title + (mode === 'copy' ? ' As' : ''));
+    const cancel = el('button',{type:'button',disabled:busy ? '' : null,onclick:()=>node.close()},'Cancel');
+    if (busy) {
+      node.replaceChildren(heading,el('p',{role:'status'},mode === 'open' ? 'Opening kit…' : 'Saving kit…'));
+      return;
+    }
+    const error = dialog.error ? el('p',{class:'error',role:'alert'},dialog.error) : null;
+    if (mode === 'open') {
+      const matching = files.kits.filter(file=>file.kitType === target);
+      const list = el('ul',{class:'file-list'},matching.map(file=>el('li',{},
+        el('button',{type:'button',class:'name kit-open-file',onclick:()=>applyKitDialog(dialog,browserFilePath('kits',file.name),true)},kitStem(file.name)))));
+      const manage = el('details',{class:'kit-file-management',open:dialog.manage ? '' : null,
+        ontoggle:event=>{ if (event.currentTarget.isConnected) dialog.manage = event.currentTarget.open; }},
+      el('summary',{},'Manage Kit Files'),filePanel('kits','.ktkit,.json'));
+      node.replaceChildren(heading,error,folderPanel('kits'),matching.length ? list
+        : el('p',{},'No ' + title + ' files in this folder.'),manage,el('div',{class:'actions'},cancel));
+      return;
+    }
+    const input = mode === 'copy' ? el('input',{type:'text',required:'',maxlength:80,value:dialog.name,
+      autocomplete:'off',oninput:event=>{dialog.name = event.target.value;}}) : null;
+    const save = el('button',{class:'primary',type:'submit'},mode === 'save' ? 'Overwrite' : 'Save');
+    const form = el('form',{onsubmit:event=>{
+      event.preventDefault();
+      const name = dialog.name.trim().replace(/\.ktkit$/i,'').trim();
+      const file = mode === 'save' ? dialog.path : browserFilePath('kits',name + '.ktkit');
+      if (input && (!name || name.startsWith('.') || /[\\/:"*?<>|]/.test(name)
+       || name.includes('..') || new TextEncoder().encode(file).length >= 96)) {
+        dialog.error = 'Choose a valid kit name and a shorter folder path.';
+        renderKitDialog();
+        node.querySelector('input')?.focus();
+        return;
+      }
+      applyKitDialog(dialog,file,false);
+    }},input ? [folderPanel('kits'),el('label',{class:'kit-name'},'Kit Name',input)]
+      : el('p',{},'Overwrite “' + kitStem(dialog.path) + '”?'),
+    el('div',{class:'actions'},cancel,save));
+    node.replaceChildren(heading,error,form);
   }
   function cleanJsonName(name, fallback='New_Project') {
     const clean = String(name || fallback).replace(/[\\/]/g,'_').trim();
@@ -936,7 +1077,7 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
     await request('/api/sampler/folders/'+kind+query,{method:'POST'});
     await refresh();
   }
-  function render() { if(!state)return; renderSamples();renderBeat();renderKit();renderProject();renderMusic(); }
+  function render() { if(!state)return; renderSamples();renderBeat();renderKit();renderProject();renderMusic(); renderKitDialog(); }
   function setupTabs() { for(const tab of document.querySelectorAll('.tab')) tab.addEventListener('click',()=>{if(!tab.classList.contains('active'))togglePreview(null,null);for(const t of document.querySelectorAll('.tab'))t.classList.toggle('active',t===tab);for(const v of document.querySelectorAll('.view'))v.classList.toggle('active',v.id===tab.dataset.view);}); }
   document.addEventListener('DOMContentLoaded',()=>{setupTabs();$('#refresh').addEventListener('click',refresh);refresh();});
 })();

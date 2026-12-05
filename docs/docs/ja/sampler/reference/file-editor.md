@@ -12,6 +12,7 @@ File Editorは、PCやスマートフォンからKANTAN SamplerのSDカード内
 - Rename、Delete
 - SDカード内のフォルダー作成と表示先の切り替え
 - サンプルのPreviewとパッドへのAssign
+- Sample KitとBeat Kitの読み込み・保存
 
 ビートのLoadや音量変更、Rec設定、ProjectのSave / Loadなど、本体の演奏状態を変える操作はFile Editorにはありません。
 
@@ -37,6 +38,17 @@ File Editorを開いている間は、ファイル保護のため本体の演奏
 
 音源が入っているパッドは、パッドをタップすると試聴できます。再生中は`Playing · Tap to stop`と表示され、同じパッドやファイル名をもう一度タップすると停止します。
 
+## キットを開く・保存する
+
+`Sample`のパッド上ではSample Kitを、`Beat`の`Pad Assignment`ではBeat Kitを操作できます。
+
+- `Open Kit`でフォルダーとキットを選びます。各画面に対応する種類のキット（.ktkit）が表示されます。
+- `Save`で表示中のキットに上書きします。保存先がまだない場合は、新しい名前とフォルダーを指定できます。
+- `Save As…`で別の名前やフォルダーに新規保存します。
+- キットファイルのアップロードや名前変更などは、`Open Kit`内の`Manage Kit Files`にあります。
+
+Beat Kitを開くとBEATパッドの音源と設定が切り替わります。現在のビートパターンは保持されます。
+
 ### Locationの意味
 
 | 表示例 | 内容 |
@@ -61,9 +73,8 @@ File Editorを開いている間は、ファイル保護のため本体の演奏
 
 | タブ | 主なファイル |
 |---|---|
-| サンプル（`Sample`） | WAV、MP3 |
-| ビート（`Beat`） | WAV、MP3、MID、MIDI |
-| Kit | JSON |
+| サンプル（`Sample`） | WAV、MP3、Sample Kit（KTKIT） |
+| ビート（`Beat`） | WAV、MP3、MID、MIDI、Beat Kit（KTKIT） |
 | Project | JSON |
 | Music | WAV、MP3 |
 

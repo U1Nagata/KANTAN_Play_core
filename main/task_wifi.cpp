@@ -676,7 +676,7 @@ static esp_err_t response_main_handler(httpd_req_t *req)
   httpd_resp_sendstr_chunk(req, "</title><link rel=\"stylesheet\" href=\"");
   httpd_resp_sendstr_chunk(req, base);
   httpd_resp_sendstr_chunk(req,
-    "/app.css?v=109-tap-preview\"></head><body>"
+    "/app.css?v=110-kit-tools\"></head><body>"
     // sampler-ui/index.htmlと同じ最小シェルを本体側で返す。CSS/JSはGitHub
     // Pagesから読み、APIだけを本体のlocation.originへ向ける。
 #if defined(KANPLAY_SAMPLER)
@@ -685,13 +685,11 @@ static esp_err_t response_main_handler(httpd_req_t *req)
     "</header><nav class=\"tabs\" aria-label=\"Editor views\">"
     "<button class=\"tab active\" data-view=\"sample-view\">Sample</button>"
     "<button class=\"tab\" data-view=\"beat-view\">Beat</button>"
-    "<button class=\"tab\" data-view=\"kit-view\">Kit</button>"
     "<button class=\"tab\" data-view=\"project-view\">Project</button>"
     "<button class=\"tab\" data-view=\"music-view\">Music</button>"
     "<button class=\"tab\" data-view=\"synth-view\">Synth</button>"
     "</nav><section id=\"sample-view\" class=\"view active\"></section>"
     "<section id=\"beat-view\" class=\"view\"></section>"
-    "<section id=\"kit-view\" class=\"view\"></section>"
     "<section id=\"project-view\" class=\"view\"></section>"
     "<section id=\"music-view\" class=\"view\"></section>"
     "<section id=\"synth-view\" class=\"view\"></section></main>"
@@ -701,7 +699,7 @@ static esp_err_t response_main_handler(httpd_req_t *req)
     "<script>window.KANPLAY={api:location.origin};</script>"
     "<script type=\"module\" src=\"");
   httpd_resp_sendstr_chunk(req, base);
-  httpd_resp_sendstr_chunk(req, "/app.js?v=109-tap-preview\"></script></body></html>");
+  httpd_resp_sendstr_chunk(req, "/app.js?v=110-kit-tools\"></script></body></html>");
   httpd_resp_sendstr_chunk(req, nullptr);
   return ESP_OK;
 }

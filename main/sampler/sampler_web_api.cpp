@@ -3,6 +3,7 @@
 
 #if defined(KANPLAY_SAMPLER) && defined(ARDUINO)
 
+#include <ArduinoJson.h>
 #include <M5Unified.h>
 
 #include <esp_heap_caps.h>
@@ -16,6 +17,7 @@
 #include "../file_manage.hpp"
 #include "sampler_web.hpp"
 #include "sampler_web_api.hpp"
+#include "sampler_ktkit.hpp"
 #include "sampler_ktsynth.hpp"
 
 namespace sampler_ns {
@@ -272,9 +274,18 @@ static esp_err_t list_files(httpd_req_t* req, const web_dir_t& dir)
   bool first = true;
   for (const auto& file : files) {
     if (!valid_web_file_name(dir, file.filename)) { continue; }
-    char item[180];
-    snprintf(item, sizeof(item), "%s{\"name\":\"%s\",\"size\":%u}", first ? "" : ",", file.filename.c_str(), (unsigned)file.filesize);
-    httpd_resp_sendstr_chunk(req, item);
+    JsonDocument entry;
+    entry["name"] = file.filename;
+    entry["size"] = file.filesize;
+    if (strcmp(dir.token, "kits") == 0 && is_ktkit_name(file.filename)) {
+      ktkit_kind_t kind;
+      if (ktkit_read_kind((current + "/" + file.filename).c_str(), kind)) {
+        entry["kitType"] = kind == ktkit_kind_t::beat ? "beat" : "sample";
+      }
+    }
+    std::string item = first ? "" : ",";
+    serializeJson(entry, item);
+    httpd_resp_send_chunk(req, item.c_str(), item.size());
     first = false;
   }
   httpd_resp_sendstr_chunk(req, "]}");

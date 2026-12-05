@@ -23,6 +23,17 @@ input,select { min-width:0; border:1px solid var(--line); border-radius:4px; pad
 .pad-grid.compact .pad { min-height:52px; }
 .assignment-panel { margin-bottom:12px; }
 .assignment-current { margin:10px 0 0; color:var(--accent); }
+.kit-toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:12px; }
+.kit-current { flex:1 1 140px; color:var(--muted); overflow-wrap:anywhere; }
+.kit-toolbar button { display:inline-flex; align-items:center; gap:5px; }
+.kit-toolbar svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linejoin:round; }
+.kit-dialog { width:min(560px,calc(100% - 24px)); max-height:calc(100% - 24px); padding:16px; background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:7px; }
+.kit-dialog::backdrop { background:#0009; }
+.kit-dialog h2 { margin:0 0 14px; font-size:17px; }
+.kit-name { display:grid; gap:6px; margin:12px 0; }
+.kit-open-file { text-align:left; }
+.kit-file-management { margin-top:12px; }
+.kit-file-management summary { cursor:pointer; }
 .beat-section + .beat-section { margin-top:12px; }
 .beat-section > h2 { margin:0; font-size:15px; }
 .beat-section > h2 > button { display:flex; align-items:center; justify-content:space-between; width:100%; min-height:44px; padding:8px 12px; font-weight:700; text-align:left; }

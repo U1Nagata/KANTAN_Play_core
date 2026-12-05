@@ -115,8 +115,8 @@ for token, _bpm in presets:
     assert f"pattern:{token}" in WEB, f"Web preview is missing {token}"
 assert "name:'DISCO PATTERN'" in WEB
 for asset in ("app.css", "app.js"):
-    assert f"{asset}?v=109-tap-preview" in INDEX
-    assert f"{asset}?v=109-tap-preview" in WIFI
+    assert f"{asset}?v=110-kit-tools" in INDEX
+    assert f"{asset}?v=110-kit-tools" in WIFI
 
 midi_load = SOURCE.split("static bool load_midi_beat_file(", 2)[2].split(
     "static bool play_menu_pattern_preview(", 1)[0]
