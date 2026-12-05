@@ -687,12 +687,16 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
     if (!root) return;
     const supported = Array.isArray(state.beat?.pads);
     const assignable = supported && state.beat.format === 'pattern';
-    const pattern = el('div',{class:'panel'},el('h3',{},'Beat Files'),folderPanel('loops'),
-      filePanel('loops','.wav,.mp3,.mid,.midi'));
+    const pad = assignable ? state.beat.pads.find(item => item.pad === selectedBeatPad) : null;
+    const pattern = [
+      el('div',{class:'panel'},el('h3',{},'Beat Files'),folderPanel('loops'),
+        filePanel('loops','.wav,.mp3,.mid,.midi')),
+      pad ? el('div',{class:'panel'},el('h3',{},'Audio from the Beat Folder'),
+        el('p',{class:'assignment-current'},'Assign to Beat Pad ' + pad.label),
+        filePanel('loops','.wav,.mp3','beat',{assignmentOnly:true})) : null
+    ];
     const assignment = assignable
-      ? [assignmentPanel('beat'), sampleLibrary('beat'),
-        el('div',{class:'panel'},el('h3',{},'Audio from the Beat Folder'),folderPanel('loops',false),
-          filePanel('loops','.wav,.mp3','beat',{assignmentOnly:true}))]
+      ? [assignmentPanel('beat'), sampleLibrary('beat')]
       : el('p',{class:'panel'}, supported
         ? 'Pad assignment is available in Pattern Beat mode. Switch modes on the device to assign samples.'
         : 'Update the device firmware to use Beat pad assignment.');
@@ -703,7 +707,10 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
       const panelId = 'beat-' + key + '-panel';
       const panel = el('div',{id:panelId,class:'beat-section-content'},content);
       const button = el('button',{id:'beat-' + key + '-heading',type:'button',
-        'aria-controls':panelId,onclick:() => { beatSection = key; updateSections(); }},title);
+        'aria-controls':panelId,onclick:() => {
+          beatSection = beatSection === key ? (key === 'pattern' ? 'assignment' : 'pattern') : key;
+          updateSections();
+        }},title);
       return {key,button,panel,section:el('section',{class:'beat-section'},
         el('h2',{},button),panel)};
     });
@@ -863,7 +870,7 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
   function folderLabel(kind, path) {
     return 'SD / ' + folderRootLabel(kind) + (path ? ' / ' + path.split('/').join(' / ') : '');
   }
-  function folderPanel(kind, allowCreate = true) {
+  function folderPanel(kind) {
     const current = activeFolder(kind);
     const options = [];
     if (kind === 'samples') options.push(el('option',{value:DEVICE_PRESET,selected:current===DEVICE_PRESET?'':null},'Device Preset'));
@@ -874,7 +881,7 @@ import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-
     const choose = el('select', {}, options);
     choose.addEventListener('change', async () => { browseFolders[kind] = choose.value; await refresh(); });
     const create = el('button',{onclick:async()=>{const name=prompt('Folder name');if(name) await createFolder(kind,current,name);}},'New folder');
-    return el('div',{class:'folder-panel'},el('div',{class:'row folder-picker'},el('label',{},'Location'),choose,allowCreate && current!==DEVICE_PRESET ? create : null));
+    return el('div',{class:'folder-panel'},el('div',{class:'row folder-picker'},el('label',{},'Location'),choose,current===DEVICE_PRESET?null:create));
   }
   function filePanel(kind, accept, assignable = false, options = {}) {
     const uploadOnly=options.uploadOnly===true,uploadFolder=options.uploadFolder??activeFolder(kind);

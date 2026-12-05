@@ -114,8 +114,9 @@ assert "beat_preset_disco," in SOURCE
 for token, _bpm in presets:
     assert f"pattern:{token}" in WEB, f"Web preview is missing {token}"
 assert "name:'DISCO PATTERN'" in WEB
+# The deployed files can change independently of the device's shell.
 for asset in ("app.css", "app.js"):
-    assert f"{asset}?v=110-kit-tools" in INDEX
+    assert f"{asset}?v=" in INDEX
     assert f"{asset}?v=110-kit-tools" in WIFI
 
 midi_load = SOURCE.split("static bool load_midi_beat_file(", 2)[2].split(
