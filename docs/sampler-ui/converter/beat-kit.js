@@ -64,6 +64,10 @@ export function splitKitWav(pcm, silenceDb = -60) {
   return {samples, count: detected.length};
 }
 
+export function defaultPadSoundName(index) {
+  return 'Pad' + String(index + 1).padStart(2, '0');
+}
+
 export function encodeBeatKit(samples, padIds) {
   if (!samples.length || samples.length > KIT_PAD_COUNT || samples.length > padIds.length
       || new Set(padIds).size !== padIds.length
@@ -71,12 +75,19 @@ export function encodeBeatKit(samples, padIds) {
       || samples.some(({pcm}) => pcm.length < 16 || pcm.length > MAX_FRAMES)) {
     throw new Error('The split sounds do not fit the Beat Kit.');
   }
-  const manifest = new TextEncoder().encode(JSON.stringify({
+  const encoder = new TextEncoder();
+  const pads = samples.map((sample,index)=>{
+    const name = sample.name?.trim() || defaultPadSoundName(index);
+    // The device stores each Pad name in a 96-byte, null-terminated field.
+    if (name.includes('\0') || encoder.encode(name).length >= 96) {
+      throw new Error('Shorten the sound name for Pad ' + (index + 1) + '.');
+    }
+    return {internalPad:padIds[index],assetId:index + 1,name};
+  });
+  const manifest = encoder.encode(JSON.stringify({
     formatVersion: 1,
     kind: 'beat-kit',
-    pads: samples.map((sample, index) => ({
-      internalPad: padIds[index], assetId: index + 1, name: 'Sound ' + (index + 1),
-    })),
+    pads,
   }));
   const headerSize = 36;
   const entrySize = 28;

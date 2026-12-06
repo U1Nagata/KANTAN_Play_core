@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { splitKitWav, encodeBeatKit, KIT_SAMPLE_RATE as rate } from './beat-kit.js';
+import { splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_SAMPLE_RATE as rate } from './beat-kit.js';
 import { crc32IsoHdlc } from './ktsynth.js';
 
 test('splits at silence, keeps quiet hits in order, and fades a long sound to zero', () => {
@@ -32,7 +32,9 @@ test('reports extra sounds and silent input without enabling an invalid kit', ()
 
 test('encodes a Beat Kit v1 with Pad IDs, little-endian PCM and valid CRCs', () => {
   const samples = [new Int16Array(16).fill(-300), new Int16Array(32).fill(650)];
-  const bytes = encodeBeatKit(samples.map(pcm=>({pcm})), [8,9]);
+  const bytes = encodeBeatKit([
+    {pcm:samples[0],name:' キック '}, {pcm:samples[1],name:'  '},
+  ], [8,9]);
   const view = new DataView(bytes.buffer);
   const u32 = offset => view.getUint32(offset,true);
   const end = 36 + u32(16);
@@ -45,6 +47,7 @@ test('encodes a Beat Kit v1 with Pad IDs, little-endian PCM and valid CRCs', () 
   const manifest = JSON.parse(new TextDecoder().decode(bytes.subarray(36,end)));
   assert.equal(manifest.kind, 'beat-kit');
   assert.deepEqual(manifest.pads.map(pad=>pad.internalPad), [8,9]);
+  assert.deepEqual(manifest.pads.map(pad=>pad.name), ['キック','Pad02']);
   samples.forEach((pcm,index)=>{
     const entry = end + 28 * index;
     const offset = u32(entry + 4);
@@ -53,4 +56,17 @@ test('encodes a Beat Kit v1 with Pad IDs, little-endian PCM and valid CRCs', () 
     assert.equal(view.getInt16(offset,true), pcm[0]);
     assert.equal(u32(entry + 12), crc32IsoHdlc(bytes.subarray(offset,offset + pcm.byteLength)));
   });
+});
+
+test('default names use the visible Pad order from Pad01 through Pad12', () => {
+  assert.equal(defaultPadSoundName(0), 'Pad01');
+  assert.equal(defaultPadSoundName(8), 'Pad09');
+  assert.equal(defaultPadSoundName(9), 'Pad10');
+  assert.equal(defaultPadSoundName(11), 'Pad12');
+});
+
+test('rejects names that exceed the device field after UTF-8 encoding', () => {
+  const pcm = new Int16Array(16);
+  assert.doesNotThrow(()=>encodeBeatKit([{pcm,name:'音'.repeat(31)}],[8]));
+  assert.throws(()=>encodeBeatKit([{pcm,name:'音'.repeat(32)}],[8]), /Pad 1/);
 });

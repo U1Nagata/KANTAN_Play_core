@@ -2,7 +2,7 @@ import { parseSf2, listSoundPrograms, initialSoundProgramIndex, resolvePresetReg
 import { resamplePcm, trimLoopTail, PreviewPlayer } from './converter/audio.js?v=104-kts2-layer2';
 import { encodeKtSynth, parseKtSynth, estimateKtSynthBytes, gainPercentToQ8, attenuationCbToGainPercent, KTSYNTH_MAX_BYTES } from './converter/ktsynth.js?v=104-kts2-layer2';
 import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-kts2-layer2';
-import { decodeKitWav, splitKitWav, encodeBeatKit, KIT_PAD_COUNT, KIT_SAMPLE_RATE } from './converter/beat-kit.js?v=115';
+import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_COUNT, KIT_SAMPLE_RATE } from './converter/beat-kit.js?v=121-pad-sound-names';
 
 (() => {
   const PREVIEW = !(window.KANPLAY && window.KANPLAY.api) || new URLSearchParams(location.search).has('demo');
@@ -969,6 +969,7 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, KIT_PAD_COUNT, KIT_SAMPLE_RAT
     const stop = el('button',{type:'button',onclick:()=>player.stop(true)},'Stop preview');
     let pcm;
     let samples = [];
+    const padNames = [];
     let soundCount = 0;
     let busy = false;
     let savedFile = '';
@@ -977,6 +978,7 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, KIT_PAD_COUNT, KIT_SAMPLE_RAT
       close.disabled = input.disabled = drop.disabled = name.disabled = sensitivity.disabled = busy;
       save.disabled = busy || !soundCount || soundCount > KIT_PAD_COUNT;
       save.textContent = savedFile ? 'Apply Saved Beat Kit' : 'Save & Apply Beat Kit';
+      for (const field of list.querySelectorAll('input')) field.disabled = busy || Boolean(savedFile);
     }
     function showSounds() {
       player.stop(true);
@@ -984,17 +986,23 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, KIT_PAD_COUNT, KIT_SAMPLE_RAT
       samples = split.samples;
       soundCount = split.count;
       savedFile = '';
-      list.replaceChildren(...samples.map(({pcm,shortened}, index)=>
-        el('li',{},el('span',{},'Pad ' + (index + 1) + ' · ' + (pcm.length / KIT_SAMPLE_RATE).toFixed(2) + ' s' +
-          (shortened ? ' · Faded to 2 s' : '')),
-        el('button',{type:'button',onclick:async()=>{
+      list.replaceChildren(...samples.map(({pcm,shortened}, index)=>{
+        const label = 'Pad ' + (index + 1);
+        const field = el('input',{type:'text',value:padNames[index] ?? '',
+          placeholder:defaultPadSoundName(index),autocomplete:'off','aria-label':label + ' sound name',
+          oninput:event=>{padNames[index] = event.currentTarget.value;}});
+        const preview = el('button',{type:'button',onclick:async()=>{
           if (busy) return;
           try {
             await player.play(pcm,{sampleRate:KIT_SAMPLE_RATE,previewNote:60,rootNote:60,
               tuneCents:0,releaseMs:20,gainQ8:256});
             if (busy || !dialog.open) player.stop(true);
           } catch(err) { feedback.textContent = err.message; }
-        }},'Preview'))));
+        }},'Preview');
+        return el('li',{},el('label',{},el('span',{},label + ' · ' +
+          (pcm.length / KIT_SAMPLE_RATE).toFixed(2) + ' s' + (shortened ? ' · Faded to 2 s' : '')),
+          field),preview);
+      }));
       summary.textContent = soundCount > KIT_PAD_COUNT
         ? soundCount + ' sounds found. Adjust detection or use a WAV with up to 12 sounds.'
         : soundCount === 0 ? 'No sounds found. Try a different detection setting.'
@@ -1007,6 +1015,7 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, KIT_PAD_COUNT, KIT_SAMPLE_RAT
       busy = true;
       pcm = null;
       samples = [];
+      padNames.length = 0;
       soundCount = 0;
       savedFile = '';
       list.replaceChildren();
@@ -1062,12 +1071,15 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, KIT_PAD_COUNT, KIT_SAMPLE_RAT
         await previewQueue;
         if (savedFile !== path) {
           feedback.textContent = 'Saving Beat Kit…';
-          const bytes = encodeBeatKit(samples,orderedPads.map(pad=>pad.pad));
+          const namedSamples = samples.map((sample,index)=>({
+            ...sample,name:padNames[index]?.trim() || defaultPadSoundName(index),
+          }));
+          const bytes = encodeBeatKit(namedSamples,orderedPads.map(pad=>pad.pad));
           if (PREVIEW) {
             if (previewFiles.kits.some(file=>file.name.toLowerCase() === filename.toLowerCase()
               && (file.folder || '') === folder)) throw new Error('This filename already exists. Choose a new name.');
             const pads = orderedPads.map((pad,index)=>({
-              ...previewPad(pad.pad,samples[index] ? 'Sound ' + (index + 1) : ''),
+              ...previewPad(pad.pad,namedSamples[index]?.name || ''),
               label:pad.label,frames:samples[index]?.pcm.length || 0,sampleRate:KIT_SAMPLE_RATE,
             }));
             previewFiles.kits.push({name:filename,folder,size:bytes.length,kitType:'beat',pads});

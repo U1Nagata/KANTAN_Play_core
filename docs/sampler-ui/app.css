@@ -36,6 +36,8 @@ input,select { min-width:0; border:1px solid var(--line); border-radius:4px; pad
 .kit-dialog .upload-dropzone { width:100%; box-sizing:border-box; align-items:center; }
 .wav-kit-sounds { list-style:none; padding:0; margin:8px 0; }
 .wav-kit-sounds li { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:4px 0; }
+.wav-kit-sounds label { display:grid; gap:4px; flex:1; min-width:0; }
+.wav-kit-sounds input { box-sizing:border-box; width:100%; min-width:0; }
 .kit-name { display:grid; gap:6px; margin:12px 0; }
 .kit-open-file { text-align:left; }
 .kit-file-management { margin-top:12px; }
