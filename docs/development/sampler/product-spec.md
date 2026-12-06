@@ -1,7 +1,7 @@
 # KANTAN Sampler Product Specification
 
 - 最終同期日: 2026-12-06
-- 同期確認バージョン: 0.9.15
+- 同期確認バージョン: 0.9.16
 
 この文書は、KANTAN Samplerのマニュアル、広告、Webサイト、製品紹介で使用する
 **製品仕様の正本**です。ユーザーが触れる名称、操作、対応形式、制限はこの文書を優先します。
@@ -325,13 +325,17 @@ Mix、Delete操作を使用します。Beat Padは最大2秒です。
 
 ### Bass / Melody / Chord SOUND
 
-Samplerの12音から音源候補を選びます。
+3パートで共通の設定面を使います。選択した値は下のダイヤルまたは左のジョグで変更します。
 
-- 1回目のタップ: 選択、単音Preview、確認メッセージ
-- 2回目のタップ: 現在パートへ割り当て
-- 編集へ入った場合はSamplerと共通の波形編集画面を使用
-- 空PadからImport / Recordも可能
-- Chop Sliceは暗く表示し、選択不可
+| Pad | 設定 |
+|---|---|
+| 9〜12 | Sound、Vol、Oct、Bend（Chordでは空欄） |
+| 5〜8 | Tempo、Swing、Grid、Rec |
+| 1〜4 | Key、Scale、Tune、空欄 |
+
+Soundは各パートの音源メニューへの入口です。General MIDI、SampleのPadやファイル、
+KANTAN Synthへの切り替えは、音色やファイルの選択を確定した時点で行います。
+Tempoはテンポ変更メニュー、Recは演奏記録メニューを開きます。
 
 ## PLAYモード
 
@@ -411,7 +415,6 @@ Performance Recordingには結果を含めます。
 - Pad 8: Delay
 - Musicなし: Pad 9 = Target `BEAT`、Pad 10 = Target `PARTS`
 - Music読み込み済み: Pad 9 = Target `LIVE`（Beat＋Parts）、Pad 10 = Target `MUSIC`
-- Pad 11: Tempo
 - Pad 12: Tape Stop
 
 Targetは左右のどちらか、または両方を選択できます。Music読み込み中は、
@@ -429,7 +432,6 @@ FX Padを押していない時のEnc2 / Enc3は、他モードと同じパート
 - Filter: 下でLow Pass、上でHigh Pass。中央は効果が分かる中程度のLow Pass
 - Gater: 下端は原音、中央からGrid同期のゲートが明確にかかり、上ほど細かくなる
 - Crusher: 下端は原音、中央で明確な8bit風、上ほどビット低減と間引きを強くする
-- Tempo: テープ速度のように滑らかに加速、減速し、解除後は約1秒以内で本来位置へ復帰
 - Tape Stop: 急ブレーキのように速度と音程を落として停止
 - Delay: 4 / 2 / 1 / 0.5 Grid、WetとFeedbackは演奏向け固定値
 - Scratch: 右側面レバーで最終ミックスの履歴を前後操作
@@ -485,7 +487,7 @@ Loop再生と最終ミックス録音を開始します。もう一度Fn1を押�
 - Default Kit: `/sampler/kits/Default/Default_Kit.ktkit`（旧JSONは読込互換）
 
 Sample KitはBeat、Rec、FX、Mixer、Key / Scaleを置き換えません。音色セットだけを交換できます。
-`Clear Kit`は12 Padを空にし、`Reset Kit`は内蔵Project `DISCO Beat`と同じSampler Kitへ戻します。
+`Clear Kit`は12 Padを空にし、`Reset Kit`は内蔵Project `KANTAN_01`と同じSampler Kitへ戻します。
 
 ### Project
 
@@ -507,7 +509,7 @@ Input Assign、Wi-Fi、画面輝度などの本体設定はProjectへ含めま�
 - Clear Project
 - 保存先: `/sampler/projects/`
 
-Loadの先頭に内蔵Project `DISCO Beat` を表示します。読み込みは`OK`を2回押して確認します。Clear Projectは確認後に音楽データを空にし、Acoustic Kitだけを読み込みます。Wi-Fi、外部入力、
+Loadの先頭に内蔵Project `KANTAN_01` を表示します。読み込みは`OK`を2回押して確認します。Clear Projectは確認後に音楽データを空にし、Acoustic Kitだけを読み込みます。Wi-Fi、外部入力、
 Input Assign、本体設定、SD上の保存済みファイルは消しません。
 
 ### Resume
@@ -732,13 +734,13 @@ Wi-Fi、外部入力、Input Assign、本体設定、SD上の保存済みProject
 
 ### Reset Kit
 
-内蔵Project `DISCO Beat`に含まれる10個のSampler音源とPad編集設定へ戻します。Beat、Rec、
+内蔵Project `KANTAN_01`に含まれる10個のSampler音源とPad編集設定へ戻します。Beat、Rec、
 FX、Mixer、Key / Scaleは変更しません。SD上のDefault Kitの有無には依存しません。
 
 ### Reset All
 
 - Clear Rec
-- 内蔵Project `DISCO Beat`を完全に読み込み
+- 内蔵Project `KANTAN_01`を完全に読み込み
 - Default KitをSDから削除
 - ファイル選択フォルダを親階層へ戻す
 - 外部入力をOffへ戻す

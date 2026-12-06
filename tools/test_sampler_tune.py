@@ -29,7 +29,6 @@ for signature in (
 
 for signature in (
     "static bool play_selected_menu_file_preview(void)\n{",
-    "static bool shared_sample_page_pad_press(int pad)\n{",
     "static bool play_sound_page_preview(void)\n{",
     "static void preview_synth_menu_selection(void)\n{",
 ):

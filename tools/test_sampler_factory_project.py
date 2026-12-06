@@ -1,96 +1,48 @@
 #!/usr/bin/env python3
-"""Regression checks for the saved factory Start Project settings."""
+"""Check factory settings, embedded assets and physical Dance pad order."""
 
+import json
 from pathlib import Path
 import re
-
+import struct
 
 ROOT = Path(__file__).resolve().parents[1]
-APP = ROOT / "main/sampler/sampler_app.cpp"
+APP = (ROOT / "main/sampler/sampler_app.cpp").read_text()
+LIBRARY = (ROOT / "main/sampler/sampler_samples.hpp").read_text()
+ASSETS = ROOT / "docs/Sample_Sound/KANTAN_01"
 
 
-def main() -> None:
-    source = APP.read_text()
-    factory = re.search(
-        r"static void load_factory_start_project\(void\)\s*\{(.*?)\n\}",
-        source,
-        re.DOTALL,
-    )
-    assert factory, "factory Start Project function"
-    project_body = factory.group(1)
-    sample_kit = re.search(
-        r"static void load_factory_start_sample_kit\(void\)\s*\{(.*?)\n\}",
-        source,
-        re.DOTALL,
-    )
-    assert sample_kit, "factory sample Kit function"
-    body = sample_kit.group(1)
-
-    expected_samples = [
-        (0, "AIR HORN", 178, 60, "off", "false", 0),
-        (1, "JUMP", 100, 60, "automatic", "false", 0),
-        (4, "TOM", 256, 56, "automatic", "false", 0),
-        (5, "WOOD", 256, 67, "automatic", "false", 0),
-        (6, "CHIN", 256, 57, "automatic", "false", 0),
-        (7, "PIKO", 204, 78, "automatic", "false", 0),
-        (8, "VOICE 1", 256, 60, "automatic", "true", 2496),
-        (9, "VOICE 2", 282, 47, "automatic", "false", 0),
-        (10, "VOICE 3", 256, 44, "automatic", "true", 2528),
-        (11, "GO", 256, 60, "automatic", "false", 0),
-    ]
-    entries = re.findall(
-        r'\{\s*(\d+),\s*"([^"]+)",\s*(\d+),\s*(\d+),\s*'
-        r"sample_sustain_mode_t::(\w+),\s*(true|false),\s*(\d+)\s*\}",
-        body,
-    )
-    parsed = [
-        (int(pad), name, int(volume), int(note), sustain, anchor, int(frame))
-        for pad, name, volume, note, sustain, anchor, frame in entries
-    ]
-    assert parsed == expected_samples, parsed
-
-    expected_lines = [
-        "beat_volume = 70;",
-        "sampler_volume = 80;",
-        "loop_quantize_option_index = 2;",
-        "loop_note_off_quantize_option_index = 3;",
-        "loop_swing_amount = 0;",
-        "fx_param[fx_filter_index] = -25;",
-        "fx_param[fx_gater_index] = 55;",
-        "fx_param[fx_crusher_index] = 10;",
-        "fx_param[fx_repeat_index] = 2;",
-        "synth_tone_source_t::general_midi, 81, 8,",
-        "synth_tone_source_t::general_midi, 90, 8,",
-        "synth_tone_source_t::general_midi, 38, 8,",
-        "0, 0, 1, 75,",
-        "0, 0, 0, 90, pitch_bend_range_t::semitone",
-    ]
-    for line in expected_lines:
-        assert line in project_body, line
-
-    assert "load_factory_start_sample_kit();" in project_body
-    assert "load_builtin_beat_pattern(beat_preset_disco)" in project_body
-    assert "audio_beat.loop_repeats = 2;" in project_body
-    assert "beat_drum_kit = beat_drum_kit_t::dance;" in project_body
-    assert "load_factory_ktsynth" not in project_body
-
-    reset = re.search(
-        r"static void reset_factory_sample_kit\(void\)\s*\{(.*?)\n\}",
-        source,
-        re.DOTALL,
-    )
-    assert reset, "Reset Kit function"
-    assert "load_factory_start_sample_kit();" in reset.group(1)
-    assert "reset_default_or_builtin_kit" not in source
-    project_picker = re.search(
-        r"static void select_project_file\(void\)\s*\{(.*?)\n\}",
-        source,
-        re.DOTALL,
-    )
-    assert project_picker, "Project picker"
-    assert '"LOAD? OK AGAIN", 3200, true' in project_picker.group(1), \
-        "the built-in Project confirmation must be drawn immediately"
-    print("PASS: DISCO Beat Project and Reset Kit share one factory sample Kit")
+def main():
+    project = json.loads((ASSETS / "project.json").read_text())
+    assert not re.search(r'/sampler/', json.dumps(project))
+    assert project["beat"]["drumKit"] == "dance"
+    assert project["beat"]["tempoBpmX2"] == 240
+    assert project["synth"]["chord"]["file"] == "builtin:Saw Lead"
+    pads = project["samples"]
+    assert [p["internalPad"] for p in pads] == [0, 1, 4, 5, 6, 7, 8, 9, 10, 11]
+    assert sum(p.get("beatSyncEnabled", False) for p in pads) == 5
+    drums = sorted(project["beat"]["pads"], key=lambda p: (2 - p["internalPad"] // 4, p["internalPad"] % 4))
+    kit = re.search(r'dance_beat_sounds\[def::pad::pad_count\] = \{(.*?)\};', APP, re.S)[1]
+    assert re.findall(r'\{ "(.*?)", 256 \}', kit) == [p["name"] for p in drums]
+    assert all(p["overlap"] for p in drums)
+    packed = {}
+    for asset in ASSETS.glob("*.ima"):
+        data = asset.read_bytes()
+        assert data[:4] == b"KIMA" and data[8:16] == b"WAVEfmt "
+        pcm_bytes, = struct.unpack_from("<I", data, 40)
+        assert len(data) == 44 + (pcm_bytes + 3) // 4
+        packed[asset.stem] = pcm_bytes // 2
+    assert len(packed) == 17
+    for pad in pads + drums:
+        name = pad["name"]
+        assert pad["file"] == "builtin:" + name
+        assert f'"{name}"' in LIBRARY
+        if name not in ("AIR HORN", "VOICE 1", "VOICE 2", "VOICE 3", "VOICE 4"):
+            assert packed[Path(name).stem] == pad["end"]
+    assert not any(f'"{name}"' in LIBRARY for name in ("CAT", "SHEEP", "GUNSHOT"))
+    assert "load_factory_document(true)" in APP and "load_factory_document(false)" in APP
+    assert '"LOAD? OK AGAIN", 3200, true' in APP
+    print("PASS: KANTAN_01 sample kit, Dance pad order and packed factory sounds")
 
 
 if __name__ == "__main__":

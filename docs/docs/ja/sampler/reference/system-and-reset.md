@@ -65,13 +65,13 @@ Music、保存、SDからの読込、File Editor、Performance Recordingは`Load
 
 `Sample` → `Reset Kit`から実行します。
 
-内蔵Project `DISCO Beat`と同じSampler Kit（10音とパッド編集設定）を読み込みます。ビートやRecは消しません。SD上のDefault Kitの有無には依存しません。
+内蔵Project `KANTAN_01`と同じSampler Kit（10音とパッド編集設定）を読み込みます。ビートやRecは消しません。SD上のDefault Kitの有無には依存しません。
 
 ### Reset All
 
 `System` → `Reset All`から実行します。
 
-- 内蔵Project `DISCO Beat`を完全に読み込む
+- 内蔵Project `KANTAN_01`を完全に読み込む
 - SD上のDefault Kitを削除
 - 外部入力をOffへ戻す
 - ファイル選択位置を初期化

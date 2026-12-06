@@ -131,7 +131,7 @@ def main() -> None:
     assert 'item["part"] = (uint8_t)e.page;' in save
     assert save.count('loop["background"]') == 1
 
-    load = function(source, "static bool load_kit_from_storage(")
+    load = function(source, "static bool apply_kit_document(")
     assert "document_version != project_format_version" in load
     assert "document_version != legacy_project_format_version" in load
     assert 'JsonArray stored_sections = loop["sections"].as<JsonArray>();' in load

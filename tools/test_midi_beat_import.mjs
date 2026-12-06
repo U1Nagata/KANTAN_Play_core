@@ -13,7 +13,7 @@ function functionBody(signature) {
   return source.slice(start, source.indexOf('\n}\n', start) + 2);
 }
 
-test('firmware MIDI parser applies GM and chromatic mapping and retains Bass pitch and gates', () => {
+test('MIDI mapping and Bass pitch, gates, pattern import, migration and Clear Rec', () => {
   const start = source.indexOf('struct beat_pattern_event_t {');
   const end = source.indexOf('static void normalize_beat_pattern_events', start);
   const cpp = `
@@ -21,6 +21,7 @@ test('firmware MIDI parser applies GM and chromatic mapping and retains Bass pit
 #include <cassert>
 #include <cctype>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <vector>
@@ -46,6 +47,39 @@ ${source.slice(start, end)}
 ${functionBody('static void normalize_beat_pattern_events(')}
 ${functionBody('static uint8_t beat_order_for_midi_note(uint8_t note)\n{')}
 ${functionBody('static bool parse_midi_beat_file(const char* path, parsed_beat_pattern_t* pattern,\n                                uint8_t start_note, bool* used_notes, bool* has_channel_10,')}
+enum class performance_page_t : uint8_t { sample, drum, bass };
+enum class loop_event_type_t : uint8_t { note_on, note_off };
+${source.slice(source.indexOf('struct loop_event_t {'), source.indexOf('static_assert(sizeof(loop_event_t)'))}
+enum class beat_format_t { none, pattern };
+beat_format_t beat_format = beat_format_t::pattern;
+struct { uint8_t loop_repeats = 2; } audio_beat;
+std::vector<loop_event_t> loop_events;
+struct loop_events_guard_t {};
+bool bass_free = true, loop_length_fixed = true;
+uint16_t loop_layer_seq = 50, beat_tempo_bpm_x2, beat_tempo_reference_bpm_x2;
+uint32_t loop_length_msec = 3500, beat_pattern_base_length_msec, beat_tempo_reference_base_length_msec;
+char beat_name[24];
+void clear_audio_beat() {}
+void loop_reset_recording_state() { loop_events.clear(); loop_layer_seq = 1; }
+void stop_beat_voices() {}
+void reset_bass_pattern_input() {}
+void auto_configure_loop_grid(uint32_t) {}
+void advance_loop_events_revision() {}
+void invalidate_loop_timeline_cache() {}
+void store_active_loop_section_pattern_metadata() {}
+uint32_t loop_quantize_step_ms(uint32_t) { return 125; }
+namespace sampler_audio_t { void setFxQuantizeStepMs(uint32_t) {} }
+uint8_t display_order_to_pad(uint8_t order) { return order; }
+constexpr uint32_t loop_default_length_ms = 4000;
+void update_loop_layer_sequence() {
+  loop_layer_seq = 1;
+  for (const auto& event : loop_events) {
+    loop_layer_seq = std::max<uint16_t>(loop_layer_seq, event.layer + 1);
+  }
+}
+void save_resume_kit() {}
+${functionBody('static bool load_midi_beat_file(const char* path, const char* display_name,\n                                uint8_t start_note, bool* skipped_notes, int bass_channel,')}
+${functionBody('static void clear_rec_data(void)\n{')}
 void track(std::initializer_list<uint8_t> data) {
   kp::file.insert(kp::file.end(), {'M','T','r','k',0,0,0,(uint8_t)data.size()});
   kp::file.insert(kp::file.end(), data);
@@ -67,6 +101,30 @@ int main() {
   assert(pattern.events[0].order == 1 && pattern.bass_notes.size() == 1);
   assert(parse_midi_beat_file("test", &pattern, 0, nullptr, nullptr, -2));
   assert(pattern.bass_notes.empty());
+
+  assert(!load_midi_beat_file("test", "Capacity check", 36, nullptr, -1, 510));
+  assert(loop_length_msec == 3500 && bass_free);
+  assert(load_midi_beat_file("test", "With Bass", 36, nullptr, -1, 3));
+  assert(!bass_free && loop_events.size() == 12);
+  assert(std::count_if(loop_events.begin(), loop_events.end(), is_bass_pattern_event) == 8);
+  for (const auto& note : loop_events) {
+    if (!is_bass_pattern_event(note) || note.type != loop_event_type_t::note_on) continue;
+    assert(note.layer >= 50);
+    const auto off = std::find_if(loop_events.begin(), loop_events.end(), [&](const auto& e) {
+      return is_bass_pattern_event(e) && e.type == loop_event_type_t::note_off && e.layer == note.layer;
+    });
+    assert(off != loop_events.end());
+    assert((off->pos_ms + loop_length_msec - note.pos_ms) % loop_length_msec == 250);
+  }
+  auto legacy = loop_events;
+  for (auto& event : legacy) event.chord_flags &= ~bass_pattern_flag;
+  migrate_imported_bass_events(legacy);
+  assert(std::count_if(legacy.begin(), legacy.end(), is_bass_pattern_event) == 8);
+
+  loop_events.emplace_back(performance_page_t::bass, 0, loop_event_type_t::note_on, 100, loop_layer_seq++);
+  clear_rec_data();
+  assert(loop_events.size() == 12);
+  assert(std::count_if(loop_events.begin(), loop_events.end(), is_bass_pattern_event) == 8);
 }`;
   const dir = mkdtempSync(join(tmpdir(), 'midi-beat-test-'));
   try {

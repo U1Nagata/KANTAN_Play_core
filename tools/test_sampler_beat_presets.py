@@ -92,11 +92,11 @@ for path, symbol in re.findall(r'SAMPLER_IMPORT_WAV\("([^"]+)",\s*(\w+)\);', sam
 drum_ids = dict(re.findall(r'\{\s*"([^"]+)",\s*(\w+),[^\n]+_filename\s*\}', samples))
 roles = ("Kick_", "Snare_", "Side_Stick_", "Clap_", "Tom_", "Tom_", "Tom_",
          "HiHat_Closed_", "Shaker_", "Crash_", "Ride_", "HiHat_Open_")
-for kit in ("acoustic", "dance", "chiptune"):
+for kit in ("acoustic", "chiptune"):
     for source, role in zip(quoted_sources(f"{kit}_beat_sounds")[-1], roles):
         assert all(stem.startswith(role) for stem in embedded[drum_ids[source]]), (kit, source, role)
 
-for array_name in ("acoustic_beat_sounds", "chiptune_beat_sounds", "dance_beat_sounds"):
+for array_name in ("acoustic_beat_sounds", "chiptune_beat_sounds"):
     for sources in quoted_sources(array_name):
         assert len(sources) == 12, f"{array_name}: expected 12 sounds"
         roles = sources[-4:]
@@ -108,7 +108,7 @@ for array_name in ("acoustic_beat_sounds", "chiptune_beat_sounds", "dance_beat_s
 
 assert "static uint8_t pending_beat_pattern = beat_preset_disco;" in SOURCE
 assert "return beat_preset_disco;" in SOURCE
-assert SOURCE.count("load_builtin_beat_pattern(beat_preset_disco)") >= 2
+assert SOURCE.count("load_builtin_beat_pattern(beat_preset_disco)") >= 1
 assert "beat_preset_disco," in SOURCE
 
 for token, _bpm in presets:

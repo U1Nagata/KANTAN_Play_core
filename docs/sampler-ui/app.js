@@ -847,7 +847,9 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
     }},
     el('label',{class:'kit-name'},'Drum note mapping',mapping),
     el('label',{class:'kit-name'},'Bass track',bass),
-    el('p',{},'This replaces the current Beat and clears the current section’s recorded loop.'),
+    el('p',{},PREVIEW || state.midiBassPattern === true
+      ? 'This replaces the current Beat. A selected Bass track becomes the Bass pattern. Recorded performances are kept.'
+      : 'This replaces the current Beat and clears the current section’s recorded loop.'),
     feedback,el('div',{class:'actions'},preview,cancel,apply));
     if (!supported) {
       mapping.disabled = bass.disabled = true;

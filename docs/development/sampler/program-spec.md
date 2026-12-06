@@ -66,10 +66,10 @@
 - 組み込みPatternは `DISCO / POP / ROCK / HOUSE / HIP HOP / BREAK / FUNK / REGGAE`。同じ内蔵Beatサンプルを共有し、イベントとLoop長だけを切り替える
 - Pattern Beatの `Select Kit` は `Acoustic` / `Dance` / `Chiptune` を選べる。Pattern、テンポ、Loop長は維持したままBeat専用の12 Pad音色だけを切り替える
 - Acoustic Kitは、Kick / Snare / Rim / Clap / Low-Mid-High Tom / Closed Hat / Shaker / Crash / Ride / Open Hatを用いる。Crash/Rideは内蔵用に短尺mono化し、Pattern Beatの2秒上限内で扱う
-- Dance Kitは同じ12 Pad配列の48kHz / 16bit / monoワンショットを用い、選択中のKitだけをBeat Poolへ展開する
+- Dance KitはKANTAN_01の12音を32 kHzの4ビットIMA ADPCMで内蔵し、読み込み時に16ビットmono PCMへ展開する。Pad 5はExplosion、Pad 9はParc_Electro01。SamplerのRep_HatとFX 4音も同方式で48 kHz・元BPM 120を保持する
 - 内蔵Audio Beatは持たず、WAV/MP3はFile EditorでSDへ保存し、本体のBeatメニューから読み込む。内蔵Flashは演奏できる短尺Kit音源を優先する
-- Resumeが存在しない初回起動と`Reset All`は、保存済み`Start_Project`を基準に、内蔵音源のSampler 10音、Dance Kit、DISCO Pattern、二周分のRec、C Major / Pentatonic、Melody/Chord/BassのGM音色、および保存済みのMixer・Groove・FX設定を持つ内蔵Project `DISCO Beat` を構成する。SD assetには依存しない。`Clear Project`は空Projectを作る
-- Projectメニューは `Load` / `Save` / `File Editor` / `Clear Project` の順とする。`Load`の先頭に内蔵Project `DISCO Beat` を常設し、SDがなくても呼び出せる。読込後は`NEW PROJECT`扱いとし、内蔵Projectを上書きしない
+- Resumeが存在しない初回起動と`Reset All`は、20261206_2155を基準に、Sampler 10音、Dance Kit 12音、120 BPMのKANTAN_01パターン、演奏記録、ChordのSaw Lead、および保存済みのMixer・Groove・FX設定を持つ内蔵Project `KANTAN_01` を構成する。SD assetには依存しない。`Clear Project`は空Projectを作る
+- Projectメニューは `Load` / `Save` / `File Editor` / `Clear Project` の順とする。`Load`の先頭に内蔵Project `KANTAN_01` を常設し、SDがなくても呼び出せる。読込後は`NEW PROJECT`扱いとし、内蔵Projectを上書きしない
 - 各Patternは64 tickで1小節。内部テンポは順に116 / 100 / 120 / 124 / 88 / 110 / 104 / 82 BPM相当で、通常演奏では固有Loop長として扱う
 - Pattern Beatの `Tempo`はTap Tempo専用画面で調整する。ユーザーがBPMを知りたい場合に限り、推定値を `~***.* BPM`で表示する
 - `New Pattern` は組み込みBeat音源だけを読み込み、最初の演奏からLoop長を決める
@@ -313,7 +313,7 @@ LEDは `system_registry->rgbled_control.setColor()` で制御します。
   - Sample Kitは12個のSampler Padの波形と編集設定だけを自己完結型`.ktkit`として `/sampler/kits/` に保存する。Beat、Recシーケンス、FX、各シンセパートの設定は変更しない。
   - Pattern Beatの`Select Kit`は内蔵Kitに加え、`Load Beat Kit` / `Save Beat Kit`で種類付き`.ktkit`を扱う。Sample Kitとの相互誤読込は拒否する。
   - `.ktkit`の詳細は[KTKIT file format](ktkit-format.md)を参照。旧JSON Kitは読込専用で維持し、次回保存時に`.ktkit`へ移行する。
-  - `Clear Kit`は12個のSampler Padを空にする。`Reset Kit`は内蔵Project `DISCO Beat`のSampler Kit（10音とPad編集設定）を読み込む。どちらもBeat、Rec、FX、各シンセパートの設定は変更しない。
+  - `Clear Kit`は12個のSampler Padを空にする。`Reset Kit`は内蔵Project `KANTAN_01`のSampler Kit（10音とPad編集設定）を読み込む。どちらもBeat、Rec、FX、各シンセパートの設定は変更しない。
   - Sample Kitを読み込むと、演奏途中のRecデータを残したまま音色セットだけを入れ替えられる。
 - Project: `Load` / `Save` / `File Editor` / `Clear Project`
   - トップメニューの現在パート直後に常時表示し、Recだけに属さない楽曲全体のファイル操作として扱う
@@ -859,11 +859,10 @@ Pad:
 - Pad 7: Crusher
 - Pad 8: Delay
 - Pad 9〜10: MusicなしはFX Target `BEAT / PARTS`、Music読み込み済みは `LIVE / MUSIC`
-- Pad 11: Tempo（従来のPitch/Speed FX）
 - Pad 12: Tape Stop
 - FX Padの同時適用はせず、後から押したPadを有効にする
-- FX Padは待機中を濃灰色の面と機能色の文字／枠で表示し、押下中だけ機能色の面・白枠・黒文字へ反転する。役割色はRepeat=黄、Filter=水色、Gater=緑、Crusher=ピンク、Tempo=赤、Delay=緑、Tape Stop=紫とする
-- Pad表示は幅に合わせて `REP / FIL / GATE / CRUSH / DLY / TEMPO / TAPE STOP` を使う
+- FX Padは待機中を濃灰色の面と機能色の文字／枠で表示し、押下中だけ機能色の面・白枠・黒文字へ反転する。役割色はRepeat=黄、Filter=水色、Gater=緑、Crusher=ピンク、Delay=緑、Tape Stop=紫とする
+- Pad表示は幅に合わせて `REP / FIL / GATE / CRUSH / DLY / TAPE STOP` を使う
 - 内部FX Targetは `BEAT=1 / PARTS=2 / MUSIC=4` の3bitで保持する。`LIVE`は`BEAT | PARTS`とし、選択されたバスだけを既存の1本のFX / Deck Bufferへ送る
 - Music非選択時はstereo Musicバスをドライで後段へ戻し、LIVE非選択時はBeatとPartsをドライで戻す。FX処理器やDeck Bufferは複製しない
 - Music読み込み時に、旧Projectの`BEAT | PARTS`は`LIVE | MUSIC`へ、旧の単独BEATまたはPARTSは`LIVE`へ移行する。Music削除時はMUSIC bitを外し、空になる場合は`BEAT | PARTS`へ戻す
@@ -871,18 +870,15 @@ Pad:
 ENC2 / ENC3:
 
 - FX Padを押していない時: 他モードと共通のパート選択
-- Filter/Gater/Crusher/Delay/Tempo Padを押している間: そのFXパラメータを変更
+- Filter/Gater/Crusher/Delay Padを押している間: そのFXパラメータを変更
 - Padから指を離した後は値編集のフォーカスを残さず、次の回転をパート選択に使う
 - FX適用はPadを押している間だけ
 - Filter/Gater/Crusher/Delay Padの押下中は画面の上下位置、ENC2/3、筐体の上下傾斜で値を変更する。押下角を中央として上下±60度を全可動範囲とし、下へ傾けると値を下げ、上へ傾けると値を上げる。画面タッチ中は姿勢入力を無視し、押下中にENC2/3を操作した場合も次の押下まで姿勢入力を無効にする
-- 押下時はFilter=-25、Gater=50、Crusher=50、Delay=2 Gridへ戻す。Tempoは0へ戻し、専用画面の`TEMPO`、メーター、`TURN DIAL`を表示してENC2/3だけで操作する
+- 押下時はFilter=-25、Gater=50、Crusher=50、Delay=2 Gridへ戻す
 
 パラメータ:
 
-- 初期値: Tempo / Repeatは0、Filterは-25、Gater / Crusherは50、Delayは2 Grid
-- Pitch: UI表示/操作値は -50〜+50。内部では2倍感度で適用し、±50で従来の最大効果へ到達する。0で原音、マイナスで低く遅く、プラスで高く速くする。音長維持型のピッチシフトは処理負荷を考慮して実装しない
-- Tempoを押した瞬間のLoop位置を通常速度の基準時計として保持する。解除後はグリッドを待たず、位相差に応じた約240〜1000msの加速／減速演出で基準時計へ追従する。厳密な追従時間より短いテープ操作感を優先する
-- 復帰速度は0.5〜2倍の範囲に制限する。復帰終了時はLoop時計を基準位置へ揃え、BGMの残差だけ既存の2msフェード付きseekで補正する。SAM2695の内蔵シンセ音程は変更しない
+- 初期値: Repeatは0、Filterは-25、Gater / Crusherは50、Delayは2 Grid
 - Filter: UI表示/操作値は -50〜+50。内部では2倍感度で適用する。0で原音、マイナスは深いローパス、プラスは低中域を少し残しつつ高域を最大約2倍へ強調する演奏向けのHIキャラクター。Filter出力は64bit余裕を持って既存リミッターへ渡し、極端な設定でも先行する整数飽和を避ける
 - Filterのタッチ位置は、下端=-50、中央=-25、上から約30%の位置=0、上端=+50の非対称カーブとする。中央ですでに中程度のLow Passが聴こえ、上方向へ動かすと原音付近を経てHigh Passへ移行する
 - Gater: 0〜100。0は原音、中央は1 Grid周期、上ほど0.5 / 0.25 Grid相当へ細かくする。周期だけでなく位相もBeat / Rec LoopのNote Grid位置へ固定し、押した瞬間を新しい起点にしない。値を変更しても同じ拍位置を維持し、開閉境界には最大2msの短いフェードを入れてクリックを防ぐ

@@ -25,16 +25,16 @@
 
 ### BassのFREE
 
-BASSのPLAY画面では、右下のFn3で `FREE ON` と `FREE OFF` を切り替えます。起動用のDISCO Beatでは `FREE OFF` が初期値です。
+BASSのPLAY画面では、右下のFn3で `FREE ON` と `FREE OFF` を切り替えます。起動用のKANTAN_01では `FREE OFF` が初期値です。
 
 | 表示 | パッドの動作 |
 |---|---|
 | `FREE OFF` | ループ再生中はパターンの刻みに沿って、押した音程に切り替わります。休符で押すと次の16分グリッドに短い音を足せます。 |
 | `FREE ON` | 押したタイミングで発音します。RECで通常のベース演奏を記録できます。 |
 
-`FREE OFF`では、Bassの演奏記録があればその刻みを使います。BeatがありBassの演奏記録がない場合は内蔵の刻みが鳴ります。PLAYで行った音程変更は停止まで有効です。RECでは音程を変えた位置と休符に足した音が現在のループに記録され、Projectに保存できます。
+`FREE OFF`では、MIDI Beatから取り込んだBassパターンを優先します。パターンがなければBassの演奏記録の刻みを使い、どちらもない場合はBeatに合わせて内蔵の刻みが鳴ります。取り込んだパターンはProjectに保存され、Clear Recを実行しても残ります。PLAYで行った音程変更は停止まで有効です。RECでは音程を変えた位置と休符に足した音が現在のループに記録され、Projectに保存できます。
 
-Bassメニューの `Save as Pattern` で、現在のループページのベースパターンをSDカードの `/sampler/loops/Bass` にMIDIファイルとして保存できます。たとえば `Bass_001.mid` をDAWに読み込めます。FREEで記録したベースがあればそのパターンを、内蔵パターンが鳴っていればその刻みを使います。演奏中の音程変更や休符に足した音を含めて残す場合はProjectに保存します。
+Bassメニューの `Save as Pattern` で、現在のループページのベースパターンをSDカードの `/sampler/loops/Bass` にMIDIファイルとして保存できます。たとえば `Bass_001.mid` をDAWに読み込めます。取り込んだBassパターン、FREEで記録したベース、内蔵パターンの順に優先して保存します。演奏中の音程変更や休符に足した音を含めて残す場合はProjectに保存します。
 
 ## Chordを鳴らす
 
@@ -57,6 +57,18 @@ CHORDの7つのコードパッドは次の位置です。
 Modifierを押したままコードパッドを押します。Modifierだけでは音は鳴りません。
 
 <!-- IMAGE MUSIC-PART-02: CHORD + PLAY。7つのコード名と5つのModifierが読める。 -->
+
+## SOUNDで設定する
+
+Bass、Melody、ChordのSOUND画面では、Pad 9の `Sound` から音源を選びます。音源を確定するとSOUND画面に戻ります。パラメーターはパッドで選び、下のダイヤルまたは左のジョグで調整します。
+
+| パッド | 左から順に |
+|---|---|
+| P9〜P12 | Sound、Vol、Oct、Bend（Chordでは空欄） |
+| P5〜P8 | Tempo、Swing、Grid、Rec |
+| P1〜P4 | Key、Scale、Tune、空欄 |
+
+`Tempo` はテンポ変更メニュー、`Rec` は演奏記録メニューを開きます。
 
 ## KeyとScaleを変える
 

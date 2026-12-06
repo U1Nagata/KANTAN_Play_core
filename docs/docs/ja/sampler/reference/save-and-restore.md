@@ -38,7 +38,7 @@ Projectと自動復元は、Loop Section数、各SectionのRecとパターンビ
 2. 読み込みたいProjectを選びます
 3. `OK`で確定し、処理が終わるまで待ちます
 
-内蔵Projectの`DISCO Beat`も一覧の先頭から選べます。`DISCO Beat`を選んだ場合は確認案内が出るので、3.2秒以内に`OK`をもう一度押します。
+内蔵Projectの`KANTAN_01`も一覧の先頭から選べます。`KANTAN_01`を選んだ場合は確認案内が出るので、3.2秒以内に`OK`をもう一度押します。
 
 !!! warning
     Projectを読み込むと、現在のサンプル、ビート、Recなどが置き換わります。必要な状態は先に保存してください。
@@ -63,7 +63,7 @@ Projectと自動復元は、Loop Section数、各SectionのRecとパターンビ
 ## Clear KitとReset Kit
 
 - `Clear Kit`：12パッドを空にする
-- `Reset Kit`：内蔵Project `DISCO Beat`と同じSampler Kit（10音とパッド編集設定）へ戻す
+- `Reset Kit`：内蔵Project `KANTAN_01`と同じSampler Kit（10音とパッド編集設定）へ戻す
 
 Default Kitは個人用の保存先です。`Reset Kit`の結果には使われないため、SDカードの有無でResetの結果は変わりません。
 
