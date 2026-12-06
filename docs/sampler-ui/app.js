@@ -24,6 +24,7 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, KIT_PAD_COUNT, KIT_SAMPLE_RAT
   let selectedBeatPad = 0;
   let draggedSample = null;
   let beatSection = 'pattern';
+  let assigningBeatPattern = false;
   let kitDialog = null;
   const cleanKitSnapshots = {};
   let activePreview = null;
@@ -201,7 +202,7 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, KIT_PAD_COUNT, KIT_SAMPLE_RAT
       }
       throw new Error('Beat Pad operation timed out');
     }
-    if (['saveProject','loadProject','newProject','projectRenamed','kitRenamed','documentDeleted'].includes(payload.action)) {
+    if (['loadBeat','saveProject','loadProject','newProject','projectRenamed','kitRenamed','documentDeleted'].includes(payload.action)) {
       const revision = Number(state && state.commandRevision || 0);
       const until = Date.now() + 20000;
       while (Date.now() < until) {
@@ -209,7 +210,7 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, KIT_PAD_COUNT, KIT_SAMPLE_RAT
         if (Number(next.commandRevision || 0) !== revision) { state = next; return true; }
         await sleep(150);
       }
-      throw new Error('project operation timed out');
+      throw new Error(payload.action === 'loadBeat' ? 'Beat assignment timed out.' : 'project operation timed out');
     }
     if (!['assignSample', 'clearPad'].includes(payload.action)) {
       await sleep(180);
@@ -305,8 +306,9 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, KIT_PAD_COUNT, KIT_SAMPLE_RAT
       Object.assign(pad, previewPad(pad.pad, name), {file:payload.file});
     }
     if (payload.action === 'loadBeat' || payload.action === 'loadBgm') {
-      if (String(payload.file).startsWith('pattern:')) {
-        previewState.beat = {format:'pattern',name:String(payload.file).slice(8),volume:previewState.beat.volume};
+      if (payload.file.startsWith('pattern:') || /\.(mid|midi)$/i.test(payload.file)) {
+        const name = payload.file.startsWith('pattern:') ? payload.file.slice(8) : previewFileName(payload.file);
+        Object.assign(previewState.beat,{format:'pattern',name});
         previewState.loop.background = { file:'', name:'', frames:0, sampleRate:48000, volume:208 };
         return;
       }
@@ -735,6 +737,26 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, KIT_PAD_COUNT, KIT_SAMPLE_RAT
     if(sf2Editor.savedPath)return el('section',{class:'panel sf2-converter','aria-live':'polite'},el('h2',{},'Saved to SD'),el('p',{class:'success'},sf2Editor.savedPath),el('p',{},'Ready for Bass, Melody, and Chord.'),el('div',{class:'actions'},el('button',{onclick:()=>downloadSynthOutput(builder)},'Download'),el('button',{class:'primary',onclick:()=>{sf2Editor=newSf2Editor();sf2Editor.open=true;renderSamples();}},'Make Another')));
     if(!sf2Editor.method)return synthMethodPanel();return sf2Editor.method==='audio'?audioPanel():sf2Editor.method==='ktsynth'?ktsynthPanel():sf2Panel();
   }
+  function assignBeatPattern(file, name) {
+    return el('button',{type:'button',class:'primary',disabled:assigningBeatPattern ? '' : null,onclick:async event=>{
+      if (assigningBeatPattern) return;
+      const button = event.currentTarget;
+      if (!confirm('Assign “' + name + '”? This replaces the current Beat and clears its recorded loop.' +
+        (file.startsWith('pattern:') ? ' Device presets also reload Beat Pad sounds.' : ''))) return;
+      button.disabled = true;
+      assigningBeatPattern = true;
+      try {
+        togglePreview(null,null);
+        await previewQueue;
+        await command({action:'loadBeat',file});
+      } catch (err) {
+        status(err.message,true);
+      } finally {
+        assigningBeatPattern = false;
+        renderBeat();
+      }
+    }},'Assign');
+  }
   function renderBeat() {
     const root = $('#beat-view');
     if (!root) return;
@@ -742,9 +764,13 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, KIT_PAD_COUNT, KIT_SAMPLE_RAT
     const supported = Array.isArray(state.beat?.pads);
     const assignable = supported && state.beat.format === 'pattern';
     const pad = assignable ? state.beat.pads.find(item => item.pad === selectedBeatPad) : null;
+    const presets = state.builtinBeatPatterns || [];
     const pattern = [
+      presets.length ? el('div',{class:'panel'},el('h3',{},'Device Patterns'),
+        el('ul',{class:'file-list'},presets.map(({name,file})=>
+          el('li',{},el('span',{class:'name'},name),assignBeatPattern(file,name))))) : null,
       el('div',{class:'panel'},el('h3',{},'Beat Files'),folderPanel('loops'),
-        filePanel('loops')),
+        filePanel('loops',false,{assignPattern:true})),
       pad ? el('div',{class:'panel'},el('h3',{},'Audio from the Beat Folder'),
         el('div',{class:'pad-grid compact beat-drag-pads'},
           [...state.beat.pads].sort((a,b)=>a.pad-b.pad).map(item=>padCard(item,'beat'))),
@@ -1134,7 +1160,8 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, KIT_PAD_COUNT, KIT_SAMPLE_RAT
         ? previewFileLabel(name,path)
         : el('span',{class:'name'},name);
       if (canAssign) label = draggableSampleLabel(label,path,name,assignable);
-      const assign = canAssign ? assignButton(path,assignable) : null;
+      const assign = canAssign ? assignButton(path,assignable)
+        : options.assignPattern && /\.(mid|midi)$/i.test(file.name) ? assignBeatPattern(path,name) : null;
       if (options.assignmentOnly) {
         list.append(el('li',{},label,assign));
         continue;
