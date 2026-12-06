@@ -207,7 +207,13 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, KIT_PAD_COUNT, KIT_SAMPLE_RAT
       const until = Date.now() + 20000;
       while (Date.now() < until) {
         const next = await request('/api/sampler/state').then(r => r.json());
-        if (Number(next.commandRevision || 0) !== revision) { state = next; return true; }
+        if (Number(next.commandRevision || 0) !== revision) {
+          state = next;
+          if (payload.action === 'loadBeat' && next.beatLoadError) {
+            throw new Error(next.beatLoadError);
+          }
+          return true;
+        }
         await sleep(150);
       }
       throw new Error(payload.action === 'loadBeat' ? 'Beat assignment timed out.' : 'project operation timed out');
@@ -232,7 +238,32 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, KIT_PAD_COUNT, KIT_SAMPLE_RAT
     }
     return false;
   }
-  async function command(payload, refreshAfter = true) {
+  async function showAssignmentProgress(message, apply) {
+    const dialog = el('dialog',{class:'assignment-progress','aria-labelledby':'assignment-progress-label'},
+      el('span',{class:'upload-spinner','aria-hidden':'true'}),
+      el('p',{id:'assignment-progress-label',role:'status'},message));
+    dialog.addEventListener('cancel',event=>event.preventDefault());
+    document.body.append(dialog);
+    dialog.showModal();
+    const visible = sleep(350);
+    try {
+      return await apply();
+    } finally {
+      await visible;
+      dialog.close();
+      dialog.remove();
+    }
+  }
+  function command(payload, refreshAfter = true) {
+    const message = {
+      assignSample:'Assigning sound to Pad…',
+      loadBeat:'Applying Beat…',
+      loadKit:'Applying Kit…',
+    }[payload.action];
+    const apply = ()=>sendCommand(payload,refreshAfter);
+    return message && refreshAfter ? showAssignmentProgress(message,apply) : apply();
+  }
+  async function sendCommand(payload, refreshAfter) {
     if (PREVIEW) {
       applyPreviewCommand(payload);
       loopEventsDraft = null;
@@ -246,8 +277,11 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, KIT_PAD_COUNT, KIT_SAMPLE_RAT
       status(payload.action === 'previewWav' ? 'Previewing…' : 'Playing…');
       return;
     }
-    await waitForCommandApplied(payload);
+    const applied = await waitForCommandApplied(payload);
     await refresh();
+    if (payload.action === 'assignSample' && applied === false) {
+      throw new Error('Could not confirm Pad assignment.');
+    }
   }
   async function refresh() {
     if (PREVIEW) {
@@ -738,24 +772,74 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, KIT_PAD_COUNT, KIT_SAMPLE_RAT
     if(!sf2Editor.method)return synthMethodPanel();return sf2Editor.method==='audio'?audioPanel():sf2Editor.method==='ktsynth'?ktsynthPanel():sf2Panel();
   }
   function assignBeatPattern(file, name) {
-    return el('button',{type:'button',class:'primary',disabled:assigningBeatPattern ? '' : null,onclick:async event=>{
+    return el('button',{type:'button',class:'primary',disabled:assigningBeatPattern ? '' : null,onclick:()=>{
       if (assigningBeatPattern) return;
-      const button = event.currentTarget;
+      if (/\.(mid|midi)$/i.test(file)) {
+        openMidiBeatDialog(file,name);
+        return;
+      }
       if (!confirm('Assign “' + name + '”? This replaces the current Beat and clears its recorded loop.' +
         (file.startsWith('pattern:') ? ' Device presets also reload Beat Pad sounds.' : ''))) return;
-      button.disabled = true;
-      assigningBeatPattern = true;
-      try {
-        togglePreview(null,null);
-        await previewQueue;
-        await command({action:'loadBeat',file});
-      } catch (err) {
-        status(err.message,true);
-      } finally {
-        assigningBeatPattern = false;
-        renderBeat();
-      }
+      applyBeatPattern({action:'loadBeat',file}).catch(err=>status(err.message,true));
     }},'Assign');
+  }
+  async function applyBeatPattern(payload) {
+    assigningBeatPattern = true;
+    renderBeat();
+    try {
+      togglePreview(null,null);
+      await previewQueue;
+      await command(payload);
+    } finally {
+      assigningBeatPattern = false;
+      renderBeat();
+    }
+  }
+  function openMidiBeatDialog(file,name) {
+    const supported = PREVIEW || state.midiBeatMapping === true;
+    const mapping = el('select',{},
+      el('option',{value:'0'},'General MIDI'),
+      [24,36,48,60].map(note=>el('option',{value:String(note)},'Chromatic · Note ' + note)));
+    const bass = el('select',{},
+      el('option',{value:'-1'},'Auto (Bass track name or GM instrument)'),
+      el('option',{value:'-2'},'None'),
+      Array.from({length:16},(_,channel)=>channel).filter(channel=>channel !== 9)
+        .map(channel=>el('option',{value:String(channel)},'Channel ' + (channel + 1))));
+    const dialog = el('dialog',{class:'kit-dialog','aria-labelledby':'midi-beat-title'});
+    const feedback = el('p',{role:'status','aria-live':'polite'});
+    const cancel = el('button',{type:'button',onclick:()=>dialog.close()},'Cancel');
+    const apply = el('button',{type:'submit',class:'primary'},'Assign');
+    const form = el('form',{onsubmit:async event=>{
+      event.preventDefault();
+      if (assigningBeatPattern) return;
+      const startNote = supported ? Number(mapping.value) : 0;
+      const bassChannel = supported ? Number(bass.value) : -2;
+      apply.disabled = cancel.disabled = mapping.disabled = bass.disabled = true;
+      feedback.textContent = 'Assigning…';
+      try {
+        await applyBeatPattern({action:'loadBeat',file,startNote,bassChannel});
+        dialog.close();
+      } catch (err) {
+        feedback.textContent = err.message;
+      } finally {
+        apply.disabled = cancel.disabled = false;
+        mapping.disabled = bass.disabled = !supported;
+      }
+    }},
+    el('label',{class:'kit-name'},'Drum note mapping',mapping),
+    el('label',{class:'kit-name'},'Bass track',bass),
+    el('p',{},'This replaces the current Beat and clears the current section’s recorded loop.'),
+    feedback,el('div',{class:'actions'},cancel,apply));
+    if (!supported) {
+      mapping.disabled = bass.disabled = true;
+      bass.value = '-2';
+      feedback.textContent = 'Update the device firmware for chromatic mapping and Bass import. This device uses General MIDI.';
+    }
+    dialog.append(el('h2',{id:'midi-beat-title'},'Assign MIDI Beat'),el('p',{},name),form);
+    dialog.addEventListener('cancel',event=>{if (assigningBeatPattern) event.preventDefault();});
+    dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+    document.body.append(dialog);
+    dialog.showModal();
   }
   function renderBeat() {
     const root = $('#beat-view');
