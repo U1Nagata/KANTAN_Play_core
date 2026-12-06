@@ -1,7 +1,7 @@
 # KANTAN Sampler Product Specification
 
-- 最終同期日: 2026-12-05
-- 同期確認バージョン: 0.9.14
+- 最終同期日: 2026-12-06
+- 同期確認バージョン: 0.9.15
 
 この文書は、KANTAN Samplerのマニュアル、広告、Webサイト、製品紹介で使用する
 **製品仕様の正本**です。ユーザーが触れる名称、操作、対応形式、制限はこの文書を優先します。
@@ -179,6 +179,7 @@ Beat選択画面では候補を試聴できます。Patternは元のTempoで1周
 - `Pitch Bend`: `1 Semitone / 1 Octave`。初期値は`1 Semitone`
 - レバーを倒すと設定幅まで滑らかに変化し、中央復帰で原音へ戻る
 - PLAY中のTOUCH操作に対応
+- `FREE`で自由演奏とパターン演奏を切り替え、`Save as Pattern`でBassパターンをMIDIとして保存
 
 ### MELODY
 
@@ -273,6 +274,7 @@ Start / End編集中にPreviewを再生し、目的位置でStart / End Padを�
 Start / Endを長押しすると、その境界を解除します。確定後の処理中は待機画面を表示します。
 
 P3の`Time`から`Beat Point`と`Beat Sync`を設定します。WAVのACIDと固定テンポのiXML、およびMP3のID3 TBPMから元BPMを取得します。元BPMがある新規サンプルでは`Beat Sync`がオンになり、再生速度と音程が現在のテンポに追従します。元BPMがない場合は`Beat Sync`がグレー表示になります。
+ループ再生中のPLAYでは、Beat SyncがオンのワンショットをNote Gridに合わせます。わずかな遅れは再生位置で補正し、補正範囲を超える場合は次のグリッドまで待ちます。
 
 ### Sample Synth
 
@@ -590,7 +592,9 @@ File Editorはファイル管理を中心とし、演奏状態やRec設定を操
 - Sample Kitの読み込み・保存はSample、Beat Kitの読み込み・保存はBeatの`Pad Assignment`から操作
 - Beat Kitは、順番に並べたWAVからWebファイラーで作成可能
 - Start / End、Pitch、Volume、RepeatなどのSample編集は本体で行う
-- BeatのLoad / Clear / Volume、Rec設定、ProjectのSave / Load / Clearなど、演奏状態を変える操作は本体で行う
+- Beatの`Beat Pattern`からパターンを割り当て。MIDI Beatはマッピングを選んで実機試聴し、現在のBeat Kitのまま取り込める
+- MIDI Bassを実機で試聴してから取り込み可能
+- BeatのClear / Volume、Rec設定、ProjectのSave / Load / Clearは本体で操作
 - `.ktkit`は単一ファイルとしてUpload / Download / Rename / Deleteする
 - 旧JSON Kit / Project削除時は対応する`_assets`フォルダも削除し、Rename時はJSON内のAsset参照も更新する
 - Upload中は操作付近に進行表示を出し、完了まで二重操作を防止

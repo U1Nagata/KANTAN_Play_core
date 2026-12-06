@@ -117,7 +117,7 @@ assert "name:'DISCO PATTERN'" in WEB
 # The deployed files can change independently of the device's shell.
 for asset in ("app.css", "app.js"):
     assert f"{asset}?v=" in INDEX
-    assert f"{asset}?v=110-kit-tools" in WIFI
+    assert f"{asset}?v=" in WIFI
 
 midi_load = SOURCE.split("static bool load_midi_beat_file(", 2)[2].split(
     "static bool play_menu_pattern_preview(", 1)[0]

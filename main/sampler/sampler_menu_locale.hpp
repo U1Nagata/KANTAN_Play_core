@@ -78,6 +78,7 @@ static constexpr const sampler_menu_translation_t sampler_menu_translations[] = 
   { "Duplicate Current Loop", "現在のループを複製" },
   { "Add Blank Loop", "空のループを追加" },
   { "Save as Beat", "ビートとして保存" },
+  { "Save as Pattern", "パターンとして保存" },
   { "Select Beat", "ビート選択" },
   { "Select Kit", "キット選択" },
   { "Pattern", "パターン" },
