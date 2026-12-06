@@ -438,7 +438,7 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
       result = next;
     }
   }
-  function togglePreview(key, payload, duration = 1000) {
+  function togglePreview(key, payload, duration = 1000, onError = err=>status(err.message,true)) {
     const previous = activePreview;
     const item = payload && previous?.key !== key ? {key,playing:false} : null;
     if (!item && !previous) return;
@@ -473,7 +473,7 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
         await sleep(duration);
       }
     }).catch(err => {
-      if (activePreview === item) status(err.message,true);
+      if (activePreview === item) onError(err);
     }).finally(() => {
       if (item && activePreview === item) {
         activePreview = null;
@@ -807,6 +807,23 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
         .map(channel=>el('option',{value:String(channel)},'Channel ' + (channel + 1))));
     const dialog = el('dialog',{class:'kit-dialog','aria-labelledby':'midi-beat-title'});
     const feedback = el('p',{role:'status','aria-live':'polite'});
+    const canPreview = PREVIEW || state.midiBeatPreview === true;
+    const previewKey = 'midi-beat:' + file;
+    const preview = el('button',{type:'button','data-preview-key':previewKey,
+      disabled:canPreview ? null : '',onclick:()=>{
+        feedback.textContent = '';
+        togglePreview(previewKey,{action:'previewMidiBeat',file,startNote:Number(mapping.value),
+          bassChannel:Number(bass.value)},2000,err=>{
+          feedback.textContent = err.message === 'Preview unavailable'
+            ? 'Could not preview this MIDI Beat. Stop device playback and check the mapping and Pad sounds.'
+            : err.message;
+        });
+      }},'Preview on Device',el('small',{class:'preview-status'}));
+    const stopPreview = ()=>{
+      if (activePreview?.key === previewKey) togglePreview(null,null);
+    };
+    mapping.addEventListener('change',stopPreview);
+    bass.addEventListener('change',stopPreview);
     const cancel = el('button',{type:'button',onclick:()=>dialog.close()},'Cancel');
     const apply = el('button',{type:'submit',class:'primary'},'Assign');
     const form = el('form',{onsubmit:async event=>{
@@ -815,6 +832,7 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
       const startNote = supported ? Number(mapping.value) : 0;
       const bassChannel = supported ? Number(bass.value) : -2;
       apply.disabled = cancel.disabled = mapping.disabled = bass.disabled = true;
+      preview.disabled = true;
       feedback.textContent = 'Assigning…';
       try {
         await applyBeatPattern({action:'loadBeat',file,startNote,bassChannel});
@@ -824,20 +842,23 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
       } finally {
         apply.disabled = cancel.disabled = false;
         mapping.disabled = bass.disabled = !supported;
+        preview.disabled = !canPreview;
       }
     }},
     el('label',{class:'kit-name'},'Drum note mapping',mapping),
     el('label',{class:'kit-name'},'Bass track',bass),
     el('p',{},'This replaces the current Beat and clears the current section’s recorded loop.'),
-    feedback,el('div',{class:'actions'},cancel,apply));
+    feedback,el('div',{class:'actions'},preview,cancel,apply));
     if (!supported) {
       mapping.disabled = bass.disabled = true;
       bass.value = '-2';
       feedback.textContent = 'Update the device firmware for chromatic mapping and Bass import. This device uses General MIDI.';
+    } else if (!canPreview) {
+      feedback.textContent = 'Update the device firmware to preview a MIDI Beat.';
     }
     dialog.append(el('h2',{id:'midi-beat-title'},'Assign MIDI Beat'),el('p',{},name),form);
     dialog.addEventListener('cancel',event=>{if (assigningBeatPattern) event.preventDefault();});
-    dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+    dialog.addEventListener('close',()=>{stopPreview();dialog.remove();},{once:true});
     document.body.append(dialog);
     dialog.showModal();
   }

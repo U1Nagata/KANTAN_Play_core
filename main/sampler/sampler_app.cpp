@@ -1830,6 +1830,11 @@ static bool synth_menu_preview_note_active = false;
 static bool synth_menu_preview_uses_amy = false;
 static bool synth_menu_preview_sample_active = false;
 static uint32_t synth_menu_preview_stop_msec = 0;
+static std::vector<parsed_beat_pattern_t::bass_note_t> web_preview_bass_notes;
+static size_t web_preview_bass_next = 0;
+static uint32_t web_preview_bass_start = 0;
+static uint32_t web_preview_bass_end = 0;
+static int8_t web_preview_bass_pad = -1;
 // Low bits record whether the request started audio and still owns the voice.
 static std::atomic<uint32_t> web_preview_result{0};
 // SOUND Fn1 uses the menu audition voice so preview never steals a Pad voice
@@ -1997,7 +2002,8 @@ static bool parse_midi_beat_file(const char* path, parsed_beat_pattern_t* patter
 static bool load_midi_beat_file(const char* path, const char* display_name,
                                 uint8_t start_note = 0, bool* skipped_notes = nullptr,
                                 int bass_channel = -1);
-static bool play_menu_pattern_preview(const char* source, uint8_t start_note = 0);
+static bool play_menu_pattern_preview(const char* source, uint8_t start_note = 0,
+                                      int bass_channel = -2, bool web = false);
 static void clear_active_beat(void);
 static bool load_builtin_audio_beat(const char* builtin_id);
 static bool load_builtin_sample_to_pad(uint8_t pad, const char* builtin_id,
@@ -29868,6 +29874,11 @@ static void release_menu_ktsynth_preview(void)
 static void clear_menu_preview(void)
 {
   web_preview_result.fetch_and(~1u);
+  if (web_preview_bass_pad >= 0) {
+    stop_synth_trigger(performance_page_t::bass, (uint8_t)web_preview_bass_pad);
+    web_preview_bass_pad = -1;
+  }
+  web_preview_bass_notes.clear();
   sampler_audio_t::stop(menu_preview_voice);
   sampler_audio_t::stop(menu_preview_layer2_voice);
   if (synth_menu_preview_note_active) {
@@ -29905,6 +29916,23 @@ static void clear_menu_preview(void)
 
 static void service_synth_menu_preview(uint32_t now)
 {
+  if (!web_preview_bass_notes.empty() && (int32_t)(now - web_preview_bass_start) >= 0
+   && (int32_t)(now - synth_menu_preview_stop_msec) < 0) {
+    const uint32_t elapsed = now - web_preview_bass_start;
+    if (web_preview_bass_pad >= 0 && elapsed >= web_preview_bass_end) {
+      release_synth_trigger(performance_page_t::bass, (uint8_t)web_preview_bass_pad);
+      web_preview_bass_pad = -1;
+    }
+    while (web_preview_bass_next < web_preview_bass_notes.size()
+           && web_preview_bass_notes[web_preview_bass_next].start_ms <= elapsed) {
+      const auto& note = web_preview_bass_notes[web_preview_bass_next++];
+      if (elapsed >= note.end_ms) { continue; }
+      web_preview_bass_pad = display_order_to_pad(note.note % def::pad::pad_count);
+      web_preview_bass_end = note.end_ms;
+      trigger_synth_pad(performance_page_t::bass, (uint8_t)web_preview_bass_pad,
+                        -1, false, note.velocity, note.note);
+    }
+  }
   if (menu_ktsynth_preview_releasing) {
     if (!sampler_audio_t::isPlaying(menu_preview_voice)
      && !sampler_audio_t::isPlaying(menu_preview_layer2_voice)) {
@@ -32297,7 +32325,8 @@ static bool load_midi_beat_file(const char* path, const char* display_name,
   return !loop_events.empty();
 }
 
-static bool play_menu_pattern_preview(const char* source, uint8_t start_note)
+static bool play_menu_pattern_preview(const char* source, uint8_t start_note,
+                                      int bass_channel, bool web)
 {
   static constexpr uint32_t preview_rate = 32000;
   static constexpr uint32_t preview_max_ms = 8000;
@@ -32307,15 +32336,16 @@ static bool play_menu_pattern_preview(const char* source, uint8_t start_note)
   const bool builtin_pattern = strncmp(source, "pattern:", 8) == 0;
   const bool parsed = builtin_pattern
     ? parse_builtin_beat_pattern(builtin_beat_pattern_index(source + 8), &pattern)
-    : parse_midi_beat_file(source, &pattern, start_note);
-  if (!parsed || pattern.events.empty() || pattern.length_ms == 0) { return false; }
+    : parse_midi_beat_file(source, &pattern, start_note, nullptr, nullptr, bass_channel);
+  if (!parsed || pattern.length_ms == 0 || (!web && pattern.events.empty())
+   || (web && loop_playing)) { return false; }
   std::stable_sort(pattern.events.begin(), pattern.events.end(),
     [](const beat_pattern_event_t& a, const beat_pattern_event_t& b) {
       return a.pos_ms < b.pos_ms;
     });
 
   clear_menu_preview();
-  stop_all_audio(false);
+  if (!web) { stop_all_audio(false); }
   const uint32_t duration_ms = std::min<uint32_t>(pattern.length_ms, preview_max_ms);
   const uint32_t output_frames = std::max<uint32_t>(16,
     (uint32_t)(((uint64_t)duration_ms * preview_rate) / 1000u));
@@ -32415,7 +32445,10 @@ static bool play_menu_pattern_preview(const char* source, uint8_t start_note)
       rendered = true;
     }
   }
-  if (!rendered && builtin_pattern) { free(output); return false; }
+  if (!rendered && (builtin_pattern || (web && pattern.bass_notes.empty()))) {
+    free(output);
+    return false;
+  }
 
   menu_preview_pcm = output;
   menu_preview_frames = output_frames;
@@ -32426,7 +32459,14 @@ static bool play_menu_pattern_preview(const char* source, uint8_t start_note)
     return false;
   }
   synth_menu_preview_sample_active = true;
-  synth_menu_preview_stop_msec = M5.millis() + duration_ms;
+  const uint32_t now = M5.millis();
+  synth_menu_preview_stop_msec = now + duration_ms;
+  if (web) {
+    web_preview_bass_notes = std::move(pattern.bass_notes);
+    web_preview_bass_next = 0;
+    web_preview_bass_start = now;
+    service_synth_menu_preview(now);
+  }
   return true;
 }
 
@@ -35081,6 +35121,7 @@ bool sampler_web_export_state(std::string& out)
   JsonDocument doc;
   doc["version"] = 1;
   doc["midiBeatMapping"] = true;
+  doc["midiBeatPreview"] = true;
   doc["beatLoadError"] = sampler_web_beat_load_error;
   doc["commandRevision"] = sampler_web_command_revision;
   doc["tapPreview"] = true;
@@ -35313,6 +35354,20 @@ static void service_sampler_web_command(void)
   const char* action = doc["action"] | "";
   const bool beat_target = strcmp(doc["target"] | "", "beat") == 0;
   const uint32_t preview_id = (doc["previewId"] | 0u) & 0x3fffffffu;
+  if (strcmp(action, "previewMidiBeat") == 0) {
+    const char* path = doc["file"] | "";
+    const int start_note = doc["startNote"] | 0;
+    const int bass_channel = doc["bassChannel"] | -1;
+    const bool valid = sampler_web_path_is_in(path, "/sampler/loops", "")
+      && (has_lower_suffix(path, ".mid") || has_lower_suffix(path, ".midi"))
+      && std::find(std::begin(midi_beat_start_notes), std::end(midi_beat_start_notes),
+                   start_note) != std::end(midi_beat_start_notes)
+      && bass_channel >= -2 && bass_channel < 16 && bass_channel != 9;
+    clear_menu_preview();
+    const bool started = valid && play_menu_pattern_preview(path, (uint8_t)start_note, bass_channel, true);
+    web_preview_result.store((preview_id << 2) | (started ? 3u : 0u));
+    return;
+  }
   if (strcmp(action, "previewPad") == 0 || strcmp(action, "stopFilePreview") == 0) {
     clear_menu_preview();
     bool started = false;
