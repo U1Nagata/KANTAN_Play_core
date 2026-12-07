@@ -35,8 +35,8 @@ def implementation(source: str, signature: str) -> str:
 
 
 scratch_types = AUDIO[
-    AUDIO.index("enum class master_scratch_state_t"):
-    AUDIO.index("enum class master_repeat_state_t")
+    AUDIO.index("static constexpr uint32_t tape_stop_default_ramp_frames"):
+    AUDIO.index("enum class master_delay_state_t")
 ]
 
 harness = f"""
@@ -46,19 +46,12 @@ harness = f"""
 #include <cstdio>
 
 static constexpr uint32_t output_sample_rate = 48000;
-struct tape_stop_t {{ int16_t* pcm = nullptr; uint32_t capacity = 0; }};
-static tape_stop_t tape_stop;
-struct deck_buffer_t {{
-  volatile bool enabled = true;
-  volatile bool reset_pending = false;
-  uint64_t write_frames = 0;
-  uint32_t valid_frames = 0;
-  uint32_t recent_frames = 0;
-}};
-static deck_buffer_t deck_buffer;
 {scratch_types}
 
+{function(AUDIO, "static inline int16_t tape_stop_pcm16(")}
 {function(AUDIO, "static inline int32_t tape_stop_pcm32(")}
+{function(AUDIO, "static inline void reset_deck_history_if_pending(")}
+{function(AUDIO, "static inline void write_deck_frame(")}
 {function(AUDIO, "static inline bool read_deck_frame(")}
 {function(AUDIO, "static inline void begin_master_scratch_curve(")}
 {function(AUDIO, "static inline void advance_master_scratch_curve(")}
@@ -74,6 +67,7 @@ static void prepare(int8_t direction) {{
   tape_stop.pcm = pcm;
   tape_stop.capacity = 24000;
   deck_buffer.write_frames = 20000;
+  deck_buffer.write_index = 20000;
   deck_buffer.valid_frames = 20000;
   deck_buffer.recent_frames = 20000;
   master_scratch = {{}};
@@ -98,6 +92,24 @@ static unsigned run_to(int8_t direction) {{
 }}
 
 int main() {{
+  tape_stop.pcm = pcm;
+  tape_stop.capacity = 7;
+  deck_buffer.enabled = true;
+  deck_buffer.reset_pending = true;
+  for (int n = 0; n < 31; ++n) {{
+    write_deck_frame(n * 65536, (n + 1) * 65536);
+    assert(deck_buffer.write_index == (n + 1) % 7);
+    for (int back = 0; back < std::min(n + 1, 7); ++back) {{
+      const int frame = n - back;
+      int64_t left, right;
+      assert(read_deck_frame(frame * 65536 + 32768, left, right));
+      assert(left == frame * 65536 + (back ? 32768 : 0));
+      assert(right == left + 65536);
+    }}
+  }}
+  deck_buffer.reset_pending = true;
+  write_deck_frame(65536, 0);
+  assert(deck_buffer.write_index == 1 && deck_buffer.valid_frames == 1 && pcm[0] == 1);
   for (int8_t first : {{int8_t(-1), int8_t(1)}}) {{
     prepare(first);
     run_to(first);

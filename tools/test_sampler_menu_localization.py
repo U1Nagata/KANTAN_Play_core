@@ -15,7 +15,7 @@ def block(start: str, end: str) -> str:
 
 
 translations = dict(re.findall(r'\{ "([^"]+)", "([^"]+)" \}', LOCALE))
-menu_definitions = block("static const sampler_menu_item_t* menu_root_items_for_current_page", "static bool menu_visible")
+menu_definitions = block("static const sampler_menu_item_t* menu_root_items_for_current_page", "static void service_surface_sync(")
 labels = set(re.findall(r'\{ "([^"]+)",\s+menu_item_kind_t::', menu_definitions))
 
 # Protocol, format and product names intentionally remain language-neutral.

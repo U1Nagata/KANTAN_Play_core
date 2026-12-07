@@ -328,6 +328,7 @@ struct deck_buffer_t {
   volatile bool enabled = false;
   volatile bool reset_pending = false;
   uint64_t write_frames = 0;
+  uint32_t write_index = 0;  // Next physical slot, maintained by the I2S writer.
   uint32_t valid_frames = 0;
   uint32_t recent_frames = 0;
 };
@@ -1574,6 +1575,7 @@ static inline void reset_deck_history_if_pending(void)
 {
   if (!deck_buffer.reset_pending) { return; }
   deck_buffer.write_frames = 0;
+  deck_buffer.write_index = 0;
   deck_buffer.valid_frames = 0;
   deck_buffer.recent_frames = 0;
   master_scratch.state = master_scratch_state_t::idle;
@@ -1616,9 +1618,10 @@ static inline void write_deck_frame(int64_t l, int64_t r)
    && master_repeat.state == master_repeat_state_t::active) {
     deck_buffer.recent_frames = 0;
   }
-  const uint32_t index = (uint32_t)(deck_buffer.write_frames % tape_stop.capacity);
+  const uint32_t index = deck_buffer.write_index;
   tape_stop.pcm[index * 2u] = tape_stop_pcm16(l);
   tape_stop.pcm[index * 2u + 1u] = tape_stop_pcm16(r);
+  deck_buffer.write_index = index + 1u == tape_stop.capacity ? 0 : index + 1u;
   ++deck_buffer.write_frames;
   if (deck_buffer.valid_frames < tape_stop.capacity) { ++deck_buffer.valid_frames; }
   if (deck_buffer.recent_frames < tape_stop.capacity) { ++deck_buffer.recent_frames; }
@@ -1632,9 +1635,11 @@ static inline bool read_deck_frame(int64_t read_fp, int64_t& l, int64_t& r)
   int64_t frame = read_fp >> 16;
   if (frame < oldest) { frame = oldest; }
   if (frame > newest) { frame = newest; }
-  const int64_t next_frame = std::min<int64_t>(newest, frame + 1);
-  const uint32_t index = (uint32_t)((uint64_t)frame % tape_stop.capacity);
-  const uint32_t next = (uint32_t)((uint64_t)next_frame % tape_stop.capacity);
+  // The clamped frame is within one ring length behind the writer.
+  const uint32_t back = (uint32_t)(deck_buffer.write_frames - (uint64_t)frame);
+  const uint32_t index = deck_buffer.write_index >= back ? deck_buffer.write_index - back
+    : tape_stop.capacity - (back - deck_buffer.write_index);
+  const uint32_t next = frame == newest ? index : (index + 1u == tape_stop.capacity ? 0 : index + 1u);
   const uint16_t fraction = (uint16_t)(read_fp & 0xFFFFu);
   const int32_t left0 = tape_stop_pcm32(tape_stop.pcm[index * 2u]);
   const int32_t left1 = tape_stop_pcm32(tape_stop.pcm[next * 2u]);

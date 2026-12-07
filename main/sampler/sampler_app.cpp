@@ -1416,6 +1416,8 @@ static uint16_t urgent_pad_mask = 0;
 static uint8_t dirty_fn_mask = 0;
 static bool dirty_wave = false;
 static bool dirty_header = false;
+static bool dirty_tabs = false;
+static bool menu_visible = false;
 // Retained regions normally follow page changes through short dirty updates.
 // Keep their last confirmed identity so a boot-time async transfer cannot
 // leave a previous page (notably Bass) on the upper surface indefinitely.
@@ -2242,7 +2244,7 @@ static void loop_repeat_update_width_preserving_start(void);
 static void loop_toggle_play(void);
 static void enter_edit(int pad);
 static void exit_edit(bool show_processing = false);
-static void repair_pitched_pad_sources(void);
+static bool repair_pitched_pad_sources(void);
 static void trigger_pad(int pad);
 
 //-------------------------------------------------------------------------
@@ -6819,6 +6821,7 @@ static void draw_wave(void) {
 
 static void draw_tabs(void) {
   if (ui_surface_exclusive) { return; }
+  dirty_tabs = false;
   // A page change may already have queued a cached Pad-grid transfer on the
   // Core-0 renderer. Serialize this direct LCD update with that transfer;
   // music decoding lengthens the overlap window enough to otherwise trip the
@@ -8021,12 +8024,20 @@ static void flush_dirty_ui(bool force = false)
       return;
     }
   }
+  if (dirty_tabs && !page_selector_visible && !menu_visible && !physical_input_pending()) {
+    draw_tabs();
+    if (!force) { return; }
+  }
   // Fn3 Delete does not trigger audio. Present its target waveform and
   // confirmation while the modifier is still held instead of leaving the
   // request behind the normal post-touch audio-priority window.
   const bool urgent_sample_delete = sample_delete_confirm_pad >= 0;
+  // FX gestures need their value display while the pad is still down.
+  // Keep the short attack guard and yield to any queued physical edge.
+  const bool defer_display = current_mode == sampler_mode_t::mode_fx
+    ? sound_attack_guard_active(now) : sound_priority_active(now);
   if (!force && !urgent_sample_delete
-   && (sound_priority_active(now) || physical_input_pending())) { return; }
+   && (defer_display || physical_input_pending())) { return; }
 
   if (dirty_header) {
     dirty_header = false;
@@ -8682,7 +8693,6 @@ static constexpr const sampler_menu_item_t menu_sd_card_items[] = {
   { "Eject SD Card", menu_item_kind_t::action, menu_page_t::root, menu_value_t::none, menu_action_t::sd_primary },
 };
 
-static bool menu_visible = false;
 static void service_surface_sync(uint32_t now)
 {
   if (surface_sync_deadline_msec == 0
@@ -23238,23 +23248,20 @@ static uint8_t resolved_pad_sound(const pitched_page_settings_t& settings)
   return def::pad::pad_count;
 }
 
-static void repair_pitched_pad_sources(void)
+static bool repair_pitched_pad_sources(void)
 {
-  const uint8_t melody_pad = resolved_pad_sound(melody_settings);
-  const uint8_t chord_pad = resolved_pad_sound(chord_settings);
-  const uint8_t bass_pad = resolved_pad_sound(bass_settings);
-  if (melody_pad < def::pad::pad_count) { melody_settings.pad = melody_pad; }
-  else if (melody_settings.source == synth_tone_source_t::pad) {
-    melody_settings.source = synth_tone_source_t::general_midi;
+  bool changed = false;
+  for (auto* part : { &melody_settings, &chord_settings, &bass_settings }) {
+    const uint8_t pad = resolved_pad_sound(*part);
+    if (pad < def::pad::pad_count) {
+      if (part->source == synth_tone_source_t::pad && pad != part->pad) { changed = true; }
+      part->pad = pad;
+    } else if (part->source == synth_tone_source_t::pad) {
+      part->source = synth_tone_source_t::general_midi;
+      changed = true;
+    }
   }
-  if (chord_pad < def::pad::pad_count) { chord_settings.pad = chord_pad; }
-  else if (chord_settings.source == synth_tone_source_t::pad) {
-    chord_settings.source = synth_tone_source_t::general_midi;
-  }
-  if (bass_pad < def::pad::pad_count) { bass_settings.pad = bass_pad; }
-  else if (bass_settings.source == synth_tone_source_t::pad) {
-    bass_settings.source = synth_tone_source_t::general_midi;
-  }
+  return changed;
 }
 
 static void detach_pitched_voice(uint8_t index)
@@ -28103,8 +28110,7 @@ static void set_performance_page(performance_page_t page)
   advance_ui_surface_generation();
   reset_live_wave();
   invalidate_loop_timeline_cache();
-  repair_pitched_pad_sources();
-  apply_synth_tones(true);
+  if (repair_pitched_pad_sources()) { apply_synth_tones(true); }
   // Header, information canvas, and pad tiles are independent retained
   // regions. Keep the unchanged mode tabs and background in place, and let
   // flush_dirty_ui() compose the new page over several short turns.
@@ -28269,13 +28275,8 @@ static void set_mode(sampler_mode_t mode) {
     prepare_shared_sample_page(current_page);
   }
   update_mode_leds();
-  // A mode press is a performance gesture. Finish any tiny LCD transfer that
-  // was already in flight, then update only the mode strip synchronously.
-  // The larger information and control surfaces are retained dirty regions
-  // and will be composed over subsequent main-loop turns on Core 0.
-  wait_wave_transfer_job();
-  wait_ui_dirty_transfers();
-  draw_tabs();
+  // Finish the input batch before taking the LCD bus for the mode strip.
+  dirty_tabs = true;
   request_all_fn_draw();
   request_wave_draw();
   request_header_draw();
@@ -28454,14 +28455,14 @@ static void fx_pad_press(int pad)
   }
   if (repeat_index >= 0) { fx_param[fx_repeat_index] = (int8_t)repeat_index; }
   fx_pad_active = pad;
-  if (fx == fx_filter_index || fx == fx_gater_index
-   || fx == fx_crusher_index || fx == fx_delay_index) {
+  const bool motion_effect = fx == fx_filter_index || fx == fx_gater_index
+                          || fx == fx_crusher_index || fx == fx_delay_index;
+  if (motion_effect) {
     // Each touch effect starts at an audible centre. Motion then replaces the
     // touch position over the same +/-60-degree up/down tilt gesture.
     fx_param[fx] = fx == fx_filter_index ? -25
                  : fx == fx_delay_index ? 1 : 50;
     fx_selected = (uint8_t)fx;
-    fx_motion_pitch_begin(M5.millis());
   }
   if (preserve_repeat_start) {
     // Switching Repeat 4 -> 2 (or similar) changes only its window width.
@@ -28472,6 +28473,7 @@ static void fx_pad_press(int pad)
   } else {
     fx_set_active((uint8_t)fx, true);
   }
+  if (motion_effect) { fx_motion_pitch_begin(M5.millis()); }
   request_urgent_pad_draw(pad);
 }
 
@@ -29162,7 +29164,7 @@ static void draw_page_selector(bool slide_in)
   render_page_selector();
   // The selector remains available during BLE performance, but its staged
   // slide is cosmetic and should not compete with incoming note bursts.
-  if (ble_midi_cache_guard_active() || sound_priority_active(M5.millis())
+  if (loop_playing || ble_midi_cache_guard_active() || sound_priority_active(M5.millis())
    || physical_input_pending()) { slide_in = false; }
   if (slide_in) {
     // The selector itself is cached in a sprite. Sliding that one surface is
@@ -29243,7 +29245,7 @@ static bool page_selector_confirm(bool defer_visual_restore)
   const performance_page_t target = performance_page_order[page_selector_index];
   const bool page_changed = target != current_page;
   set_performance_page(target);
-  draw_tabs();
+  dirty_tabs = true;
   // A performance input must reach audio before this cosmetic restoration.
   // The retained Wave Canvas already contains the covered surface, so a
   // same-page close never needs an expensive full-screen reconstruction.
