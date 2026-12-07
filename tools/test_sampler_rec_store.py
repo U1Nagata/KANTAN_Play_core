@@ -46,7 +46,20 @@ def storage(source, name):
                   "static bool loop_note_on_exists_unlocked(",
                   "static bool reserve_loop_event_room_unlocked(",
                   "static void push_loop_event(performance_page_t page"]
-    return f"namespace {name} {{\n" + event + STATE + "\n".join(function(source, s) for s in signatures) + "}\n"
+    extras = ""
+    if name == "current":
+        extras = r"""
+static uint16_t loop_deferred_note_on_layer[12], sample_sounding_layer[12];
+static bool sample_grid_loop_active[12], sample_whole_loop_active[12], loop_length_fixed = true;
+static void stop_sample_grid_loop(uint8_t pad) {
+  sample_grid_loop_active[pad] = sample_whole_loop_active[pad] = false;
+  sample_sounding_layer[pad] = 0;
+}
+static uint32_t quantize_loop_note_off_pos_ms(uint32_t pos, uint32_t) { return pos; }
+"""
+        signatures.extend(["static uint32_t loop_forward_distance_ms(",
+                           "static bool record_sample_repeat_stop("])
+    return f"namespace {name} {{\n" + event + STATE + extras + "\n".join(function(source, s) for s in signatures) + "}\n"
 
 
 HARNESS = r'''
@@ -70,6 +83,26 @@ static void push(performance_page_t page, uint8_t pad, loop_event_type_t type, u
 }
 int main() {
   using P = performance_page_t; using E = loop_event_type_t;
+  {
+    using namespace current;
+    loop_events = {{P::sample, 2, E::note_on, 3750, 9}};
+    assert(!record_sample_repeat_stop(2, 100));
+    sample_grid_loop_active[2] = true;
+    sample_sounding_layer[2] = 9;
+    assert(record_sample_repeat_stop(2, 100));
+    assert(!sample_grid_loop_active[2] && loop_events.size() == 2);
+    assert(loop_events[1].type == E::note_off && loop_events[1].layer == 9 && loop_events[1].pos_ms == 100);
+    sample_whole_loop_active[2] = true;
+    sample_sounding_layer[2] = 9;
+    assert(record_sample_repeat_stop(2, 50));
+    assert(!sample_whole_loop_active[2] && loop_events.size() == 2 && loop_events[1].pos_ms == 50);
+    loop_events.resize(1);
+    loop_deferred_note_on_layer[2] = 9;
+    assert(record_sample_repeat_stop(2, 3700));
+    assert(!loop_deferred_note_on_layer[2] && loop_events[1].pos_ms == 3875);
+    loop_events.clear();
+    puts("PASS: grid and whole-sample toggle gates, edited return-cycle stop and pre-grid second tap");
+  }
   current::loop_events = {
     { P::bass, 0, E::note_on, 1000, 600, 0, 100 }
   };

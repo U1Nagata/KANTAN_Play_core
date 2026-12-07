@@ -89,7 +89,7 @@ embedded = {}
 for path, symbol in re.findall(r'SAMPLER_IMPORT_WAV\("([^"]+)",\s*(\w+)\);', samples):
     assert (ROOT / "docs/Sample_Sound" / path).is_file(), path
     embedded.setdefault(symbol, []).append(Path(path).stem)
-drum_ids = dict(re.findall(r'\{\s*"([^"]+)",\s*(\w+),[^\n]+_filename\s*\}', samples))
+drum_ids = dict(re.findall(r'\{\s*"([^"]+)",\s*(\w+),\s*sizeof_\w+', samples))
 roles = ("Kick_", "Snare_", "Side_Stick_", "Clap_", "Tom_", "Tom_", "Tom_",
          "HiHat_Closed_", "Shaker_", "Crash_", "Ride_", "HiHat_Open_")
 for kit in ("acoustic", "chiptune"):
@@ -99,12 +99,16 @@ for kit in ("acoustic", "chiptune"):
 for array_name in ("acoustic_beat_sounds", "chiptune_beat_sounds"):
     for sources in quoted_sources(array_name):
         assert len(sources) == 12, f"{array_name}: expected 12 sounds"
-        roles = sources[-4:]
+        roles = [name.upper() for name in sources[-4:]]
         assert "SHAKER" in roles[0]
         assert "CRASH" in roles[1]
         assert "RIDE" in roles[2]
         assert "HAT" in roles[3]
         assert not any("COWBELL" in source for source in roles)
+
+assert quoted_sources("chiptune_beat_sounds")[-1][10] == quoted_sources("dance_beat_sounds")[0][10] == "Ride_Electro"
+assert quoted_sources("acoustic_beat_sounds")[-1][9:11] == ["Crash_Ac", "Ride_Ac"]
+assert quoted_sources("chiptune_beat_sounds")[-1][9] == "Crash_CHIP"
 
 assert "static uint8_t pending_beat_pattern = beat_preset_disco;" in SOURCE
 assert "return beat_preset_disco;" in SOURCE

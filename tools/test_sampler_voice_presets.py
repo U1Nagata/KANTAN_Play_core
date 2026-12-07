@@ -16,7 +16,6 @@ FILES = {
     "v_3.wav": ("VOICE 3", 70),
     "v_4.wav": ("VOICE 4", 65),
     "v_Go.wav": ("GO", 25),
-    "v_Ha.wav": ("HA", 75),
     "v_Hey.wav": ("HEY", 40),
     "v_Yeah.wav": ("YEAH", 20),
     "v_jp_Hai.wav": ("HAI", 55),
@@ -43,13 +42,13 @@ def main() -> None:
         )
         assert entry and int(entry.group(1)) == anchor_ms, (label, anchor_ms)
 
-    assert total_bytes == 188514, total_bytes
+    assert total_bytes == 179786, total_bytes
     assert total_bytes < 200 * 1024
     assert source.count("sample_category_t::voice") >= len(FILES)
     app = (ROOT / "main/sampler/sampler_app.cpp").read_text()
     assert "source.beat_anchor_ms >= 0" in app
     assert "slot.beat_anchor_frame = slot.beat_anchor_enabled ? anchor : 0;" in app
-    print("PASS: 9 Voice presets include authored vowel Beat Anchors")
+    print("PASS: 8 Voice presets include authored vowel Beat Anchors")
 
 
 if __name__ == "__main__":

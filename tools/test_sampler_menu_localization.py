@@ -42,8 +42,9 @@ for english, japanese in {
     "Bass Setting": "ベース設定",
     "Melody Setting": "メロディ設定",
     "Chord Setting": "コード設定",
-    "Rec": "演奏記録",
-    "Clear Rec": "演奏記録を消去",
+    "Loop": "演奏ループ",
+    "Clear Rec": "録音した演奏を消去",
+    "Delete Loop Section": "セクションを削除",
     "Learn": "割り当て設定",
 }.items():
     assert translations.get(english) == japanese, f"unexpected Japanese label for {english}"

@@ -179,7 +179,7 @@ Beat選択画面では候補を試聴できます。Patternは元のTempoで1周
 - `Pitch Bend`: `1 Semitone / 1 Octave`。初期値は`1 Semitone`
 - レバーを倒すと設定幅まで滑らかに変化し、中央復帰で原音へ戻る
 - PLAY中のTOUCH操作に対応
-- `FREE`で自由演奏とパターン演奏を切り替え、`Save as Pattern`でBassパターンをMIDIとして保存
+- `Set as Pattern`は現在のSectionのBass演奏記録をパターンに設定し、FREE OFFに切り替える。
 
 ### MELODY
 

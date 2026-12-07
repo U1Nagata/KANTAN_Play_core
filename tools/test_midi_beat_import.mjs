@@ -25,6 +25,7 @@ test('MIDI mapping and Bass pitch, gates, pattern import, migration and Clear Re
 #include <cstdlib>
 #include <cstring>
 #include <vector>
+#include <string>
 constexpr uint8_t beat_velocity_default = 110;
 constexpr size_t loop_event_max = 512;
 constexpr uint32_t loop_min_length_ms = 10, pattern_beat_max_sec = 8;
@@ -64,7 +65,8 @@ void loop_reset_recording_state() { loop_events.clear(); loop_layer_seq = 1; }
 void stop_beat_voices() {}
 void reset_bass_pattern_input() {}
 void auto_configure_loop_grid(uint32_t) {}
-void advance_loop_events_revision() {}
+uint32_t loop_events_revision = 0;
+void advance_loop_events_revision() { ++loop_events_revision; }
 void invalidate_loop_timeline_cache() {}
 void store_active_loop_section_pattern_metadata() {}
 uint32_t loop_quantize_step_ms(uint32_t) { return 125; }
@@ -80,6 +82,75 @@ void update_loop_layer_sequence() {
 void save_resume_kit() {}
 ${functionBody('static bool load_midi_beat_file(const char* path, const char* display_name,\n                                uint8_t start_note, bool* skipped_notes, int bass_channel,')}
 ${functionBody('static void clear_rec_data(void)\n{')}
+bool loop_service_busy = false, loop_playing = false, session_state_save_pending = false;
+int current_loop_section = 0, bass_confirm_section = -1, loop_swing_amount = 0;
+uint32_t bass_confirm_revision = 0, bass_confirm_until = 0;
+std::vector<int> loop_undo_history[3];
+struct { uint32_t millis() const { return 100; } } M5;
+std::string status;
+bool sampler_menu_is_japanese() { return false; }
+void show_status_message(const char* msg, int, bool) { status = msg; }
+bool loop_event_is_pitch_bend(loop_event_type_t) { return false; }
+void request_wave_draw() {}
+void request_grid_draw() {}
+void release_other_bass_notes(uint8_t) {}
+int pad_display_number(uint8_t pad) { return pad + 1; }
+int performance_notes(performance_page_t, uint8_t pad, uint8_t* note, int, int) {
+  *note = 36 + pad;
+  return 1;
+}
+uint32_t bass_grid_steps() { return 16; }
+uint32_t loop_repeat_grid_pos_ms(uint32_t i, uint32_t ms, uint32_t steps, bool, int) {
+  return ms * i / steps;
+}
+${source.slice(source.indexOf('static constexpr uint8_t bass_root_flag'), source.indexOf(';', source.indexOf('static constexpr uint8_t bass_default_strengths')) + 1)}
+${functionBody('static uint32_t bass_default_gate(')}
+${functionBody('static void set_bass_pattern()\n{')}
+void check_set_pattern() {
+  constexpr auto bass = performance_page_t::bass;
+  constexpr auto drum = performance_page_t::drum;
+  constexpr auto on = loop_event_type_t::note_on, off = loop_event_type_t::note_off;
+  loop_length_msec = 1600;
+  loop_events = {{drum, 0, on, 0, 0}, {bass, 2, on, 1550, 11}, {bass, 2, off, 40, 11}};
+  bass_free = true;
+  set_bass_pattern();
+  assert(!bass_free && loop_events.size() == 3 && loop_events[0].page == drum);
+  assert(loop_events[1].midi_note == 38 && loop_events[1].pos_ms == 1550);
+  assert(is_bass_pattern_event(loop_events[2]) && loop_events[2].pos_ms == 40);
+  set_bass_pattern();
+  assert(status == "No new Bass recording");
+  loop_events.emplace_back(bass, 5, on, 0, 14, bass_root_flag);
+  loop_events.emplace_back(bass, 5, on, 400, 15, bass_fill_flag);
+  set_bass_pattern();
+  assert(loop_events.size() == 5 && status.find("REPLACE") != std::string::npos);
+  set_bass_pattern();
+  assert(status == "Bass pattern set" && loop_events.size() == 5);
+  assert(loop_events[1].midi_note == 41 && loop_events[2].pos_ms == 490);
+  assert(loop_events[3].midi_note == 41 && loop_events[4].pos_ms == 40);
+  clear_rec_data();
+  assert(loop_events.size() == 5);
+  loop_events = {{bass, 3, on, 0, 16, bass_root_flag}, {bass, 3, on, 300, 17, bass_fill_flag}};
+  beat_format = beat_format_t::pattern;
+  set_bass_pattern();
+  assert(loop_events.size() == 12 && loop_events[0].midi_note == 39);
+  assert(loop_events[2].pos_ms == 300 && loop_events[3].pos_ms == 390);
+  beat_format = beat_format_t::none;
+  clear_rec_data();
+  assert(loop_length_fixed && loop_length_msec == 1600 && loop_events.size() == 12);
+  bass_free = true;
+  loop_events.emplace_back(bass, 6, on, 50, 19);
+  loop_events.emplace_back(bass, 6, off, 150, 19);
+  set_bass_pattern();
+  assert(bass_free && loop_events.size() == 14);
+  set_bass_pattern();
+  assert(!bass_free && loop_events.size() == 2);
+  assert(loop_events.front().midi_note == 42 && loop_events.back().pos_ms == 150);
+  loop_events.assign(loop_event_max - 1, {drum, 0, on, 0, 0});
+  loop_events.emplace_back(bass, 1, on, 150, 18);
+  bass_free = true;
+  set_bass_pattern();
+  assert(status == "Section is full" && bass_free && !is_bass_pattern_event(loop_events.back()));
+}
 void track(std::initializer_list<uint8_t> data) {
   kp::file.insert(kp::file.end(), {'M','T','r','k',0,0,0,(uint8_t)data.size()});
   kp::file.insert(kp::file.end(), data);
@@ -125,6 +196,7 @@ int main() {
   clear_rec_data();
   assert(loop_events.size() == 12);
   assert(std::count_if(loop_events.begin(), loop_events.end(), is_bass_pattern_event) == 8);
+  check_set_pattern();
 }`;
   const dir = mkdtempSync(join(tmpdir(), 'midi-beat-test-'));
   try {

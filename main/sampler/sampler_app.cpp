@@ -596,29 +596,29 @@ static const char* builtin_beat_sound_id(const beat_sound_t& sound)
 // synth engine. Pad 9-12 stay Shaker/Crash/Ride/Open Hat across all Kits.
 static constexpr beat_sound_t acoustic_beat_sounds[def::pad::pad_count] = {
   { "KICK", 256 }, { "SNARE", 256 }, { "RIM", 256 }, { "CLAP", 256 },
-  { "TOM LOW", 256 }, { "TOM MID", 256 }, { "TOM HIGH", 256 }, { "HAT CLOSE", 256 },
-  { "SHAKER", 256 }, { "CRASH", 256 }, { "SYNTH RIDE", 256 }, { "HAT", 256 },
+  { "TOM LOW", 256 }, { "TOM MID", 256 }, { "TOM HIGH", 256 }, { "Hat-C_Ac", 256 },
+  { "SHAKER", 256 }, { "Crash_Ac", 256 }, { "Ride_Electro", 256 }, { "Hat-O_Ac", 256 },
 };
 static constexpr beat_sound_t chiptune_beat_sounds[def::pad::pad_count] = {
   { "AMY KICK TIGHT", 330, 1 }, { "AMY SNARE SNAP", 320, 4 },
   { "AMY SIDE", 330, 3 }, { "AMY CLAP", 320, 9 },
   { "AMY TOM LOW", 286, 8 }, { "AMY TOM MID", 360, 8 }, { "AMY TOM HIGH", 440, 8 },
   { "AMY HAT CLOSED", 360, 6 }, { "AMY SHAKER", 384, 0 },
-  { "SYNTH CRASH", 256 }, { "SYNTH RIDE", 256 }, { "AMY HAT OPEN", 384, 7 },
+  { "Crash_CHIP", 256 }, { "Ride_Electro", 256 }, { "AMY HAT OPEN", 384, 7 },
 };
 
 #else
 static constexpr beat_sound_t acoustic_beat_sounds[def::pad::pad_count] = {
   { "KICK", 256 }, { "SNARE", 256 }, { "RIM", 256 }, { "CLAP", 256 },
-  { "TOM LOW", 256 }, { "TOM MID", 256 }, { "TOM HIGH", 256 }, { "HAT CLOSE", 256 },
-  { "SHAKER", 256 }, { "CRASH", 256 }, { "RIDE", 256 }, { "HAT", 256 },
+  { "TOM LOW", 256 }, { "TOM MID", 256 }, { "TOM HIGH", 256 }, { "Hat-C_Ac", 256 },
+  { "SHAKER", 256 }, { "Crash_Ac", 256 }, { "Ride_Ac", 256 }, { "Hat-O_Ac", 256 },
 };
 static constexpr beat_sound_t chiptune_beat_sounds[def::pad::pad_count] = {
   { "CHIP KICK", 256 }, { "CHIP SNARE", 256 }, { "CHIP RIM", 256 }, { "CHIP CLAP", 256 },
   { "CHIP TOM", 220, 0xFF, "Tom Low Chip" },
   { "CHIP TOM", 256, 0xFF, "Tom Mid Chip" },
-  { "CHIP TOM", 304, 0xFF, "Tom High Chip" }, { "CHIP HAT C", 256 },
-  { "SHAKER", 256 }, { "SYNTH CRASH", 256 }, { "SYNTH RIDE", 256 }, { "CHIP HAT O", 256 },
+  { "CHIP TOM", 304, 0xFF, "Tom High Chip" }, { "Hat-C_CHIP", 256 },
+  { "SHAKER", 256 }, { "Crash_CHIP", 256 }, { "Ride_Electro", 256 }, { "Hat-O_CHIP", 256 },
 };
 
 #endif
@@ -1144,6 +1144,9 @@ static volatile uint8_t current_loop_section = 0;
 static uint8_t loop_section_count = 1;
 static volatile int8_t pending_loop_section = -1;
 static volatile int8_t pending_loop_section_delete = -1;
+static int8_t bass_confirm_section = -1;
+static uint32_t bass_confirm_revision = 0;
+static uint32_t bass_confirm_until = 0;
 static int8_t loop_section_delete_confirm = -1;
 static uint32_t loop_section_delete_confirm_until_msec = 0;
 
@@ -2124,7 +2127,7 @@ static void cancel_recording_standby(void);
 static void finish_pad_recording(void);
 static void stop_all_audio(bool reset_mixer = true);
 static void save_loop_as_bgm(void);
-static void save_bass_pattern();
+static void set_bass_pattern();
 static bool make_beat_from_sample_pad(uint8_t pad);
 static void correct_chop_source_range(const sample_slot_t& source,
                                       uint32_t* start, uint32_t* end);
@@ -8310,7 +8313,7 @@ enum class menu_action_t : uint8_t {
   loop_section_add_blank,
   loop_section_delete,
   loop_save_as_bgm,
-  bass_save_pattern,
+  bass_set_pattern,
   loop_stop,
   input_learn,
   input_assign_list,
@@ -8378,7 +8381,7 @@ static const sampler_menu_item_t* menu_root_items_for_current_page(size_t* count
     { "Sample Setting",  menu_item_kind_t::submenu, menu_page_t::kit,         menu_value_t::none, menu_action_t::none },
     { "Project",         menu_item_kind_t::submenu, menu_page_t::project,     menu_value_t::none, menu_action_t::none },
     { "Music",           menu_item_kind_t::submenu, menu_page_t::music,       menu_value_t::none, menu_action_t::none },
-    { "Rec",             menu_item_kind_t::submenu, menu_page_t::loop,        menu_value_t::none, menu_action_t::none },
+    { "Loop",            menu_item_kind_t::submenu, menu_page_t::loop,        menu_value_t::none, menu_action_t::none },
     { "External Device", menu_item_kind_t::submenu, menu_page_t::connections, menu_value_t::none, menu_action_t::none },
     { "Wi-Fi",           menu_item_kind_t::submenu, menu_page_t::wifi,        menu_value_t::none, menu_action_t::none },
     { "System",          menu_item_kind_t::submenu, menu_page_t::system,      menu_value_t::none, menu_action_t::none },
@@ -8389,7 +8392,7 @@ static const sampler_menu_item_t* menu_root_items_for_current_page(size_t* count
   // owns its choices through the contextual first item on the Beat page.
   items[1] = { "Project", menu_item_kind_t::submenu, menu_page_t::project, menu_value_t::none, menu_action_t::none };
   items[2] = { "Music", menu_item_kind_t::submenu, menu_page_t::music, menu_value_t::none, menu_action_t::none };
-  items[3] = { "Rec", menu_item_kind_t::submenu, menu_page_t::loop, menu_value_t::none, menu_action_t::none };
+  items[3] = { "Loop", menu_item_kind_t::submenu, menu_page_t::loop, menu_value_t::none, menu_action_t::none };
   items[4] = { "External Device", menu_item_kind_t::submenu, menu_page_t::connections, menu_value_t::none, menu_action_t::none };
   items[5] = { "Wi-Fi", menu_item_kind_t::submenu, menu_page_t::wifi, menu_value_t::none, menu_action_t::none };
   items[6] = { "System", menu_item_kind_t::submenu, menu_page_t::system, menu_value_t::none, menu_action_t::none };
@@ -8478,7 +8481,7 @@ static constexpr const sampler_menu_item_t menu_synth_bass_items[] = {
   { "Volume",       menu_item_kind_t::value,  menu_page_t::root, menu_value_t::bass_volume, menu_action_t::none },
   { "Octave",       menu_item_kind_t::value,  menu_page_t::root, menu_value_t::bass_octave, menu_action_t::none },
   { "Pitch Bend",   menu_item_kind_t::value,  menu_page_t::root, menu_value_t::bass_pitch_bend_range, menu_action_t::none },
-  { "Save as Pattern", menu_item_kind_t::action, menu_page_t::root, menu_value_t::none, menu_action_t::bass_save_pattern },
+  { "Set as Pattern", menu_item_kind_t::action, menu_page_t::root, menu_value_t::none, menu_action_t::bass_set_pattern },
 };
 
 static constexpr const sampler_menu_item_t menu_synth_bass_sound_items[] = {
@@ -9488,7 +9491,7 @@ static const char* menu_page_title(menu_page_t page)
   case menu_page_t::project: title = "Project"; break;
   case menu_page_t::kit: title = "Sample Setting"; break;
   case menu_page_t::kit_edit: title = "Edit Pad"; break;
-  case menu_page_t::loop: title = "Rec"; break;
+  case menu_page_t::loop: title = "Loop"; break;
   case menu_page_t::loop_section_add: title = "Add Loop Section"; break;
   case menu_page_t::loop_bgm: title = "Beat Setting"; break;
   case menu_page_t::beat_select: title = "Select Beat"; break;
@@ -13315,6 +13318,7 @@ static void menu_open(menu_page_t entry = menu_page_t::root)
 
 static void menu_close(bool redraw = true)
 {
+  bass_confirm_section = -1;
   new_project_confirm_until_msec = 0;
   sd_eject_confirm_until_msec = 0;
   if (tap_tempo_active) {
@@ -13400,7 +13404,7 @@ static synth_sound_control_t synth_sound_control(uint8_t number)
   case 5: return {"Tempo", 0xFF925Cu, V::none, P::beat_tempo_change};
   case synth_sound_swing_pad: return {"Swing", 0xFB8CCEu, V::loop_swing};
   case 7: return {"Grid", 0xADC5FFu, V::loop_note_grid};
-  case 8: return {"Rec", 0xFF7676u, V::none, P::loop};
+  case 8: return {"Loop", 0xFF7676u, V::none, P::loop};
   case 9: return {"Sound", 0xF4DC74u, V::none,
                   bass ? P::synth_bass_sound : chord ? P::synth_chord_sound : P::synth_melody_sound};
   case 10: return {"Vol", edit_vol_color, bass ? V::bass_volume : chord ? V::chord_volume : V::melody_volume};
@@ -13702,6 +13706,7 @@ static void service_ble_device_ui(uint32_t now)
 
 static void menu_back(void)
 {
+  bass_confirm_section = -1;
   sd_eject_confirm_until_msec = 0;
   if (new_project_confirm_until_msec != 0) {
     new_project_confirm_until_msec = 0;
@@ -15754,8 +15759,8 @@ static void menu_execute_action(menu_action_t action)
   case menu_action_t::loop_save_as_bgm:
     save_loop_as_bgm();
     return;
-  case menu_action_t::bass_save_pattern:
-    save_bass_pattern();
+  case menu_action_t::bass_set_pattern:
+    set_bass_pattern();
     break;
   case menu_action_t::loop_stop:
     stop_all_audio();
@@ -16299,6 +16304,7 @@ static void menu_move(int diff)
   if (next < 0) { next = 0; }
   if (next >= (int)count) { next = (int)count - 1; }
   if (next == old) { return; }
+  bass_confirm_section = -1;
   sd_eject_confirm_until_msec = 0;
   if (new_project_confirm_until_msec != 0) {
     new_project_confirm_until_msec = 0;
@@ -17572,36 +17578,36 @@ static void loop_reset_recording_state_if_empty(void)
 
 static void clear_rec_data(void)
 {
-  // Keep the Audio Beat or source patterns and remove recorded performances.
-  std::vector<loop_event_t> beat_pattern_events;
-  if (beat_format == beat_format_t::pattern) {
+  const uint32_t section_length = loop_length_msec;
+  const bool pattern_beat = beat_format == beat_format_t::pattern;
+  bool has_bass_pattern = false;
+  std::vector<loop_event_t> patterns;
+  {
     loop_events_guard_t guard;
-    beat_pattern_events.reserve(loop_events.size());
+    patterns.reserve(loop_events.size());
     for (const auto& event : loop_events) {
-      if ((event.page == performance_page_t::drum && event.layer == 0)
-       || is_bass_pattern_event(event)) {
-        beat_pattern_events.push_back(event);
+      if (is_bass_pattern_event(event)) {
+        has_bass_pattern = true;
+      } else if (!pattern_beat || event.page != performance_page_t::drum || event.layer != 0) {
+        continue;
       }
+      patterns.push_back(event);
     }
   }
 
   loop_reset_recording_state();
-  if (beat_format == beat_format_t::pattern) {
-    bool has_pattern_events = false;
+  if (!patterns.empty()) {
     {
       loop_events_guard_t guard;
-      loop_events = std::move(beat_pattern_events);
-      has_pattern_events = !loop_events.empty();
+      loop_events.swap(patterns);
     }
     update_loop_layer_sequence();
-    const uint8_t repeats = std::max<uint8_t>(1, audio_beat.loop_repeats);
-    if (beat_pattern_base_length_msec != 0 && has_pattern_events) {
-      loop_length_msec = beat_pattern_base_length_msec * repeats;
+    const uint32_t length = has_bass_pattern ? section_length : beat_pattern_base_length_msec
+      * std::max<uint8_t>(1, audio_beat.loop_repeats);
+    if (length) {
+      loop_length_msec = length;
       loop_length_fixed = true;
-      auto_configure_loop_grid(loop_length_msec);
-    } else {
-      loop_length_msec = loop_default_length_ms;
-      loop_length_fixed = false;
+      auto_configure_loop_grid(length);
     }
     sampler_audio_t::setFxQuantizeStepMs(loop_quantize_step_ms(loop_length_msec));
   }
@@ -24710,7 +24716,8 @@ static void push_loop_event(uint8_t pad, loop_event_type_t type, uint32_t pos_ms
       return;
     }
     const size_t required = type == loop_event_type_t::note_on
-                         && sampler_pool_t::slot[pad].hold_enabled ? 2u : 1u;
+                         && (sampler_pool_t::slot[pad].hold_enabled || sampler_pool_t::slot[pad].loop_enabled)
+                         ? 2u : 1u;
     accepted = reserve_loop_event_room_unlocked(
       required, type == loop_event_type_t::note_off ? layer : 0, &layer_removed);
     if (accepted) {
@@ -25363,6 +25370,8 @@ static void trigger_loop_event(const loop_event_t& event, bool live_input = fals
       } else {
         stop_sample_grid_loop(pad);
       }
+    } else if (slot.loop_enabled) {
+      stop_sample_grid_loop(pad);
     }
     sample_sounding_layer[pad] = 0;
     sample_voice_live[pad] = false;
@@ -25749,6 +25758,56 @@ static bool loop_undo_current_page(void)
   return true;
 }
 
+// A second toggle tap edits the gate belonging to the audible (or queued)
+// attack. Replaying the sequence never has to infer toggle parity.
+static bool record_sample_repeat_stop(uint8_t pad, uint32_t raw_pos)
+{
+  const uint16_t pending = loop_deferred_note_on_layer[pad];
+  if (!pending && !sample_grid_loop_active[pad] && !sample_whole_loop_active[pad]) {
+    return false;
+  }
+  const uint16_t layer = pending ? pending : sample_sounding_layer[pad];
+  if (pending) { loop_deferred_note_on_layer[pad] = 0; }
+  if (!pending || sample_sounding_layer[pad] == layer) { stop_sample_grid_loop(pad); }
+  // A repeat started in PLAY has no recorded attack to attach a release to.
+  if (!layer) { return true; }
+
+  uint32_t pos = loop_length_fixed ? quantize_loop_note_off_pos_ms(raw_pos, loop_length_msec)
+                                   : raw_pos;
+  {
+    loop_events_guard_t guard;
+    auto matches = [pad, layer](const loop_event_t& e) {
+      return e.page == performance_page_t::sample && e.pad == pad && e.layer == layer;
+    };
+    auto attack = std::find_if(loop_events.begin(), loop_events.end(), [&](const auto& e) {
+      return matches(e) && e.type == loop_event_type_t::note_on;
+    });
+    if (attack == loop_events.end()) { return true; }
+    if (loop_length_fixed) {
+      if (pending || pos == attack->pos_ms
+       || (loop_forward_distance_ms(attack->pos_ms, raw_pos, loop_length_msec) < loop_length_msec / 2
+        && loop_forward_distance_ms(attack->pos_ms, pos, loop_length_msec) >= loop_length_msec / 2)) {
+        pos = loop_note_off_after_note_on(attack->pos_ms, loop_length_msec);
+      }
+    } else if (pos <= attack->pos_ms) {
+      pos = attack->pos_ms + 1;
+    }
+    auto release = std::find_if(loop_events.begin(), loop_events.end(), [&](const auto& e) {
+      return matches(e) && e.type == loop_event_type_t::note_off;
+    });
+    if (release != loop_events.end()) {
+      release->pos_ms = pos;
+    } else if (loop_events.size() < loop_event_max) {
+      loop_events.emplace_back(pad, loop_event_type_t::note_off, pos, layer);
+    } else {
+      loop_record_full_notice_pending = true;
+      return true;
+    }
+    invalidate_loop_timeline_cache();
+  }
+  return true;
+}
+
 static void loop_record_pad(int pad)
 {
   if (pad < 0 || pad >= (int)def::pad::pad_count || !sampler_pool_t::slot[pad].isValid()) { return; }
@@ -25776,6 +25835,8 @@ static void loop_record_pad(int pad)
     }
   }
   uint32_t raw_pos = restarted_transport ? 0 : loop_record_pos_ms(now);
+  const auto& slot = sampler_pool_t::slot[pad];
+  if (slot.loop_enabled && !slot.hold_enabled && record_sample_repeat_stop(pad, raw_pos)) { return; }
   const bool anchor_sync = sampler_pool_t::slot[pad].beatAnchorValid()
                         && !sampler_pool_t::slot[pad].loop_enabled
                         && loop_length_fixed;
@@ -31081,6 +31142,29 @@ static void save_sampler_groove_resume(void)
   }
 }
 
+// Keep saved projects and kits that reference a renamed built-in sound readable.
+static const char* current_builtin_sample_id(const char* name)
+{
+  static constexpr struct { const char* former; const char* current; } aliases[] = {
+    { "HAT", "Hat-O_Ac" },
+    { "HAT CLOSE", "Hat-C_Ac" },
+    { "CRASH", "Crash_Ac" },
+    { "RIDE", "Ride_Ac" },
+    { "CHIP HAT C", "Hat-C_CHIP" },
+    { "CHIP HAT O", "Hat-O_CHIP" },
+    { "Fx_01b.wav", "Fx_01.wav" },
+    { "Fx_02.wav", "Fall_01.wav" },
+    { "Fx_03b.wav", "Laser.wav" },
+    { "Fx_04.wav", "Fall_02.wav" },
+    { "SYNTH CRASH", "Crash_CHIP" },
+    { "SYNTH RIDE", "Ride_Electro" },
+  };
+  for (const auto& alias : aliases) {
+    if (!strcmp(name, alias.former)) { return alias.current; }
+  }
+  return name;
+}
+
 static const sample_source_t* find_builtin_sample_source(const char* name)
 {
   if (!name) { return nullptr; }
@@ -31092,6 +31176,7 @@ static const sample_source_t* find_builtin_sample_source(const char* name)
   for (size_t i = 0; i < std::size(old_dance_ids); ++i) {
     if (!strcmp(name, old_dance_ids[i])) { name = dance_beat_sounds[i].source; break; }
   }
+  name = current_builtin_sample_id(name);
   for (const auto& source : builtin_samples) {
     if (!strcmp(source.name, name)) { return &source; }
   }
@@ -31163,6 +31248,7 @@ static const beat_sound_t* find_builtin_beat_sound(const char* name,
     || !strcmp(name, "AMY COWBELL LOW") || !strcmp(name, "AMY HAT ACCENT"))) {
     return &selected_beat_sounds()[order_hint];
   }
+  name = current_builtin_sample_id(name);
   const beat_sound_t* kits[] = {
     acoustic_beat_sounds, dance_beat_sounds, chiptune_beat_sounds
   };
@@ -33343,114 +33429,190 @@ static bool next_loop_bgm_path(char* path, size_t path_len)
   return false;
 }
 
-static void append_midi_delta(std::vector<uint8_t>& track, uint32_t ticks)
+static void set_bass_pattern()
 {
-  uint8_t bytes[4];
-  size_t count = 0;
-  bytes[count++] = ticks & 0x7fu;
-  while ((ticks >>= 7) != 0 && count < sizeof(bytes)) {
-    bytes[count++] = (ticks & 0x7fu) | 0x80u;
-  }
-  while (count) { track.push_back(bytes[--count]); }
-}
-
-static void save_bass_pattern()
-{
-  if (!loop_length_fixed || !loop_length_msec) {
-    show_status_message("Loop length not set", 1800, false);
+  constexpr auto bass = performance_page_t::bass;
+  const auto message = [](const char* en, const char* ja) {
+    show_status_message(sampler_menu_is_japanese() ? ja : en, 2000, true);
+  };
+  const uint32_t length = loop_length_msec;
+  if (!loop_length_fixed || length < 2) {
+    message("Loop length not set", "ループ長が未確定です");
     return;
   }
-  const uint32_t length = loop_length_msec;
-  struct note_t { uint32_t pos; uint32_t gate; uint8_t pad; uint8_t velocity; uint8_t midi_note; };
-  std::vector<loop_event_t> recorded;
-  recorded.reserve(loop_event_max);
+
+  std::vector<loop_event_t> source;
+  source.reserve(loop_event_max);
+  const uint32_t revision = loop_events_revision;
+  const uint8_t section = current_loop_section;
+  const bool free_play = bass_free;
   {
     loop_events_guard_t guard;
-    for (const auto& event : loop_events) {
-      if (event.page == performance_page_t::bass && !loop_event_is_pitch_bend(event.type)
-       && !(event.chord_flags & (bass_root_flag | bass_fill_flag))) {
-        recorded.push_back(event);
-      }
+    source.assign(loop_events.begin(), loop_events.end());
+  }
+  std::vector<loop_event_t> replacement;
+  replacement.reserve(loop_event_max);
+  std::vector<loop_event_t> phrase;
+  const loop_event_t* first_pattern = nullptr;
+  const loop_event_t* first_recorded = nullptr;
+  bool has_controls = false;
+  for (const auto& event : source) {
+    if (event.page != bass || loop_event_is_pitch_bend(event.type)) {
+      replacement.push_back(event);
+      continue;
+    }
+    if (event.type != loop_event_type_t::note_on) { continue; }
+    if (event.chord_flags & (bass_root_flag | bass_fill_flag)) {
+      has_controls = true;
+    } else {
+      auto& first = is_bass_pattern_event(event) ? first_pattern : first_recorded;
+      if (!first || event.pos_ms < first->pos_ms) { first = &event; }
     }
   }
-  const bool has_imported_pattern = std::any_of(recorded.begin(), recorded.end(),
-    [](const auto& event) { return is_bass_pattern_event(event) && event.type == loop_event_type_t::note_on; });
-  std::vector<note_t> notes;
-  for (const auto& event : recorded) {
-    if (event.type != loop_event_type_t::note_on
-     || is_bass_pattern_event(event) != has_imported_pattern) continue;
-    uint32_t gate = length;
-    for (const auto& off : recorded) {
-      if (off.type == loop_event_type_t::note_off && off.pad == event.pad && off.layer == event.layer) {
-        const uint32_t elapsed = (off.pos_ms + length - event.pos_ms) % length;
-        if (elapsed) { gate = std::min(gate, elapsed); }
-      }
-    }
-    notes.push_back({event.pos_ms, gate == length ? 90u : gate, event.pad, event.velocity, event.midi_note});
+  if (free_play ? !first_recorded : (!has_controls && (!first_recorded || first_pattern))) {
+    message("No new Bass recording", "新しいベース演奏なし");
+    return;
   }
-  if (notes.empty() && !bass_free && beat_format != beat_format_t::none) {
+  if (first_pattern && (bass_confirm_section != section || bass_confirm_revision != revision
+      || (int32_t)(M5.millis() - bass_confirm_until) >= 0)) {
+    bass_confirm_section = section;
+    bass_confirm_revision = revision;
+    bass_confirm_until = M5.millis() + 3200;
+    char prompt[80];
+    snprintf(prompt, sizeof(prompt), sampler_menu_is_japanese()
+      ? "S%u ベースパターン置換? 再度OK" : "S%u REPLACE BASS? OK AGAIN", section + 1u);
+    show_status_message(prompt, 3200, true);
+    return;
+  }
+  for (const auto& event : source) {
+    if (event.page != bass || event.type != loop_event_type_t::note_on) { continue; }
+    if (event.chord_flags & (bass_root_flag | bass_fill_flag)) {
+      if (!free_play) { phrase.push_back(event); }
+    } else if (is_bass_pattern_event(event) == (!free_play && first_pattern != nullptr)) {
+      phrase.push_back(event);
+    }
+  }
+
+  // Materialize the automatic groove only if there is no recorded note phrase.
+  const bool automatic = !free_play && !first_recorded && !first_pattern
+                      && beat_format != beat_format_t::none;
+  if (automatic) {
     const uint32_t steps = bass_grid_steps();
-    for (uint32_t index = 0; index < steps; index += 16u) {
+    for (uint32_t bar = 0; bar < steps; bar += 16) {
       for (uint8_t hit = 0; hit < std::size(bass_default_hits); ++hit) {
-        notes.push_back({loop_repeat_grid_pos_ms(index + bass_default_hits[hit], length,
-          steps, false, loop_swing_amount), bass_default_gate(length / (steps / 16u), hit),
-          display_order_to_pad(0), bass_default_strengths[hit], 0xFF});
+        const uint32_t at = loop_repeat_grid_pos_ms(bar + bass_default_hits[hit],
+          length, steps, false, loop_swing_amount);
+        // A recorded fill at this tick takes precedence in service_bass_pattern().
+        if (std::any_of(phrase.begin(), phrase.end(), [at](const auto& e) {
+          return e.pos_ms == at && (e.chord_flags & bass_fill_flag);
+        })) { continue; }
+        phrase.emplace_back(bass, display_order_to_pad(0), loop_event_type_t::note_on,
+                            at, hit, 0, bass_default_strengths[hit]);
       }
     }
   }
-  if (notes.empty()) {
-    show_status_message("No Bass pattern", 1800, false);
+  std::stable_sort(phrase.begin(), phrase.end(), [](const auto& a, const auto& b) {
+    if (a.pos_ms != b.pos_ms) { return a.pos_ms < b.pos_ms; }
+    return (a.chord_flags & bass_root_flag) > (b.chord_flags & bass_root_flag);
+  });
+
+  struct note_t { uint32_t at, gate; uint8_t pad, pitch, velocity; };
+  std::vector<note_t> notes;
+  int root = -1;
+  // A recorded root remains latched across the end of a repeating Section.
+  for (const auto& event : phrase) {
+    if (event.chord_flags & bass_root_flag) { root = event.pad; }
+  }
+  for (const auto& event : phrase) {
+    if (event.chord_flags & bass_root_flag) { root = event.pad; continue; }
+    const bool fill = event.chord_flags & bass_fill_flag;
+    uint8_t pad = event.pad;
+    uint8_t pitch = event.midi_note;
+    uint32_t gate = length;
+    if (fill || automatic) {
+      if (root >= 0) { pad = root; }
+      gate = fill ? 90u : bass_default_gate(length / (bass_grid_steps() / 16u), event.layer);
+    } else {
+      if (!free_play && root >= 0) {
+        if (first_pattern) {
+          uint8_t root_note = 0;
+          performance_notes(bass, root, &root_note, 1, -1);
+          pitch = std::clamp<int>(pitch + root_note - first_pattern->midi_note, 0, 127);
+        } else if (first_recorded) {
+          const int order = pad_display_number(pad) + pad_display_number(root)
+                          - pad_display_number(first_recorded->pad) - 1;
+          pad = display_order_to_pad((uint8_t)std::clamp(order, 0, 11));
+        }
+      }
+      for (const auto& off : source) {
+        if (off.page == bass && off.type == loop_event_type_t::note_off
+         && off.layer == event.layer && off.pad == event.pad
+         && is_bass_pattern_event(off) == is_bass_pattern_event(event)) {
+          const uint32_t delta = (off.pos_ms + length - event.pos_ms) % length;
+          if (delta) { gate = std::min(gate, delta); }
+        }
+      }
+    }
+    // Pad-triggered Bass plays at full velocity; MIDI patterns carry dynamics.
+    const uint8_t velocity = pitch < 128 ? event.velocity : 127;
+    if (pitch >= 128 && !performance_notes(bass, pad, &pitch, 1, -1)) { continue; }
+    if (!notes.empty() && notes.back().at == event.pos_ms) { notes.pop_back(); }
+    notes.push_back({event.pos_ms, gate, pad, pitch, velocity});
+  }
+  if (notes.empty()) { message("No Bass notes", "ベースノートなし"); return; }
+  if (replacement.size() + notes.size() * 2 > loop_event_max) {
+    message("Section is full", "セクションの容量不足");
     return;
   }
-  static constexpr const char* directory = "/sampler/loops/Bass";
-  if (!ensure_sampler_sd_dirs()) {
-    show_status_message("No SD", 1800, false);
-    return;
-  }
-  kp::storage_sd.makeDirectory(directory);
-  std::stable_sort(notes.begin(), notes.end(), [](const auto& a, const auto& b) { return a.pos < b.pos; });
-  const uint32_t bpm = std::clamp<uint32_t>(transport_bpm_x100(), 2000, 48000);
-  const uint32_t tempo = (6000000000ull + bpm / 2u) / bpm;
-  const auto ticks = [tempo](uint32_t ms) -> uint32_t {
-    return (ms * 480000ull + tempo / 2u) / tempo;
-  };
-  std::vector<uint8_t> track {0, 0xff, 0x03, 4, 'B', 'a', 's', 's',
-    0, 0xff, 0x51, 3, (uint8_t)(tempo >> 16), (uint8_t)(tempo >> 8), (uint8_t)tempo};
-  uint32_t cursor = 0;
-  const uint32_t finish = ticks(length);
+  uint16_t next_layer = loop_layer_seq;
   for (size_t i = 0; i < notes.size(); ++i) {
-    const auto& note = notes[i];
-    const uint32_t start = ticks(note.pos);
-    const uint32_t next = i + 1 < notes.size() ? ticks(notes[i + 1].pos) : finish;
-    if (start < cursor || start >= next) continue;
-    uint8_t pitch = note.midi_note;
-    if (pitch >= 128 && !performance_notes(performance_page_t::bass, note.pad, &pitch, 1, -1)) continue;
-    const uint32_t end = std::min(next, std::max(start + 1u, ticks(note.pos + note.gate)));
-    append_midi_delta(track, start - cursor);
-    track.insert(track.end(), {0x90, pitch, note.velocity});
-    append_midi_delta(track, end - start);
-    track.insert(track.end(), {0x80, pitch, 0});
-    cursor = end;
+    const auto& n = notes[i];
+    const uint32_t next = i + 1 < notes.size() ? notes[i + 1].at : notes.front().at + length;
+    const uint32_t gate = std::min(n.gate, next - n.at);
+    if (!next_layer) { ++next_layer; }
+    replacement.emplace_back(bass, n.pad, loop_event_type_t::note_on, n.at,
+                             next_layer, bass_pattern_flag, n.velocity);
+    replacement.back().midi_note = n.pitch;
+    replacement.emplace_back(bass, n.pad, loop_event_type_t::note_off,
+                             (n.at + std::min(gate, length - 1)) % length,
+                             next_layer++, bass_pattern_flag);
   }
-  append_midi_delta(track, finish - cursor);
-  track.insert(track.end(), {0xff, 0x2f, 0});
-  const uint32_t bytes = track.size();
-  std::vector<uint8_t> file {'M','T','h','d',0,0,0,6,0,0,0,1,1,0xe0,
-    'M','T','r','k',(uint8_t)(bytes >> 24),(uint8_t)(bytes >> 16),
-    (uint8_t)(bytes >> 8),(uint8_t)bytes};
-  file.insert(file.end(), track.begin(), track.end());
-  char path[64];
-  for (unsigned index = 1; index <= 999; ++index) {
-    snprintf(path, sizeof(path), "%s/Bass_%03u.mid", directory, index);
-    if (kp::storage_sd.getFileSize(path) >= 0) continue;
-    const std::string temporary = std::string(path) + ".tmp";
-    const bool saved = kp::storage_sd.saveFromMemoryToFile(temporary.c_str(), file.data(), file.size()) == (int)file.size()
-      && kp::storage_sd.renameFile(temporary.c_str(), path);
-    if (!saved) { kp::storage_sd.removeFile(temporary.c_str()); }
-    show_status_message(saved ? strrchr(path, '/') + 1 : "Pattern save failed", 1800, false);
+
+  // The clock may have switched Sections or recorded a fill during rendering.
+  // Exclude one scheduler tick while swapping the prepared events and voice state.
+#if !defined(M5UNIFIED_PC_BUILD)
+  bool expected = false;
+  if (!__atomic_compare_exchange_n(&loop_service_busy, &expected, true, false,
+                                   __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
+    message("Try again", "もう一度OK");
     return;
   }
-  show_status_message("No file name", 1800, false);
+#endif
+  const bool valid = section == current_loop_section && revision == loop_events_revision
+                  && length == loop_length_msec && free_play == bass_free;
+  if (valid) {
+    bass_confirm_section = -1;
+    release_other_bass_notes(UINT8_MAX);
+    reset_bass_pattern_input();
+    {
+      loop_events_guard_t guard;
+      loop_events.swap(replacement);
+      loop_layer_seq = next_layer;
+      bass_free = false;
+      advance_loop_events_revision();
+    }
+    loop_undo_history[(uint8_t)bass].clear();
+    invalidate_loop_timeline_cache();
+  }
+#if !defined(M5UNIFIED_PC_BUILD)
+  __atomic_store_n(&loop_service_busy, false, __ATOMIC_RELEASE);
+#endif
+  if (!valid) { message("Section changed", "セクションが変更されました"); return; }
+  request_wave_draw();
+  request_grid_draw();
+  if (loop_playing) { session_state_save_pending = true; }
+  else { save_resume_kit(); }
+  message("Bass pattern set", "ベースパターンを設定");
 }
 
 static void save_loop_as_bgm(void)

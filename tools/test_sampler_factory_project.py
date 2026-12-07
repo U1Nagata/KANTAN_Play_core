@@ -32,13 +32,19 @@ def main():
         pcm_bytes, = struct.unpack_from("<I", data, 40)
         assert len(data) == 44 + (pcm_bytes + 3) // 4
         packed[asset.stem] = pcm_bytes // 2
-    assert len(packed) == 17
+    assert len(packed) == 20
+    for name in ("Fx_05", "Beep_01", "Beep_02"):
+        assert name in packed and f'"{name}.wav"' in LIBRARY
+    packed_symbols = dict(re.findall(r'SAMPLER_IMPORT_WAV\("KANTAN_01/([^"]+)\.ima",\s*(\w+)\);', LIBRARY))
+    samples = dict(re.findall(r'\{\s*"([^"]+)",\s*(ima_\w+),', LIBRARY))
+    frames = {name: packed[asset] for name, symbol in samples.items()
+              for asset, asset_symbol in packed_symbols.items() if asset_symbol == symbol}
     for pad in pads + drums:
         name = pad["name"]
         assert pad["file"] == "builtin:" + name
         assert f'"{name}"' in LIBRARY
         if name not in ("AIR HORN", "VOICE 1", "VOICE 2", "VOICE 3", "VOICE 4"):
-            assert packed[Path(name).stem] == pad["end"]
+            assert frames[name] == pad["end"]
     assert not any(f'"{name}"' in LIBRARY for name in ("CAT", "SHEEP", "GUNSHOT"))
     assert "load_factory_document(true)" in APP and "load_factory_document(false)" in APP
     assert '"LOAD? OK AGAIN", 3200, true' in APP

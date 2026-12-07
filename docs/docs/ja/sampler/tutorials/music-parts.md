@@ -34,7 +34,7 @@ BASSのPLAY画面では、右下のFn3で `FREE ON` と `FREE OFF` を切り替�
 
 `FREE OFF`では、MIDI Beatから取り込んだBassパターンを優先します。パターンがなければBassの演奏記録の刻みを使い、どちらもない場合はBeatに合わせて内蔵の刻みが鳴ります。取り込んだパターンはProjectに保存され、Clear Recを実行しても残ります。PLAYで行った音程変更は停止まで有効です。RECでは音程を変えた位置と休符に足した音が現在のループに記録され、Projectに保存できます。
 
-Bassメニューの `Save as Pattern` で、現在のループページのベースパターンをSDカードの `/sampler/loops/Bass` にMIDIファイルとして保存できます。たとえば `Bass_001.mid` をDAWに読み込めます。取り込んだBassパターン、FREEで記録したベース、内蔵パターンの順に優先して保存します。演奏中の音程変更や休符に足した音を含めて残す場合はProjectに保存します。
+Bassメニューの `Set as Pattern`（パターンに設定）で、現在のLoop Sectionのベース演奏をパターンにできます。FREE ONでは録音したノートを、FREE OFFでは記録した音程変更や合いの手を反映します。既存のベースパターンを置き換えるときは、確認表示中にもう一度OKを押します。設定後はFREE OFFで演奏でき、Clear Rec後もパターンは残ります。SDカードに残すにはProject > Saveを使います。
 
 ## Chordを鳴らす
 

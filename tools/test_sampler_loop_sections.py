@@ -116,8 +116,9 @@ def main() -> None:
     print("PASS: Duplicate and Blank insert after current; Delete is protected and boundary-queued")
 
     clear = function(source, "static void clear_rec_data(")
-    assert "event.page == performance_page_t::drum && event.layer == 0" in clear
-    assert "loop_events = std::move(beat_pattern_events);" in clear
+    assert "event.page != performance_page_t::drum || event.layer != 0" in clear
+    assert "is_bass_pattern_event(event)" in clear
+    assert "loop_events.swap(patterns);" in clear
     assert "loop_sections" not in clear
     print("PASS: Clear Rec affects only the current section and retains Pattern layer 0")
 
