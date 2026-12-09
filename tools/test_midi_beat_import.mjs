@@ -181,6 +181,21 @@ void check_set_pattern() {
   delete_bass_pattern();
   assert(status == "No Bass pattern" && loop_events.size() == 5);
   loop_playing = false;
+  // A tap at the end of the loop transposes both attacks until the next recorded root.
+  bass_free = false;
+  loop_events = {{bass, 0, on, 0, 31, bass_pattern_flag},
+                 {bass, 2, on, 200, 32, bass_pattern_flag},
+                 {bass, 5, on, 1500, 33, bass_root_flag},
+                 {bass, 7, on, 400, 34, bass_root_flag},
+                 {bass, 0, on, 400, 35, bass_pattern_flag}};
+  loop_events[0].midi_note = 36;
+  loop_events[1].midi_note = 38;
+  loop_events[4].midi_note = 36;
+  set_bass_pattern();
+  set_bass_pattern();
+  assert(loop_events.size() == 6);
+  assert(loop_events[0].midi_note == 41 && loop_events[2].midi_note == 43);
+  assert(loop_events[4].midi_note == 43);
   loop_events.assign(loop_event_max - 1, {drum, 0, on, 0, 0});
   loop_events.emplace_back(bass, 1, on, 150, 18);
   bass_free = true;

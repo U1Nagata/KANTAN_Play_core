@@ -1,7 +1,7 @@
 # KANTAN Sampler Product Specification
 
 - 最終同期日: 2026-12-09
-- 同期確認バージョン: 0.9.18
+- 同期確認バージョン: 0.9.19
 
 この文書は、KANTAN Samplerのマニュアル、広告、Webサイト、製品紹介で使用する
 **製品仕様の正本**です。ユーザーが触れる名称、操作、対応形式、制限はこの文書を優先します。
@@ -179,6 +179,7 @@ Beat選択画面では候補を試聴できます。Patternは元のTempoで1周
 - `Pitch Bend`: `1 Semitone / 1 Octave`。初期値は`1 Semitone`
 - レバーを倒すと設定幅まで滑らかに変化し、中央復帰で原音へ戻る
 - PLAY中のTOUCH操作に対応
+- FREE OFFではPLAY・RECともに、次のパッド操作または録音済みの音程変更まで、選んだ音程を基準にパターンを演奏する。
 - `Set as Pattern`は現在のSectionのBass演奏記録をパターンに設定し、FREE OFFに切り替える。
 
 ### MELODY

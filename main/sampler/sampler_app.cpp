@@ -1376,8 +1376,7 @@ static constexpr uint8_t bass_root_flag = 0x80;
 static constexpr uint8_t bass_fill_flag = 0x40;
 static constexpr uint8_t bass_default_hits[] = {0, 3, 6, 8, 10, 14};
 static constexpr uint8_t bass_default_strengths[] = {114, 81, 97, 109, 84, 100};
-static int8_t bass_live_root = -1;
-static int8_t bass_recorded_root = -1;
+static int8_t bass_active_root = -1;
 static int8_t bass_phrase_root = -1;
 static uint8_t bass_imported_root_note = 0xFF;
 static int8_t bass_short_voice = -1;
@@ -1391,7 +1390,6 @@ static uint16_t bass_phrase_layer = 0;
 static uint8_t bass_phrase_source = 0;
 static uint16_t bass_pattern_input_mask = 0;
 static void reset_bass_pattern_input();
-static int8_t bass_selected_root();
 static uint32_t bass_grid_steps();
 static bool loop_length_fixed = false;
 static uint32_t loop_length_msec = 4000;
@@ -2676,7 +2674,7 @@ static bool pad_highlighted(int pad) {
   return pads[pad].pressed || pads[pad].playing_shown || recording_pad == pad || edit_pad == pad
       || (current_page == performance_page_t::bass && !bass_free && loop_playing
        && (current_mode == sampler_mode_t::mode_play || current_mode == sampler_mode_t::mode_rec)
-       && bass_selected_root() == pad)
+       && bass_active_root == pad)
       || sample_move_source_pad == pad || sample_move_copy_source_pad == pad
       || sample_add_armed_pad == pad || sample_add_action_pad == pad;
 }
@@ -25367,14 +25365,19 @@ static void loop_handle_top_button(void)
 
 static void reset_bass_pattern_input()
 {
-  bass_live_root = bass_recorded_root = bass_pending_fill = bass_short_voice = bass_phrase_voice = -1;
+  bass_active_root = bass_pending_fill = bass_short_voice = bass_phrase_voice = -1;
   bass_last_hit_position = UINT32_MAX;
   bass_pattern_section = UINT8_MAX;
 }
 
-static int8_t bass_selected_root()
+static void select_bass_root(uint8_t pad)
 {
-  return bass_live_root >= 0 ? bass_live_root : bass_recorded_root;
+  const int old = bass_active_root;
+  bass_active_root = pad;
+  if (current_page == performance_page_t::bass && old != pad) {
+    if (old >= 0) { request_pad_state_draw(old); }
+    request_pad_state_draw(pad);
+  }
 }
 
 static void bass_play_short(uint8_t pad, uint8_t velocity, uint32_t gate_ms)
@@ -25404,18 +25407,13 @@ static void trigger_loop_event(const loop_event_t& event, bool live_input = fals
   if (event.page == performance_page_t::bass && !live_input) {
     if (event.chord_flags & bass_root_flag) {
       if (!bass_free && event.type == loop_event_type_t::note_on) {
-        const int old = bass_selected_root();
-        bass_recorded_root = pad;
-        if (current_page == performance_page_t::bass) {
-          if (old >= 0) request_pad_state_draw(old);
-          request_pad_state_draw(pad);
-        }
+        select_bass_root(pad);
       }
       return;
     }
     if (event.chord_flags & bass_fill_flag) {
       if (!bass_free && event.type == loop_event_type_t::note_on) {
-        const int root = bass_selected_root();
+        const int root = bass_active_root;
         bass_play_short(root >= 0 ? (uint8_t)root : (uint8_t)pad, event.velocity, 90);
         bass_last_hit_position = event.pos_ms;
       }
@@ -25431,7 +25429,7 @@ static void trigger_loop_event(const loop_event_t& event, bool live_input = fals
         pad = bass_phrase_voice;
         bass_phrase_voice = -1;
       } else if (!loop_is_muted(event.page, event.pad)) {
-        const int root = bass_selected_root();
+        const int root = bass_active_root;
         if (imported_pattern && root >= 0) {
           uint8_t selected_note = 0;
           if (performance_notes(performance_page_t::bass, root, &selected_note, 1, -1)) {
@@ -27267,15 +27265,25 @@ static void performance_pad_press(int pad, uint8_t velocity = beat_velocity_defa
     return;
   }
   if (current_page == performance_page_t::bass && !bass_free && loop_grid_transport_active()) {
-    const int old = bass_selected_root();
     const uint32_t position = loop_pos_ms(performance_event_time());
     bass_pattern_input_mask |= 1u << pad;
-    bass_live_root = pad;
-    if (old >= 0) request_pad_state_draw(old);
-    request_pad_state_draw(pad);
-    if (current_mode == sampler_mode_t::mode_rec && loop_record_enabled) {
+    const bool recording = current_mode == sampler_mode_t::mode_rec && loop_record_enabled;
+    if (!recording) { select_bass_root(pad); }
+    const uint32_t steps = bass_grid_steps();
+    const uint32_t index = (uint32_t)((uint64_t)position * steps / loop_length_msec);
+    const uint32_t grid_here = loop_repeat_grid_pos_ms(index, loop_length_msec, steps, false, loop_swing_amount);
+    bass_fill_position = grid_here > position ? grid_here
+      : loop_repeat_grid_pos_ms(index + 1u, loop_length_msec, steps, false, loop_swing_amount);
+    if (recording) {
       bool defer = false;
       const uint32_t at = loop_record_note_on_pos_ms(position, true, &defer);
+      // Future grid points are armed by playback; positions already crossed
+      // need their live copy now.
+      if (!defer || !loop_deferred_grid_is_still_ahead(at)) { select_bass_root(pad); }
+      if (defer && loop_forward_distance_ms(position, at, loop_length_msec)
+                 > loop_forward_distance_ms(position, bass_fill_position, loop_length_msec)) {
+        bass_fill_position = at;
+      }
       bool replaced = false;
       {
         loop_events_guard_t guard;
@@ -27295,11 +27303,6 @@ static void performance_pad_press(int pad, uint8_t velocity = beat_velocity_defa
                         at, loop_layer_seq++, bass_root_flag, velocity);
       }
     }
-    const uint32_t steps = bass_grid_steps();
-    const uint32_t index = (uint32_t)((uint64_t)position * steps / loop_length_msec);
-    const uint32_t grid_here = loop_repeat_grid_pos_ms(index, loop_length_msec, steps, false, loop_swing_amount);
-    bass_fill_position = grid_here > position ? grid_here
-      : loop_repeat_grid_pos_ms(index + 1u, loop_length_msec, steps, false, loop_swing_amount);
     bass_pending_fill = pad;
     return;
   }
@@ -29237,7 +29240,7 @@ static void service_bass_pattern(uint32_t now, uint32_t previous, uint32_t posit
         const uint32_t at = loop_repeat_grid_pos_ms(i * 16u + bass_default_hits[hit],
           loop_length_msec, steps, false, loop_swing_amount);
         if (bass_last_hit_position == at || !loop_event_crossed(previous, position, at)) continue;
-        const int root = bass_selected_root();
+        const int root = bass_active_root;
         bass_play_short(root >= 0 ? (uint8_t)root : display_order_to_pad(0),
                         bass_default_strengths[hit], bass_default_gate(bar, hit));
         bass_last_hit_position = at;
@@ -29246,7 +29249,7 @@ static void service_bass_pattern(uint32_t now, uint32_t previous, uint32_t posit
     }
   }
   if (bass_pending_fill < 0 || !loop_event_crossed(previous, position, bass_fill_position)) return;
-  const auto pad = (uint8_t)bass_pending_fill;
+  const auto pad = (uint8_t)(bass_active_root >= 0 ? bass_active_root : bass_pending_fill);
   bass_pending_fill = -1;
   if (bass_last_hit_position == bass_fill_position
    || bass_short_voice >= 0 || bass_phrase_voice >= 0) { return; }
@@ -29287,11 +29290,6 @@ static void service_loop(uint32_t now)
   // playback snapshot. The old page is closed at the boundary and the new
   // page's 0ms events are then seen exactly once by the normal wrap scan.
   if (loop_wrapped) { commit_pending_loop_section_at_boundary(); }
-  if (loop_wrapped && current_mode == sampler_mode_t::mode_rec && bass_live_root >= 0) {
-    const int previous_root = bass_live_root;
-    bass_live_root = -1;
-    if (current_page == performance_page_t::bass) request_pad_state_draw(previous_root);
-  }
   if (bass_pattern_section != current_loop_section) {
     if (bass_pattern_section != UINT8_MAX) {
       if (bass_short_voice >= 0) release_synth_trigger(performance_page_t::bass, (uint8_t)bass_short_voice, 4);

@@ -1343,7 +1343,7 @@
   "synth": {
     "key": 0,
     "scale": 3,
-    "tuningCentsX10": 39,
+    "tuningCentsX10": 0,
     "melody": {
       "source": 0,
       "program": 81,
