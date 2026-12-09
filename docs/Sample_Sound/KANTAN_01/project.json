@@ -29,7 +29,7 @@
       "choke": false,
       "loop": false,
       "loopWholeSample": false,
-      "loopGridHalfSteps": 8,
+      "loopGridHalfSteps": 16,
       "beatAnchorEnabled": false,
       "beatAnchorFrame": 0
     },
@@ -67,13 +67,13 @@
     },
     {
       "internalPad": 4,
-      "name": "Fx_01.wav",
-      "file": "builtin:Fx_01.wav",
+      "name": "Fx_05.wav",
+      "file": "builtin:Fx_05.wav",
       "start": 0,
-      "end": 46452,
-      "volume": 256,
+      "end": 34838,
+      "volume": 139,
       "pitch": 256,
-      "baseNote": 75,
+      "baseNote": 60,
       "baseNoteAuto": true,
       "synthLoopStart": 0,
       "synthLoopEnd": 0,
@@ -131,13 +131,13 @@
     },
     {
       "internalPad": 6,
-      "name": "Laser.wav",
-      "file": "builtin:Laser.wav",
+      "name": "Beep_01.wav",
+      "file": "builtin:Beep_01.wav",
       "start": 0,
-      "end": 45568,
+      "end": 23226,
       "volume": 256,
       "pitch": 256,
-      "baseNote": 60,
+      "baseNote": 79,
       "baseNoteAuto": true,
       "synthLoopStart": 0,
       "synthLoopEnd": 0,
@@ -157,19 +157,17 @@
       "loopWholeSample": false,
       "loopGridHalfSteps": 8,
       "beatAnchorEnabled": false,
-      "beatAnchorFrame": 0,
-      "sourceBpmX100": 12400,
-      "beatSyncEnabled": true
+      "beatAnchorFrame": 0
     },
     {
       "internalPad": 7,
-      "name": "Fall_02.wav",
-      "file": "builtin:Fall_02.wav",
+      "name": "Beep_02.wav",
+      "file": "builtin:Beep_02.wav",
       "start": 0,
-      "end": 13049,
+      "end": 23225,
       "volume": 256,
       "pitch": 256,
-      "baseNote": 75,
+      "baseNote": 68,
       "baseNoteAuto": true,
       "synthLoopStart": 0,
       "synthLoopEnd": 0,
@@ -189,9 +187,7 @@
       "loopWholeSample": false,
       "loopGridHalfSteps": 8,
       "beatAnchorEnabled": false,
-      "beatAnchorFrame": 0,
-      "sourceBpmX100": 12400,
-      "beatSyncEnabled": true
+      "beatAnchorFrame": 0
     },
     {
       "internalPad": 8,
@@ -221,7 +217,7 @@
       "loopWholeSample": false,
       "loopGridHalfSteps": 8,
       "beatAnchorEnabled": true,
-      "beatAnchorFrame": 2496
+      "beatAnchorFrame": 0
     },
     {
       "internalPad": 9,
@@ -229,7 +225,7 @@
       "file": "builtin:VOICE 2",
       "start": 0,
       "end": 9893,
-      "volume": 282,
+      "volume": 256,
       "pitch": 256,
       "baseNote": 47,
       "baseNoteAuto": true,
@@ -250,8 +246,8 @@
       "loop": false,
       "loopWholeSample": false,
       "loopGridHalfSteps": 8,
-      "beatAnchorEnabled": false,
-      "beatAnchorFrame": 0
+      "beatAnchorEnabled": true,
+      "beatAnchorFrame": 1280
     },
     {
       "internalPad": 10,
@@ -281,14 +277,14 @@
       "loopWholeSample": false,
       "loopGridHalfSteps": 8,
       "beatAnchorEnabled": true,
-      "beatAnchorFrame": 2528
+      "beatAnchorFrame": 2240
     },
     {
       "internalPad": 11,
-      "name": "VOICE 4",
-      "file": "builtin:VOICE 4",
+      "name": "Fall_02.wav",
+      "file": "builtin:Fall_02.wav",
       "start": 0,
-      "end": 12259,
+      "end": 13049,
       "volume": 256,
       "pitch": 256,
       "baseNote": 60,
@@ -310,14 +306,16 @@
       "loop": false,
       "loopWholeSample": false,
       "loopGridHalfSteps": 8,
-      "beatAnchorEnabled": true,
-      "beatAnchorFrame": 2080
+      "beatAnchorEnabled": false,
+      "beatAnchorFrame": 0,
+      "sourceBpmX100": 12400,
+      "beatSyncEnabled": true
     }
   ],
   "beat": {
     "format": "pattern",
     "drumKit": "dance",
-    "name": "KANTAN_01",
+    "name": "KANTAN_01.mid",
     "volume": 60,
     "repeats": 1,
     "baseLengthMs": 4000,
@@ -328,12 +326,13 @@
       {
         "internalPad": 0,
         "name": "Parc_Electro01",
+        "builtinName": true,
         "file": "builtin:Parc_Electro01",
         "volume": 256,
         "pitch": 256,
         "overlap": true,
         "start": 0,
-        "end": 4480,
+        "end": 2849,
         "reverse": false,
         "hold": false,
         "choke": false,
@@ -344,12 +343,13 @@
       {
         "internalPad": 1,
         "name": "Crash_Electro",
+        "builtinName": true,
         "file": "builtin:Crash_Electro",
         "volume": 256,
         "pitch": 256,
         "overlap": true,
         "start": 0,
-        "end": 18240,
+        "end": 18520,
         "reverse": false,
         "hold": false,
         "choke": false,
@@ -360,12 +360,13 @@
       {
         "internalPad": 2,
         "name": "Ride_Electro",
+        "builtinName": true,
         "file": "builtin:Ride_Electro",
         "volume": 256,
         "pitch": 256,
         "overlap": true,
         "start": 0,
-        "end": 9920,
+        "end": 28847,
         "reverse": false,
         "hold": false,
         "choke": false,
@@ -376,12 +377,13 @@
       {
         "internalPad": 3,
         "name": "Hat-O_Electro",
+        "builtinName": true,
         "file": "builtin:Hat-O_Electro",
         "volume": 256,
         "pitch": 256,
         "overlap": true,
         "start": 0,
-        "end": 4480,
+        "end": 13761,
         "reverse": false,
         "hold": false,
         "choke": false,
@@ -392,12 +394,13 @@
       {
         "internalPad": 4,
         "name": "Explosion",
+        "builtinName": true,
         "file": "builtin:Explosion",
         "volume": 256,
         "pitch": 256,
         "overlap": true,
         "start": 0,
-        "end": 20480,
+        "end": 7328,
         "reverse": false,
         "hold": false,
         "choke": false,
@@ -408,12 +411,13 @@
       {
         "internalPad": 5,
         "name": "Tom-M_Electro",
+        "builtinName": true,
         "file": "builtin:Tom-M_Electro",
         "volume": 256,
         "pitch": 256,
         "overlap": true,
         "start": 0,
-        "end": 10560,
+        "end": 10400,
         "reverse": false,
         "hold": false,
         "choke": false,
@@ -424,12 +428,13 @@
       {
         "internalPad": 6,
         "name": "Tom-H_Electro",
+        "builtinName": true,
         "file": "builtin:Tom-H_Electro",
         "volume": 256,
         "pitch": 256,
         "overlap": true,
         "start": 0,
-        "end": 7680,
+        "end": 7785,
         "reverse": false,
         "hold": false,
         "choke": false,
@@ -440,12 +445,13 @@
       {
         "internalPad": 7,
         "name": "Hat-C_Electro",
+        "builtinName": true,
         "file": "builtin:Hat-C_Electro",
         "volume": 256,
         "pitch": 256,
         "overlap": true,
         "start": 0,
-        "end": 2880,
+        "end": 3249,
         "reverse": false,
         "hold": false,
         "choke": false,
@@ -456,12 +462,13 @@
       {
         "internalPad": 8,
         "name": "Kick_Electro",
+        "builtinName": true,
         "file": "builtin:Kick_Electro",
         "volume": 256,
         "pitch": 256,
         "overlap": true,
         "start": 0,
-        "end": 8640,
+        "end": 8625,
         "reverse": false,
         "hold": false,
         "choke": false,
@@ -472,12 +479,13 @@
       {
         "internalPad": 9,
         "name": "Snare_Electro",
+        "builtinName": true,
         "file": "builtin:Snare_Electro",
         "volume": 256,
         "pitch": 256,
         "overlap": true,
         "start": 0,
-        "end": 4160,
+        "end": 4156,
         "reverse": false,
         "hold": false,
         "choke": false,
@@ -488,12 +496,13 @@
       {
         "internalPad": 10,
         "name": "Rim_Electro",
+        "builtinName": true,
         "file": "builtin:Rim_Electro",
         "volume": 256,
         "pitch": 256,
         "overlap": true,
         "start": 0,
-        "end": 1600,
+        "end": 28149,
         "reverse": false,
         "hold": false,
         "choke": false,
@@ -504,12 +513,13 @@
       {
         "internalPad": 11,
         "name": "Clap_Electro",
+        "builtinName": true,
         "file": "builtin:Clap_Electro",
         "volume": 256,
         "pitch": 256,
         "overlap": true,
         "start": 0,
-        "end": 3520,
+        "end": 3584,
         "reverse": false,
         "hold": false,
         "choke": false,
@@ -549,130 +559,790 @@
           "swingAmount": 0
         },
         "pattern": {
-          "name": "KANTAN_01",
+          "name": "KANTAN_01.mid",
           "baseLengthMs": 4000,
           "tempoBpmX2": 240,
           "tempoReferenceBpmX2": 240,
           "tempoReferenceBaseLengthMs": 4000
         },
         "events": [
-          {"part": 3, "pad": 8, "type": "on", "pos": 0, "layer": 0, "chordFlags": 0, "velocity": 127},
-          {"part": 3, "pad": 7, "type": "on", "pos": 0, "layer": 0, "chordFlags": 0, "velocity": 119},
-          {"part": 3, "pad": 0, "type": "on", "pos": 0, "layer": 0, "chordFlags": 0, "velocity": 65},
-          {"part": 3, "pad": 2, "type": "on", "pos": 0, "layer": 0, "chordFlags": 0, "velocity": 20},
-          {"part": 3, "pad": 3, "type": "on", "pos": 0, "layer": 0, "chordFlags": 0, "velocity": 127},
-          {"part": 3, "pad": 7, "type": "on", "pos": 125, "layer": 0, "chordFlags": 0, "velocity": 89},
-          {"part": 3, "pad": 0, "type": "on", "pos": 125, "layer": 0, "chordFlags": 0, "velocity": 31},
-          {"part": 3, "pad": 2, "type": "on", "pos": 125, "layer": 0, "chordFlags": 0, "velocity": 14},
-          {"part": 3, "pad": 0, "type": "on", "pos": 250, "layer": 0, "chordFlags": 0, "velocity": 71},
-          {"part": 3, "pad": 2, "type": "on", "pos": 250, "layer": 0, "chordFlags": 0, "velocity": 112},
-          {"part": 3, "pad": 7, "type": "on", "pos": 375, "layer": 0, "chordFlags": 0, "velocity": 119},
-          {"part": 3, "pad": 0, "type": "on", "pos": 375, "layer": 0, "chordFlags": 0, "velocity": 89},
-          {"part": 3, "pad": 2, "type": "on", "pos": 375, "layer": 0, "chordFlags": 0, "velocity": 53},
-          {"part": 3, "pad": 8, "type": "on", "pos": 500, "layer": 0, "chordFlags": 0, "velocity": 127},
-          {"part": 3, "pad": 11, "type": "on", "pos": 500, "layer": 0, "chordFlags": 0, "velocity": 127},
-          {"part": 3, "pad": 2, "type": "on", "pos": 500, "layer": 0, "chordFlags": 0, "velocity": 20},
-          {"part": 3, "pad": 3, "type": "on", "pos": 500, "layer": 0, "chordFlags": 0, "velocity": 127},
-          {"part": 3, "pad": 2, "type": "on", "pos": 625, "layer": 0, "chordFlags": 0, "velocity": 14},
-          {"part": 3, "pad": 2, "type": "on", "pos": 750, "layer": 0, "chordFlags": 0, "velocity": 112},
-          {"part": 3, "pad": 7, "type": "on", "pos": 875, "layer": 0, "chordFlags": 0, "velocity": 127},
-          {"part": 3, "pad": 2, "type": "on", "pos": 875, "layer": 0, "chordFlags": 0, "velocity": 53},
-          {"part": 3, "pad": 8, "type": "on", "pos": 1000, "layer": 0, "chordFlags": 0, "velocity": 127},
-          {"part": 3, "pad": 2, "type": "on", "pos": 1000, "layer": 0, "chordFlags": 0, "velocity": 20},
-          {"part": 3, "pad": 3, "type": "on", "pos": 1000, "layer": 0, "chordFlags": 0, "velocity": 127},
-          {"part": 3, "pad": 7, "type": "on", "pos": 1125, "layer": 0, "chordFlags": 0, "velocity": 89},
-          {"part": 3, "pad": 2, "type": "on", "pos": 1125, "layer": 0, "chordFlags": 0, "velocity": 14},
-          {"part": 3, "pad": 2, "type": "on", "pos": 1250, "layer": 0, "chordFlags": 0, "velocity": 112},
-          {"part": 3, "pad": 2, "type": "on", "pos": 1375, "layer": 0, "chordFlags": 0, "velocity": 53},
-          {"part": 3, "pad": 8, "type": "on", "pos": 1500, "layer": 0, "chordFlags": 0, "velocity": 127},
-          {"part": 3, "pad": 11, "type": "on", "pos": 1500, "layer": 0, "chordFlags": 0, "velocity": 127},
-          {"part": 3, "pad": 2, "type": "on", "pos": 1500, "layer": 0, "chordFlags": 0, "velocity": 20},
-          {"part": 3, "pad": 3, "type": "on", "pos": 1500, "layer": 0, "chordFlags": 0, "velocity": 127},
-          {"part": 3, "pad": 2, "type": "on", "pos": 1625, "layer": 0, "chordFlags": 0, "velocity": 14},
-          {"part": 3, "pad": 0, "type": "on", "pos": 1750, "layer": 0, "chordFlags": 0, "velocity": 83},
-          {"part": 3, "pad": 2, "type": "on", "pos": 1750, "layer": 0, "chordFlags": 0, "velocity": 112},
-          {"part": 3, "pad": 7, "type": "on", "pos": 1875, "layer": 0, "chordFlags": 0, "velocity": 127},
-          {"part": 3, "pad": 0, "type": "on", "pos": 1875, "layer": 0, "chordFlags": 0, "velocity": 64},
-          {"part": 3, "pad": 2, "type": "on", "pos": 1875, "layer": 0, "chordFlags": 0, "velocity": 53},
-          {"part": 3, "pad": 8, "type": "on", "pos": 2000, "layer": 0, "chordFlags": 0, "velocity": 127},
-          {"part": 3, "pad": 2, "type": "on", "pos": 2000, "layer": 0, "chordFlags": 0, "velocity": 20},
-          {"part": 3, "pad": 3, "type": "on", "pos": 2000, "layer": 0, "chordFlags": 0, "velocity": 127},
-          {"part": 3, "pad": 2, "type": "on", "pos": 2125, "layer": 0, "chordFlags": 0, "velocity": 14},
-          {"part": 3, "pad": 2, "type": "on", "pos": 2250, "layer": 0, "chordFlags": 0, "velocity": 112},
-          {"part": 3, "pad": 2, "type": "on", "pos": 2375, "layer": 0, "chordFlags": 0, "velocity": 53},
-          {"part": 3, "pad": 8, "type": "on", "pos": 2500, "layer": 0, "chordFlags": 0, "velocity": 127},
-          {"part": 3, "pad": 11, "type": "on", "pos": 2500, "layer": 0, "chordFlags": 0, "velocity": 127},
-          {"part": 3, "pad": 2, "type": "on", "pos": 2500, "layer": 0, "chordFlags": 0, "velocity": 20},
-          {"part": 3, "pad": 3, "type": "on", "pos": 2500, "layer": 0, "chordFlags": 0, "velocity": 127},
-          {"part": 3, "pad": 2, "type": "on", "pos": 2625, "layer": 0, "chordFlags": 0, "velocity": 14},
-          {"part": 3, "pad": 2, "type": "on", "pos": 2750, "layer": 0, "chordFlags": 0, "velocity": 112},
-          {"part": 3, "pad": 7, "type": "on", "pos": 2875, "layer": 0, "chordFlags": 0, "velocity": 127},
-          {"part": 3, "pad": 2, "type": "on", "pos": 2875, "layer": 0, "chordFlags": 0, "velocity": 53},
-          {"part": 3, "pad": 8, "type": "on", "pos": 3000, "layer": 0, "chordFlags": 0, "velocity": 127},
-          {"part": 3, "pad": 0, "type": "on", "pos": 3000, "layer": 0, "chordFlags": 0, "velocity": 102},
-          {"part": 3, "pad": 2, "type": "on", "pos": 3000, "layer": 0, "chordFlags": 0, "velocity": 20},
-          {"part": 3, "pad": 3, "type": "on", "pos": 3000, "layer": 0, "chordFlags": 0, "velocity": 127},
-          {"part": 3, "pad": 7, "type": "on", "pos": 3125, "layer": 0, "chordFlags": 0, "velocity": 83},
-          {"part": 3, "pad": 1, "type": "on", "pos": 3125, "layer": 0, "chordFlags": 0, "velocity": 102},
-          {"part": 3, "pad": 2, "type": "on", "pos": 3125, "layer": 0, "chordFlags": 0, "velocity": 15},
-          {"part": 3, "pad": 0, "type": "on", "pos": 3250, "layer": 0, "chordFlags": 0, "velocity": 68},
-          {"part": 3, "pad": 2, "type": "on", "pos": 3250, "layer": 0, "chordFlags": 0, "velocity": 112},
-          {"part": 3, "pad": 0, "type": "on", "pos": 3375, "layer": 0, "chordFlags": 0, "velocity": 110},
-          {"part": 3, "pad": 2, "type": "on", "pos": 3375, "layer": 0, "chordFlags": 0, "velocity": 53},
-          {"part": 3, "pad": 3, "type": "on", "pos": 3375, "layer": 0, "chordFlags": 0, "velocity": 102},
-          {"part": 3, "pad": 8, "type": "on", "pos": 3500, "layer": 0, "chordFlags": 0, "velocity": 127},
-          {"part": 3, "pad": 11, "type": "on", "pos": 3500, "layer": 0, "chordFlags": 0, "velocity": 127},
-          {"part": 3, "pad": 4, "type": "on", "pos": 3500, "layer": 0, "chordFlags": 0, "velocity": 127},
-          {"part": 3, "pad": 2, "type": "on", "pos": 3500, "layer": 0, "chordFlags": 0, "velocity": 15},
-          {"part": 3, "pad": 3, "type": "on", "pos": 3500, "layer": 0, "chordFlags": 0, "velocity": 127},
-          {"part": 3, "pad": 10, "type": "on", "pos": 3625, "layer": 0, "chordFlags": 0, "velocity": 127},
-          {"part": 3, "pad": 8, "type": "on", "pos": 3750, "layer": 0, "chordFlags": 0, "velocity": 43},
-          {"part": 3, "pad": 7, "type": "on", "pos": 3750, "layer": 0, "chordFlags": 0, "velocity": 80},
-          {"part": 3, "pad": 1, "type": "on", "pos": 3750, "layer": 0, "chordFlags": 0, "velocity": 127},
-          {"part": 3, "pad": 2, "type": "on", "pos": 3750, "layer": 0, "chordFlags": 0, "velocity": 112},
-          {"part": 3, "pad": 10, "type": "on", "pos": 3875, "layer": 0, "chordFlags": 0, "velocity": 127},
-          {"part": 4, "pad": 7, "type": "on", "pos": 0, "layer": 1, "chordFlags": 32, "velocity": 102, "midiNote": 43},
-          {"part": 4, "pad": 7, "type": "off", "pos": 250, "layer": 1, "chordFlags": 32, "velocity": 110},
-          {"part": 4, "pad": 7, "type": "on", "pos": 250, "layer": 2, "chordFlags": 32, "velocity": 76, "midiNote": 43},
-          {"part": 4, "pad": 7, "type": "off", "pos": 375, "layer": 2, "chordFlags": 32, "velocity": 110},
-          {"part": 4, "pad": 7, "type": "on", "pos": 375, "layer": 3, "chordFlags": 32, "velocity": 78, "midiNote": 43},
-          {"part": 4, "pad": 7, "type": "off", "pos": 500, "layer": 3, "chordFlags": 32, "velocity": 110},
-          {"part": 4, "pad": 7, "type": "on", "pos": 500, "layer": 4, "chordFlags": 32, "velocity": 64, "midiNote": 43},
-          {"part": 4, "pad": 7, "type": "off", "pos": 625, "layer": 4, "chordFlags": 32, "velocity": 110},
-          {"part": 4, "pad": 7, "type": "on", "pos": 625, "layer": 5, "chordFlags": 32, "velocity": 102, "midiNote": 43},
-          {"part": 4, "pad": 7, "type": "off", "pos": 875, "layer": 5, "chordFlags": 32, "velocity": 110},
-          {"part": 4, "pad": 7, "type": "on", "pos": 875, "layer": 6, "chordFlags": 32, "velocity": 76, "midiNote": 43},
-          {"part": 4, "pad": 7, "type": "off", "pos": 1000, "layer": 6, "chordFlags": 32, "velocity": 110},
-          {"part": 4, "pad": 7, "type": "on", "pos": 1125, "layer": 7, "chordFlags": 32, "velocity": 78, "midiNote": 43},
-          {"part": 4, "pad": 7, "type": "off", "pos": 1250, "layer": 7, "chordFlags": 32, "velocity": 110},
-          {"part": 4, "pad": 7, "type": "on", "pos": 1250, "layer": 8, "chordFlags": 32, "velocity": 112, "midiNote": 43},
-          {"part": 4, "pad": 7, "type": "off", "pos": 1375, "layer": 8, "chordFlags": 32, "velocity": 110},
-          {"part": 4, "pad": 7, "type": "on", "pos": 1375, "layer": 9, "chordFlags": 32, "velocity": 78, "midiNote": 43},
-          {"part": 4, "pad": 7, "type": "off", "pos": 1500, "layer": 9, "chordFlags": 32, "velocity": 110},
-          {"part": 4, "pad": 7, "type": "on", "pos": 1500, "layer": 10, "chordFlags": 32, "velocity": 102, "midiNote": 43},
-          {"part": 4, "pad": 7, "type": "off", "pos": 1750, "layer": 10, "chordFlags": 32, "velocity": 110},
-          {"part": 4, "pad": 7, "type": "on", "pos": 1875, "layer": 11, "chordFlags": 32, "velocity": 102, "midiNote": 43},
-          {"part": 4, "pad": 7, "type": "off", "pos": 2000, "layer": 11, "chordFlags": 32, "velocity": 110},
-          {"part": 4, "pad": 7, "type": "on", "pos": 2125, "layer": 12, "chordFlags": 32, "velocity": 102, "midiNote": 43},
-          {"part": 4, "pad": 7, "type": "off", "pos": 2250, "layer": 12, "chordFlags": 32, "velocity": 110},
-          {"part": 4, "pad": 7, "type": "on", "pos": 2250, "layer": 13, "chordFlags": 32, "velocity": 64, "midiNote": 43},
-          {"part": 4, "pad": 7, "type": "off", "pos": 2500, "layer": 13, "chordFlags": 32, "velocity": 110},
-          {"part": 4, "pad": 7, "type": "on", "pos": 2500, "layer": 14, "chordFlags": 32, "velocity": 93, "midiNote": 43},
-          {"part": 4, "pad": 7, "type": "off", "pos": 2625, "layer": 14, "chordFlags": 32, "velocity": 110},
-          {"part": 4, "pad": 7, "type": "on", "pos": 2750, "layer": 15, "chordFlags": 32, "velocity": 59, "midiNote": 43},
-          {"part": 4, "pad": 7, "type": "off", "pos": 2875, "layer": 15, "chordFlags": 32, "velocity": 110},
-          {"part": 4, "pad": 7, "type": "on", "pos": 2875, "layer": 16, "chordFlags": 32, "velocity": 102, "midiNote": 43},
-          {"part": 4, "pad": 7, "type": "off", "pos": 3000, "layer": 16, "chordFlags": 32, "velocity": 110},
-          {"part": 4, "pad": 7, "type": "on", "pos": 3125, "layer": 17, "chordFlags": 32, "velocity": 102, "midiNote": 43},
-          {"part": 4, "pad": 7, "type": "off", "pos": 3250, "layer": 17, "chordFlags": 32, "velocity": 110},
-          {"part": 4, "pad": 7, "type": "on", "pos": 3375, "layer": 18, "chordFlags": 32, "velocity": 102, "midiNote": 43},
-          {"part": 4, "pad": 7, "type": "off", "pos": 3500, "layer": 18, "chordFlags": 32, "velocity": 110},
-          {"part": 4, "pad": 7, "type": "on", "pos": 3500, "layer": 19, "chordFlags": 32, "velocity": 59, "midiNote": 43},
-          {"part": 4, "pad": 7, "type": "off", "pos": 3625, "layer": 19, "chordFlags": 32, "velocity": 110},
-          {"part": 4, "pad": 7, "type": "on", "pos": 3625, "layer": 20, "chordFlags": 32, "velocity": 68, "midiNote": 43},
-          {"part": 4, "pad": 7, "type": "off", "pos": 3750, "layer": 20, "chordFlags": 32, "velocity": 110},
-          {"part": 4, "pad": 7, "type": "on", "pos": 3875, "layer": 21, "chordFlags": 32, "velocity": 108, "midiNote": 43},
-          {"part": 4, "pad": 7, "type": "off", "pos": 0, "layer": 21, "chordFlags": 32, "velocity": 110}
+          {
+            "part": 3,
+            "pad": 8,
+            "type": "on",
+            "pos": 0,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 89
+          },
+          {
+            "part": 3,
+            "pad": 7,
+            "type": "on",
+            "pos": 0,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 119
+          },
+          {
+            "part": 3,
+            "pad": 2,
+            "type": "on",
+            "pos": 0,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 20
+          },
+          {
+            "part": 3,
+            "pad": 7,
+            "type": "on",
+            "pos": 125,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 89
+          },
+          {
+            "part": 3,
+            "pad": 2,
+            "type": "on",
+            "pos": 125,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 14
+          },
+          {
+            "part": 3,
+            "pad": 7,
+            "type": "on",
+            "pos": 250,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 87
+          },
+          {
+            "part": 3,
+            "pad": 2,
+            "type": "on",
+            "pos": 250,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 89
+          },
+          {
+            "part": 3,
+            "pad": 7,
+            "type": "on",
+            "pos": 375,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 119
+          },
+          {
+            "part": 3,
+            "pad": 2,
+            "type": "on",
+            "pos": 375,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 53
+          },
+          {
+            "part": 3,
+            "pad": 8,
+            "type": "on",
+            "pos": 500,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 89
+          },
+          {
+            "part": 3,
+            "pad": 2,
+            "type": "on",
+            "pos": 500,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 20
+          },
+          {
+            "part": 3,
+            "pad": 2,
+            "type": "on",
+            "pos": 625,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 14
+          },
+          {
+            "part": 3,
+            "pad": 2,
+            "type": "on",
+            "pos": 750,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 89
+          },
+          {
+            "part": 3,
+            "pad": 7,
+            "type": "on",
+            "pos": 875,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 110
+          },
+          {
+            "part": 3,
+            "pad": 2,
+            "type": "on",
+            "pos": 875,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 53
+          },
+          {
+            "part": 3,
+            "pad": 8,
+            "type": "on",
+            "pos": 1000,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 89
+          },
+          {
+            "part": 3,
+            "pad": 2,
+            "type": "on",
+            "pos": 1000,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 20
+          },
+          {
+            "part": 3,
+            "pad": 7,
+            "type": "on",
+            "pos": 1125,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 89
+          },
+          {
+            "part": 3,
+            "pad": 2,
+            "type": "on",
+            "pos": 1125,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 14
+          },
+          {
+            "part": 3,
+            "pad": 7,
+            "type": "on",
+            "pos": 1250,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 66
+          },
+          {
+            "part": 3,
+            "pad": 2,
+            "type": "on",
+            "pos": 1250,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 89
+          },
+          {
+            "part": 3,
+            "pad": 7,
+            "type": "on",
+            "pos": 1375,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 87
+          },
+          {
+            "part": 3,
+            "pad": 2,
+            "type": "on",
+            "pos": 1375,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 53
+          },
+          {
+            "part": 3,
+            "pad": 8,
+            "type": "on",
+            "pos": 1500,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 89
+          },
+          {
+            "part": 3,
+            "pad": 2,
+            "type": "on",
+            "pos": 1500,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 20
+          },
+          {
+            "part": 3,
+            "pad": 2,
+            "type": "on",
+            "pos": 1625,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 14
+          },
+          {
+            "part": 3,
+            "pad": 2,
+            "type": "on",
+            "pos": 1750,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 89
+          },
+          {
+            "part": 3,
+            "pad": 3,
+            "type": "on",
+            "pos": 1750,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 91
+          },
+          {
+            "part": 3,
+            "pad": 7,
+            "type": "on",
+            "pos": 1875,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 108
+          },
+          {
+            "part": 3,
+            "pad": 2,
+            "type": "on",
+            "pos": 1875,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 53
+          },
+          {
+            "part": 3,
+            "pad": 8,
+            "type": "on",
+            "pos": 2000,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 89
+          },
+          {
+            "part": 3,
+            "pad": 2,
+            "type": "on",
+            "pos": 2000,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 20
+          },
+          {
+            "part": 3,
+            "pad": 7,
+            "type": "on",
+            "pos": 2125,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 89
+          },
+          {
+            "part": 3,
+            "pad": 2,
+            "type": "on",
+            "pos": 2125,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 14
+          },
+          {
+            "part": 3,
+            "pad": 2,
+            "type": "on",
+            "pos": 2250,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 89
+          },
+          {
+            "part": 3,
+            "pad": 2,
+            "type": "on",
+            "pos": 2375,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 53
+          },
+          {
+            "part": 3,
+            "pad": 8,
+            "type": "on",
+            "pos": 2500,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 89
+          },
+          {
+            "part": 3,
+            "pad": 2,
+            "type": "on",
+            "pos": 2500,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 20
+          },
+          {
+            "part": 3,
+            "pad": 7,
+            "type": "on",
+            "pos": 2625,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 87
+          },
+          {
+            "part": 3,
+            "pad": 2,
+            "type": "on",
+            "pos": 2625,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 14
+          },
+          {
+            "part": 3,
+            "pad": 2,
+            "type": "on",
+            "pos": 2750,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 89
+          },
+          {
+            "part": 3,
+            "pad": 7,
+            "type": "on",
+            "pos": 2875,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 112
+          },
+          {
+            "part": 3,
+            "pad": 2,
+            "type": "on",
+            "pos": 2875,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 53
+          },
+          {
+            "part": 3,
+            "pad": 8,
+            "type": "on",
+            "pos": 3000,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 89
+          },
+          {
+            "part": 3,
+            "pad": 0,
+            "type": "on",
+            "pos": 3000,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 102
+          },
+          {
+            "part": 3,
+            "pad": 2,
+            "type": "on",
+            "pos": 3000,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 20
+          },
+          {
+            "part": 3,
+            "pad": 1,
+            "type": "on",
+            "pos": 3125,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 102
+          },
+          {
+            "part": 3,
+            "pad": 2,
+            "type": "on",
+            "pos": 3125,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 14
+          },
+          {
+            "part": 3,
+            "pad": 2,
+            "type": "on",
+            "pos": 3250,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 102
+          },
+          {
+            "part": 3,
+            "pad": 2,
+            "type": "on",
+            "pos": 3375,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 53
+          },
+          {
+            "part": 3,
+            "pad": 3,
+            "type": "on",
+            "pos": 3375,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 102
+          },
+          {
+            "part": 3,
+            "pad": 8,
+            "type": "on",
+            "pos": 3500,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 89
+          },
+          {
+            "part": 3,
+            "pad": 7,
+            "type": "on",
+            "pos": 3500,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 89
+          },
+          {
+            "part": 3,
+            "pad": 2,
+            "type": "on",
+            "pos": 3500,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 15
+          },
+          {
+            "part": 3,
+            "pad": 8,
+            "type": "on",
+            "pos": 3750,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 43
+          },
+          {
+            "part": 3,
+            "pad": 2,
+            "type": "on",
+            "pos": 3750,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 85
+          },
+          {
+            "part": 3,
+            "pad": 3,
+            "type": "on",
+            "pos": 3750,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 97
+          },
+          {
+            "part": 3,
+            "pad": 7,
+            "type": "on",
+            "pos": 3875,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 49
+          },
+          {
+            "part": 4,
+            "pad": 7,
+            "type": "on",
+            "pos": 0,
+            "layer": 83,
+            "chordFlags": 32,
+            "velocity": 102,
+            "midiNote": 43
+          },
+          {
+            "part": 4,
+            "pad": 7,
+            "type": "off",
+            "pos": 250,
+            "layer": 83,
+            "chordFlags": 32,
+            "velocity": 110
+          },
+          {
+            "part": 4,
+            "pad": 7,
+            "type": "on",
+            "pos": 250,
+            "layer": 84,
+            "chordFlags": 32,
+            "velocity": 59,
+            "midiNote": 43
+          },
+          {
+            "part": 4,
+            "pad": 7,
+            "type": "off",
+            "pos": 375,
+            "layer": 84,
+            "chordFlags": 32,
+            "velocity": 110
+          },
+          {
+            "part": 4,
+            "pad": 7,
+            "type": "on",
+            "pos": 375,
+            "layer": 85,
+            "chordFlags": 32,
+            "velocity": 89,
+            "midiNote": 43
+          },
+          {
+            "part": 4,
+            "pad": 7,
+            "type": "off",
+            "pos": 500,
+            "layer": 85,
+            "chordFlags": 32,
+            "velocity": 110
+          },
+          {
+            "part": 4,
+            "pad": 7,
+            "type": "on",
+            "pos": 500,
+            "layer": 86,
+            "chordFlags": 32,
+            "velocity": 64,
+            "midiNote": 43
+          },
+          {
+            "part": 4,
+            "pad": 7,
+            "type": "off",
+            "pos": 625,
+            "layer": 86,
+            "chordFlags": 32,
+            "velocity": 110
+          },
+          {
+            "part": 4,
+            "pad": 7,
+            "type": "on",
+            "pos": 625,
+            "layer": 87,
+            "chordFlags": 32,
+            "velocity": 102,
+            "midiNote": 43
+          },
+          {
+            "part": 4,
+            "pad": 7,
+            "type": "off",
+            "pos": 875,
+            "layer": 87,
+            "chordFlags": 32,
+            "velocity": 110
+          },
+          {
+            "part": 4,
+            "pad": 7,
+            "type": "on",
+            "pos": 875,
+            "layer": 88,
+            "chordFlags": 32,
+            "velocity": 97,
+            "midiNote": 43
+          },
+          {
+            "part": 4,
+            "pad": 7,
+            "type": "off",
+            "pos": 1125,
+            "layer": 88,
+            "chordFlags": 32,
+            "velocity": 110
+          },
+          {
+            "part": 4,
+            "pad": 7,
+            "type": "on",
+            "pos": 1750,
+            "layer": 89,
+            "chordFlags": 32,
+            "velocity": 102,
+            "midiNote": 43
+          },
+          {
+            "part": 4,
+            "pad": 7,
+            "type": "off",
+            "pos": 1875,
+            "layer": 89,
+            "chordFlags": 32,
+            "velocity": 110
+          },
+          {
+            "part": 4,
+            "pad": 7,
+            "type": "on",
+            "pos": 1875,
+            "layer": 90,
+            "chordFlags": 32,
+            "velocity": 102,
+            "midiNote": 43
+          },
+          {
+            "part": 4,
+            "pad": 7,
+            "type": "off",
+            "pos": 2000,
+            "layer": 90,
+            "chordFlags": 32,
+            "velocity": 110
+          },
+          {
+            "part": 4,
+            "pad": 7,
+            "type": "on",
+            "pos": 2750,
+            "layer": 91,
+            "chordFlags": 32,
+            "velocity": 95,
+            "midiNote": 43
+          },
+          {
+            "part": 4,
+            "pad": 7,
+            "type": "off",
+            "pos": 2875,
+            "layer": 91,
+            "chordFlags": 32,
+            "velocity": 110
+          },
+          {
+            "part": 4,
+            "pad": 7,
+            "type": "on",
+            "pos": 2875,
+            "layer": 92,
+            "chordFlags": 32,
+            "velocity": 76,
+            "midiNote": 43
+          },
+          {
+            "part": 4,
+            "pad": 7,
+            "type": "off",
+            "pos": 3000,
+            "layer": 92,
+            "chordFlags": 32,
+            "velocity": 110
+          },
+          {
+            "part": 4,
+            "pad": 7,
+            "type": "on",
+            "pos": 3250,
+            "layer": 93,
+            "chordFlags": 32,
+            "velocity": 102,
+            "midiNote": 43
+          },
+          {
+            "part": 4,
+            "pad": 7,
+            "type": "off",
+            "pos": 3375,
+            "layer": 93,
+            "chordFlags": 32,
+            "velocity": 110
+          },
+          {
+            "part": 4,
+            "pad": 7,
+            "type": "on",
+            "pos": 3625,
+            "layer": 94,
+            "chordFlags": 32,
+            "velocity": 97,
+            "midiNote": 43
+          },
+          {
+            "part": 4,
+            "pad": 7,
+            "type": "off",
+            "pos": 3875,
+            "layer": 94,
+            "chordFlags": 32,
+            "velocity": 110
+          },
+          {
+            "part": 0,
+            "pad": 0,
+            "type": "on",
+            "pos": 1751,
+            "layer": 80,
+            "chordFlags": 0,
+            "velocity": 110
+          },
+          {
+            "part": 0,
+            "pad": 0,
+            "type": "on",
+            "pos": 2001,
+            "layer": 81,
+            "chordFlags": 0,
+            "velocity": 110
+          },
+          {
+            "part": 0,
+            "pad": 0,
+            "type": "on",
+            "pos": 2001,
+            "layer": 82,
+            "chordFlags": 0,
+            "velocity": 110
+          }
         ]
       }
     ]
@@ -686,98 +1356,28 @@
     "target": 3
   },
   "mixer": {
-    "volume": [
-      100,
-      100,
-      100,
-      100,
-      100,
-      100
-    ],
-    "mute": [
-      false,
-      false,
-      false,
-      false,
-      false,
-      false
-    ],
+    "volume": [100, 100, 100, 100, 100, 100],
+    "mute": [false, false, false, false, false, false],
     "scenes": [
       {
         "valid": false,
-        "volume": [
-          100,
-          100,
-          100,
-          100,
-          100,
-          100
-        ],
-        "mute": [
-          false,
-          false,
-          false,
-          false,
-          false,
-          false
-        ]
+        "volume": [100, 100, 100, 100, 100, 100],
+        "mute": [false, false, false, false, false, false]
       },
       {
         "valid": false,
-        "volume": [
-          100,
-          100,
-          100,
-          100,
-          100,
-          100
-        ],
-        "mute": [
-          false,
-          false,
-          false,
-          false,
-          false,
-          false
-        ]
+        "volume": [100, 100, 100, 100, 100, 100],
+        "mute": [false, false, false, false, false, false]
       },
       {
         "valid": false,
-        "volume": [
-          100,
-          100,
-          100,
-          100,
-          100,
-          100
-        ],
-        "mute": [
-          false,
-          false,
-          false,
-          false,
-          false,
-          false
-        ]
+        "volume": [100, 100, 100, 100, 100, 100],
+        "mute": [false, false, false, false, false, false]
       },
       {
         "valid": false,
-        "volume": [
-          100,
-          100,
-          100,
-          100,
-          100,
-          100
-        ],
-        "mute": [
-          false,
-          false,
-          false,
-          false,
-          false,
-          false
-        ]
+        "volume": [100, 100, 100, 100, 100, 100],
+        "mute": [false, false, false, false, false, false]
       }
     ]
   },
@@ -787,12 +1387,12 @@
   },
   "synth": {
     "key": 0,
-    "scale": 3,
-    "tuningCentsX10": 0,
+    "scale": 1,
+    "tuningCentsX10": 39,
     "melody": {
       "source": 0,
       "program": 81,
-      "pad": 8,
+      "pad": 4,
       "octave": 0,
       "pitchBendRange": 0,
       "volume": 85,
@@ -801,7 +1401,7 @@
     "chord": {
       "source": 3,
       "program": 84,
-      "pad": 8,
+      "pad": 4,
       "octave": 1,
       "volume": 45,
       "file": "builtin:Saw Lead",
@@ -827,7 +1427,7 @@
     "bass": {
       "source": 0,
       "program": 38,
-      "pad": 8,
+      "pad": 4,
       "octave": 0,
       "pitchBendRange": 0,
       "volume": 80

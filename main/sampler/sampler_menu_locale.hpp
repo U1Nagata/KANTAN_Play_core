@@ -79,6 +79,7 @@ static constexpr const sampler_menu_translation_t sampler_menu_translations[] = 
   { "Add Blank Loop", "空のループを追加" },
   { "Save as Beat", "ビートとして保存" },
   { "Set as Pattern", "パターンに設定" },
+  { "Delete Pattern", "パターンを削除" },
   { "Select Beat", "ビート選択" },
   { "Select Kit", "キット選択" },
   { "Pattern", "パターン" },

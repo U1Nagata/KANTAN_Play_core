@@ -80,6 +80,14 @@ void update_loop_layer_sequence() {
   }
 }
 void save_resume_kit() {}
+${functionBody('static void append_bass_pattern_notes(')}
+bool load_builtin_beat_sounds() { return true; }
+bool loop_record_enabled = false;
+namespace beat_pool_t { void clear() {} }
+${source.slice(source.indexOf('struct builtin_beat_pattern_t'), source.indexOf('static constexpr uint8_t beat_velocity_default'))}
+${source.slice(source.indexOf('struct beat_pattern_hit_t'), start)}
+${source.slice(source.indexOf('static constexpr beat_pattern_hit_t builtin_pattern_pop'), source.indexOf('static uint8_t builtin_beat_pattern_index'))}
+${functionBody('static bool load_builtin_beat_pattern(uint8_t preset, size_t retained_events)\n{')}
 ${functionBody('static bool load_midi_beat_file(const char* path, const char* display_name,\n                                uint8_t start_note, bool* skipped_notes, int bass_channel,')}
 ${functionBody('static void clear_rec_data(void)\n{')}
 bool loop_service_busy = false, loop_playing = false, session_state_save_pending = false;
@@ -105,6 +113,13 @@ uint32_t loop_repeat_grid_pos_ms(uint32_t i, uint32_t ms, uint32_t steps, bool, 
 }
 ${source.slice(source.indexOf('static constexpr uint8_t bass_root_flag'), source.indexOf(';', source.indexOf('static constexpr uint8_t bass_default_strengths')) + 1)}
 ${functionBody('static uint32_t bass_default_gate(')}
+enum class menu_action_t { none, bass_set_pattern, bass_delete_pattern };
+int bass_phrase_voice = -1;
+uint8_t bass_imported_root_note = 0xff;
+uint16_t synth_sounding_layer[3][12] = {}, bass_phrase_layer = 0;
+void release_synth_trigger(performance_page_t, uint8_t, int) {}
+${functionBody('static bool confirm_bass_pattern(')}
+${functionBody('static void delete_bass_pattern()\n{')}
 ${functionBody('static void set_bass_pattern()\n{')}
 void check_set_pattern() {
   constexpr auto bass = performance_page_t::bass;
@@ -145,6 +160,25 @@ void check_set_pattern() {
   set_bass_pattern();
   assert(!bass_free && loop_events.size() == 2);
   assert(loop_events.front().midi_note == 42 && loop_events.back().pos_ms == 150);
+  loop_events.emplace_back(drum, 1, on, 0, 0);
+  loop_events.emplace_back(bass, 2, on, 125, 20);
+  loop_events.emplace_back(bass, 2, off, 220, 20);
+  loop_events.emplace_back(bass, 1, on, 100, 21, bass_root_flag);
+  loop_events.emplace_back(bass, 1, on, 500, 22, bass_fill_flag);
+  delete_bass_pattern();
+  assert(status.find("DELETE") != std::string::npos && loop_events.size() == 7);
+  ++current_loop_section;
+  delete_bass_pattern();
+  assert(status.find("DELETE") != std::string::npos && loop_events.size() == 7);
+  loop_playing = true;
+  delete_bass_pattern();
+  assert(status == "Bass pattern deleted" && session_state_save_pending && !bass_free);
+  assert(loop_events.size() == 5 && loop_events[0].page == drum);
+  assert(loop_events[1].layer == 20 && loop_events[2].layer == 20);
+  assert(loop_events[3].chord_flags == bass_root_flag && loop_events[4].chord_flags == bass_fill_flag);
+  delete_bass_pattern();
+  assert(status == "No Bass pattern" && loop_events.size() == 5);
+  loop_playing = false;
   loop_events.assign(loop_event_max - 1, {drum, 0, on, 0, 0});
   loop_events.emplace_back(bass, 1, on, 150, 18);
   bass_free = true;
@@ -197,6 +231,32 @@ int main() {
   assert(loop_events.size() == 12);
   assert(std::count_if(loop_events.begin(), loop_events.end(), is_bass_pattern_event) == 8);
   check_set_pattern();
+  for (uint8_t preset = 0; preset < beat_preset_count; ++preset) {
+    parsed_beat_pattern_t phrase;
+    assert(parse_builtin_beat_pattern(preset, &phrase) && !phrase.bass_notes.empty());
+    for (uint8_t repeats : {1, 2, 4}) {
+      beat_format = beat_format_t::pattern;
+      audio_beat.loop_repeats = repeats;
+      bass_free = true;
+      assert(load_builtin_beat_pattern(preset, 0) && !bass_free);
+      assert(loop_events.size() == repeats * (phrase.events.size() + 2 * phrase.bass_notes.size()));
+      assert(loop_events.size() <= loop_event_max);
+      assert(std::count_if(loop_events.begin(), loop_events.end(), is_bass_pattern_event)
+             == repeats * phrase.bass_notes.size() * 2);
+    }
+    if (preset == beat_preset_four_on_floor) {
+      assert(phrase.events.size() == 8 && phrase.bass_notes.size() == 8);
+      const int ticks[] = {0, 8, 40, 52};
+      const int gates[] = {7, 3, 3, 11};
+      for (int i = 0; i < 8; ++i) {
+        const auto& note = phrase.bass_notes[i];
+        const auto bar = phrase.length_ms / 2;
+        assert(phrase.events[i].order == 0 && phrase.events[i].pos_ms == i * bar / 4);
+        assert(note.start_ms == (i/4)*bar + ticks[i%4]*bar/64);
+        assert(note.end_ms == (i/4)*bar + (ticks[i%4]+gates[i%4])*bar/64);
+      }
+    }
+  }
 }`;
   const dir = mkdtempSync(join(tmpdir(), 'midi-beat-test-'));
   try {

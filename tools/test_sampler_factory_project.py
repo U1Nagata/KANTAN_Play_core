@@ -20,7 +20,11 @@ def main():
     assert project["synth"]["chord"]["file"] == "builtin:Saw Lead"
     pads = project["samples"]
     assert [p["internalPad"] for p in pads] == [0, 1, 4, 5, 6, 7, 8, 9, 10, 11]
-    assert sum(p.get("beatSyncEnabled", False) for p in pads) == 5
+    assert {p["name"] for p in pads if p.get("beatSyncEnabled")} == {
+        "Rep_Hat", "Fx_05.wav", "Fall_01.wav", "Fall_02.wav"}
+    assert [p["name"] for p in pads] == [
+        "AIR HORN", "Rep_Hat", "Fx_05.wav", "Fall_01.wav", "Beep_01.wav",
+        "Beep_02.wav", "VOICE 1", "VOICE 2", "VOICE 3", "Fall_02.wav"]
     drums = sorted(project["beat"]["pads"], key=lambda p: (2 - p["internalPad"] // 4, p["internalPad"] % 4))
     kit = re.search(r'dance_beat_sounds\[def::pad::pad_count\] = \{(.*?)\};', APP, re.S)[1]
     assert re.findall(r'\{ "(.*?)", 256 \}', kit) == [p["name"] for p in drums]
@@ -44,7 +48,9 @@ def main():
         assert pad["file"] == "builtin:" + name
         assert f'"{name}"' in LIBRARY
         if name not in ("AIR HORN", "VOICE 1", "VOICE 2", "VOICE 3", "VOICE 4"):
-            assert frames[name] == pad["end"]
+            assert 0 <= pad["start"] < pad["end"] <= frames[name]
+            if pad in drums:
+                assert pad["end"] == frames[name]
     assert not any(f'"{name}"' in LIBRARY for name in ("CAT", "SHEEP", "GUNSHOT"))
     assert "load_factory_document(true)" in APP and "load_factory_document(false)" in APP
     assert '"LOAD? OK AGAIN", 3200, true' in APP

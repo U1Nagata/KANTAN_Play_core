@@ -70,6 +70,7 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
       })),
       builtinBackgrounds:[],
       builtinBeatPatterns:[
+        {name:'FOUR ON FLOOR',file:'pattern:FOUR ON FLOOR'},
         {name:'DISCO',file:'pattern:DISCO'},
         {name:'POP',file:'pattern:POP'},{name:'ROCK',file:'pattern:ROCK'},
         {name:'HOUSE',file:'pattern:HOUSE'},{name:'HIP HOP',file:'pattern:HIP HOP'},

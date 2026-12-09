@@ -63,7 +63,7 @@
 - `Audio Beat`: WAV/MP3を専用PCMへ読み込み、その長さをLoop基準にする
 - `Pattern Beat`: 12個の短いBeat音源と、どのPadをいつ鳴らすかを示すBeat Patternを組み合わせる
 - Audio BeatとPattern Beatは排他的。新しいBeatを選ぶと、以前の形式の音源とBeatイベントを停止・解放する
-- 組み込みPatternは `DISCO / POP / ROCK / HOUSE / HIP HOP / BREAK / FUNK / REGGAE`。同じ内蔵Beatサンプルを共有し、イベントとLoop長だけを切り替える
+- 組み込みPatternは `FOUR ON FLOOR / DISCO / POP / ROCK / HOUSE / HIP HOP / BREAK / FUNK / REGGAE`。各プリセットに専用Bassパターンを収録。FOUR ON FLOORはキックのみの4つ打ち
 - Pattern Beatの `Select Kit` は `Acoustic` / `Dance` / `Chiptune` を選べる。Pattern、テンポ、Loop長は維持したままBeat専用の12 Pad音色だけを切り替える
 - Acoustic Kitは、Kick / Snare / Rim / Clap / Low-Mid-High Tom / Closed Hat / Shaker / Crash / Ride / Open Hatを用いる。Crash/Rideは内蔵用に短尺mono化し、Pattern Beatの2秒上限内で扱う
 - Dance KitはKANTAN_01の12音を32 kHzの4ビットIMA ADPCMで内蔵し、読み込み時に16ビットmono PCMへ展開する。Pad 5はExplosion、Pad 9はParc_Electro01。SamplerのRep_HatとFX 4音も同方式で48 kHz・元BPM 120を保持する
@@ -613,14 +613,14 @@ Fn:
 機能Pad:
 
 - Pad 1 `Chop`: Chopページを開く
-- Pad 2 `Choke`: Sample Pad間のChokeを選択／切り替え
-- Pad 3 `Beat`: Beat Anchorを選択する。Preview中に押すと現在位置を設定し、停止中はENC2 / ENC3で1ms単位に微調整する。Anchorより左へ回すとOff。同じPadをもう一度押してもOn / Offを切り替えられる
+- Pad 2 `Synth`: Attackを残し、波形途中をSustain LoopしてReleaseさせる音作りページへ移動
+- Pad 3 `Time`: Beat Point、Beat Sync、Chop Sliceの境界を編集するページを開く。Pad 1〜3には、各ページを開けるときだけラベル右下に二重矢印を表示する
 - Pad 4（ゴミ箱アイコン）: 2回押して削除し、EDIT終了
 - Pad 5 `Hold`: 1回目は選択のみ。選択中にENC2を正方向へ回すとOn、逆方向へ回すとOff。同じPadをもう一度押してもOn/Offを切り替えられる
 - Pad 6 `Rep`: Repeat方式を選択。`None / Whole Sample / 8 / 4 / 2 / 1 / 0.5`。Whole SampleはBeatやNote Gridに同期せず、編集済みのStart/End範囲をオーディオボイス内で連続再生する
 - Pad 7 `Rev`: 1回目は選択のみ。選択中にENC2を正方向へ回すとOn、逆方向へ回すとOff。同じPadをもう一度押してもOn/Offを切り替えられる
+- Pad 8 `Choke`: Sample Pad間のChokeを選択／切り替え
 - Pad 9〜12: `Start / End / Vol / Pitch` を選択
-- Pad 8 `Synth`: Attackを残し、波形途中をSustain LoopしてReleaseさせる音作りページへ移動
 - Beat Anchorは黄系の縦線と上向きマーカーで表示する。Reverse中は位置を暗色で残すが同期には使わず、ReverseをOffにすると再び有効になる
 
 Chopページ:

@@ -42,6 +42,7 @@ metadata = block(
 )
 presets = re.findall(r'\{\s*"([^"]+)"\s*,\s*"[^"]+"\s*,\s*(\d+)\s*\}', metadata)
 expected = [
+    ("FOUR ON FLOOR", "120"),
     ("DISCO", "116"),
     ("POP", "100"),
     ("ROCK", "120"),
@@ -56,6 +57,9 @@ assert presets == expected, f"unexpected preset order or tempo: {presets}"
 for token, _bpm in presets:
     slug = token.lower().replace(" ", "")
     base = hits(f"pattern_{slug}")
+    if token == "FOUR ON FLOOR":
+        assert [(pad, tick) for pad, tick, _ in base] == [(0, 0), (0, 16), (0, 32), (0, 48)]
+        continue
     fill = hits(f"fill_{slug}")
     assert base, f"{token}: empty pattern"
     assert any(order == 0 for order, _tick, _velocity in base), f"{token}: no Kick"
@@ -131,5 +135,5 @@ assert "beat_pad_overlap" not in midi_load
 assert "play_menu_pattern_preview(pending_beat_path, midi_beat_start_notes[menu_cursor])" in SOURCE
 assert "if (!builtin_pattern && !has_sample) { continue; }" in SOURCE
 
-print("PASS: 8 simple Beat presets, fixed Crash/Ride roles, legacy migration, and DISCO defaults")
+print("PASS: 9 Beat presets, fixed Crash/Ride roles, legacy migration, and DISCO defaults")
 print("PASS: MIDI Beat import retains pad assignments and MIDI preview skips empty pads")

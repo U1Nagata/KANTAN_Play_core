@@ -37,14 +37,18 @@ for label in ('label = "Atk";', 'label = "Rel";', 'label = "Tune";', 'label = "S
     assert label in draw
 
 assert 'label = "Back";' not in draw
-assert "case 8:" not in handler.split("if (edit_synth_page) {", 1)[1].split("if (loop_playing && number", 1)[0]
+assert "case 8:" not in handler.split("if (edit_synth_page) {", 1)[1].split("if (loop_playing && sample_edit_requires_stopped_loop", 1)[0]
 assert '(edit_timing_page || edit_synth_page) ? "BACK" : "EXIT"' in APP
 assert "else if ((edit_timing_page || edit_synth_page) && fn == 2)" in APP
 
 assert 'case 3:\n      label = "Time";' in draw
 assert 'label = "Point";' in draw
 assert 'd.drawString(number == 3 ? "Beat"' in draw
-assert 'case 8:\n      label = "Synth";' in draw
+assert 'case 2:\n      label = "Synth";' in draw
+assert 'case 8:\n      label = "Choke";' in draw
+root_actions = handler.split("if (loop_playing && sample_edit_requires_stopped_loop", 1)[1]
+assert "edit_synth_page = true;" in root_actions.split("case 2:", 1)[1].split("case 3:", 1)[0]
+assert "slot.choke_enabled = !slot.choke_enabled;" in root_actions.split("case 8:", 1)[1].split("case 9:", 1)[0]
 timing_handler = handler.split("if (edit_timing_page)", 1)[1].split("if (chop_edit_control_locked", 1)[0]
 assert "mark_edit_beat_anchor_from_preview()" in timing_handler
 assert "edit_param = 14;" in timing_handler

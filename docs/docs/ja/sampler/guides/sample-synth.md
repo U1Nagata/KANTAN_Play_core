@@ -15,11 +15,11 @@
 1. 単音のサンプルをサンプラーパッドへ追加します
 2. `SAMPLER`の`SOUND`モードで、そのパッドを2回短く押してEditへ入ります
 3. Start / End、Volume、Pitchを必要に応じて調整します
-4. P8 `Synth`を押します
+4. P2 `Synth`を押します
 
 [サンプルを編集する](../tutorials/edit-sample.md){ .md-button }
 
-<!-- IMAGE SYNTH-01: Sample Edit画面からP8 Synthを選べることが分かる状態。 -->
+<!-- IMAGE SYNTH-01: Sample Edit画面からP2 Synthを選べることが分かる状態。 -->
 
 ## 2. Sustainを試す
 
