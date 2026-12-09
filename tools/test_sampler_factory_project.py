@@ -17,7 +17,13 @@ def main():
     assert not re.search(r'/sampler/', json.dumps(project))
     assert project["beat"]["drumKit"] == "dance"
     assert project["beat"]["tempoBpmX2"] == 240
-    assert project["synth"]["chord"]["file"] == "builtin:Saw Lead"
+    section = project["loop"]["sections"][project["loop"]["activeSection"]]
+    assert project["loop"]["lengthMs"] == section["timing"]["lengthMs"] == 4000
+    assert project["beat"]["baseLengthMs"] == section["pattern"]["baseLengthMs"] == 4000
+    assert section["pattern"]["tempoBpmX2"] == 240
+    assert all(0 <= event["pos"] < 4000 for event in section["events"])
+    assert project["synth"]["chord"]["source"] == 0
+    assert project["synth"]["chord"]["program"] == 62
     pads = project["samples"]
     assert [p["internalPad"] for p in pads] == [0, 1, 4, 5, 6, 7, 8, 9, 10, 11]
     assert {p["name"] for p in pads if p.get("beatSyncEnabled")} == {
@@ -25,10 +31,13 @@ def main():
     assert [p["name"] for p in pads] == [
         "AIR HORN", "Rep_Hat", "Fx_05.wav", "Fall_01.wav", "Beep_01.wav",
         "Beep_02.wav", "VOICE 1", "VOICE 2", "VOICE 3", "Fall_02.wav"]
+    voice1 = next(p for p in pads if p["internalPad"] == 8)  # Physical P1
+    assert voice1["file"] == "builtin:VOICE 1" and voice1["beatAnchorEnabled"]
+    assert voice1["start"] <= voice1["beatAnchorFrame"] == 1824 < voice1["end"] and not voice1["reverse"]
     drums = sorted(project["beat"]["pads"], key=lambda p: (2 - p["internalPad"] // 4, p["internalPad"] % 4))
     kit = re.search(r'dance_beat_sounds\[def::pad::pad_count\] = \{(.*?)\};', APP, re.S)[1]
     assert re.findall(r'\{ "(.*?)", 256 \}', kit) == [p["name"] for p in drums]
-    assert all(p["overlap"] for p in drums)
+    assert {p["name"] for p in drums if not p["overlap"]} == {"Hat-C_Electro", "Hat-O_Electro"}
     packed = {}
     for asset in ASSETS.glob("*.ima"):
         data = asset.read_bytes()

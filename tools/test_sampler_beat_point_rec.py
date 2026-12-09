@@ -15,6 +15,7 @@ harness = r"""
 struct sample_slot_t {
   uint32_t beat_anchor_frame = 2920, sample_rate = 48000;
   bool hold_enabled = false, loop_enabled = false;
+  uint32_t playFrames() const { return 12000; }
   bool isValid() const { return true; }
   bool beatAnchorValid() const { return true; }
   uint32_t playStart() const { return 1000; }
@@ -71,12 +72,51 @@ void push_loop_event(uint8_t p,loop_event_type_t t,uint32_t at,uint16_t l) {
 """
 harness += record + "\n"
 harness += r"""
+enum class performance_page_t { sample, chord };
+performance_page_t pad_repeat_page[1] = {performance_page_t::sample};
+uint32_t pad_repeat_next_msec[1], pad_repeat_start_msec[1];
+uint16_t pad_repeat_last_layer[1];
+bool performance_pad_has_sound(performance_page_t, uint8_t) { return true; }
+void release_other_chord_roots(uint8_t) {}
+void trigger_synth_pad(performance_page_t,uint8_t,int,bool) { assert(false); }
+uint8_t chord_flags_from_pressed() { return 0; }
+void push_loop_event(performance_page_t,uint8_t p,loop_event_type_t t,uint32_t at,uint16_t l,uint8_t) {
+  push_loop_event(p,t,at,l);
+}
+"""
+for signature in ("static void schedule_pad_repeat(", "static void trigger_pad_repeat(",
+                  "static void loop_record_pad_repeat("):
+    harness += function(source, signature) + "\n"
+
+harness += r"""
 uint32_t tap(uint32_t press, uint32_t age, uint16_t layer) {
   current_pos = (press + age) % loop_length_msec;
   return play_beat_point_pad(0, press, layer);
 }
 int main() {
   auto& slot = sampler_pool_t::slot[0];
+  const auto page = performance_page_t::sample;
+  // KANTAN_01 VOICE 1. The press sounds at the anchor; subsequent pulses
+  // sound before their recorded beat, including the loop head and half-grid.
+  slot.sample_rate = 32000;
+  slot.beat_anchor_frame = slot.playStart() + 1824;
+  trigger_pad_repeat(page, 0, 0);
+  assert(frame == 1824);
+  for (uint32_t gap : {12u, 57u, 108u, 216u}) {
+    const uint32_t previous = 2000-gap;
+    schedule_pad_repeat(0, previous, gap);
+    const uint32_t start = pad_repeat_start_msec[0];
+    assert(previous < start && start <= 2000 && pad_repeat_next_msec[0] == 2000);
+    for (uint32_t tick=start; tick<=2000; ++tick) {
+      trigger_pad_repeat(page, 0, 2000-tick);
+      assert(frame + (2000-tick)*32 == 1824);
+      loop_record_pad_repeat(page, 0, tick, true, 0, 2000-tick);
+      assert(loop_events.back().at == 0 && frame + (2000-tick)*32 == 1824);
+    }
+  }
+  loop_events.clear();
+  slot.sample_rate = 48000;
+  slot.beat_anchor_frame = slot.playStart() + 1920;
   assert(tap(1015, 0, 1) == 1000 && frame == 1920);
   assert(tap(1026, 0, 2) == 1063 && frame == 3 * 48);
   assert(!loop_deferred_live_pad[0] && sample_sounding_layer[0] == 2);

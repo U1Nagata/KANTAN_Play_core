@@ -44,11 +44,11 @@
       "baseNote": 60,
       "baseNoteAuto": true,
       "synthLoopStart": 0,
-      "synthLoopEnd": 0,
-      "synthLoopCrossfade": 0,
-      "synthSustainMode": 1,
+      "synthLoopEnd": 24000,
+      "synthLoopCrossfade": 384,
+      "synthSustainMode": 2,
       "synthAttackMs": 0,
-      "synthReleaseMs": 120,
+      "synthReleaseMs": 500,
       "synthDelay100us": 0,
       "synthHoldMs": 0,
       "synthDecayMs": 0,
@@ -140,22 +140,22 @@
       "baseNote": 79,
       "baseNoteAuto": true,
       "synthLoopStart": 0,
-      "synthLoopEnd": 0,
-      "synthLoopCrossfade": 0,
-      "synthSustainMode": 1,
+      "synthLoopEnd": 6658,
+      "synthLoopCrossfade": 384,
+      "synthSustainMode": 2,
       "synthAttackMs": 0,
-      "synthReleaseMs": 120,
+      "synthReleaseMs": 500,
       "synthDelay100us": 0,
       "synthHoldMs": 0,
       "synthDecayMs": 0,
       "synthSustainLevelQ15": 32768,
       "synthTuneCents": 0,
       "reverse": false,
-      "hold": false,
+      "hold": true,
       "choke": false,
-      "loop": false,
+      "loop": true,
       "loopWholeSample": false,
-      "loopGridHalfSteps": 8,
+      "loopGridHalfSteps": 1,
       "beatAnchorEnabled": false,
       "beatAnchorFrame": 0
     },
@@ -170,22 +170,22 @@
       "baseNote": 68,
       "baseNoteAuto": true,
       "synthLoopStart": 0,
-      "synthLoopEnd": 0,
-      "synthLoopCrossfade": 0,
-      "synthSustainMode": 1,
+      "synthLoopEnd": 5697,
+      "synthLoopCrossfade": 384,
+      "synthSustainMode": 2,
       "synthAttackMs": 0,
-      "synthReleaseMs": 120,
+      "synthReleaseMs": 500,
       "synthDelay100us": 0,
       "synthHoldMs": 0,
       "synthDecayMs": 0,
       "synthSustainLevelQ15": 32768,
       "synthTuneCents": 0,
       "reverse": false,
-      "hold": false,
+      "hold": true,
       "choke": false,
-      "loop": false,
+      "loop": true,
       "loopWholeSample": false,
-      "loopGridHalfSteps": 8,
+      "loopGridHalfSteps": 1,
       "beatAnchorEnabled": false,
       "beatAnchorFrame": 0
     },
@@ -217,7 +217,7 @@
       "loopWholeSample": false,
       "loopGridHalfSteps": 8,
       "beatAnchorEnabled": true,
-      "beatAnchorFrame": 0
+      "beatAnchorFrame": 1824
     },
     {
       "internalPad": 9,
@@ -381,12 +381,12 @@
         "file": "builtin:Hat-O_Electro",
         "volume": 256,
         "pitch": 256,
-        "overlap": true,
+        "overlap": false,
         "start": 0,
         "end": 13761,
         "reverse": false,
         "hold": false,
-        "choke": false,
+        "choke": true,
         "loop": false,
         "loopWholeSample": false,
         "loopGridHalfSteps": 8
@@ -449,12 +449,12 @@
         "file": "builtin:Hat-C_Electro",
         "volume": 256,
         "pitch": 256,
-        "overlap": true,
+        "overlap": false,
         "start": 0,
         "end": 3249,
         "reverse": false,
         "hold": false,
-        "choke": false,
+        "choke": true,
         "loop": false,
         "loopWholeSample": false,
         "loopGridHalfSteps": 8
@@ -582,11 +582,11 @@
             "pos": 0,
             "layer": 0,
             "chordFlags": 0,
-            "velocity": 119
+            "velocity": 87
           },
           {
             "part": 3,
-            "pad": 2,
+            "pad": 3,
             "type": "on",
             "pos": 0,
             "layer": 0,
@@ -597,16 +597,16 @@
             "part": 3,
             "pad": 7,
             "type": "on",
-            "pos": 125,
+            "pos": 118,
             "layer": 0,
             "chordFlags": 0,
-            "velocity": 89
+            "velocity": 66
           },
           {
             "part": 3,
-            "pad": 2,
+            "pad": 3,
             "type": "on",
-            "pos": 125,
+            "pos": 118,
             "layer": 0,
             "chordFlags": 0,
             "velocity": 14
@@ -615,16 +615,16 @@
             "part": 3,
             "pad": 7,
             "type": "on",
-            "pos": 250,
+            "pos": 255,
             "layer": 0,
             "chordFlags": 0,
             "velocity": 87
           },
           {
             "part": 3,
-            "pad": 2,
+            "pad": 3,
             "type": "on",
-            "pos": 250,
+            "pos": 255,
             "layer": 0,
             "chordFlags": 0,
             "velocity": 89
@@ -633,16 +633,16 @@
             "part": 3,
             "pad": 7,
             "type": "on",
-            "pos": 375,
+            "pos": 373,
             "layer": 0,
             "chordFlags": 0,
-            "velocity": 119
+            "velocity": 87
           },
           {
             "part": 3,
-            "pad": 2,
+            "pad": 3,
             "type": "on",
-            "pos": 375,
+            "pos": 373,
             "layer": 0,
             "chordFlags": 0,
             "velocity": 53
@@ -651,34 +651,34 @@
             "part": 3,
             "pad": 8,
             "type": "on",
-            "pos": 500,
+            "pos": 492,
             "layer": 0,
             "chordFlags": 0,
             "velocity": 89
           },
           {
             "part": 3,
-            "pad": 2,
+            "pad": 3,
             "type": "on",
-            "pos": 500,
+            "pos": 492,
             "layer": 0,
             "chordFlags": 0,
             "velocity": 20
           },
           {
             "part": 3,
-            "pad": 2,
+            "pad": 3,
             "type": "on",
-            "pos": 625,
+            "pos": 628,
             "layer": 0,
             "chordFlags": 0,
             "velocity": 14
           },
           {
             "part": 3,
-            "pad": 2,
+            "pad": 3,
             "type": "on",
-            "pos": 750,
+            "pos": 746,
             "layer": 0,
             "chordFlags": 0,
             "velocity": 89
@@ -687,16 +687,16 @@
             "part": 3,
             "pad": 7,
             "type": "on",
-            "pos": 875,
+            "pos": 876,
             "layer": 0,
             "chordFlags": 0,
             "velocity": 110
           },
           {
             "part": 3,
-            "pad": 2,
+            "pad": 3,
             "type": "on",
-            "pos": 875,
+            "pos": 876,
             "layer": 0,
             "chordFlags": 0,
             "velocity": 53
@@ -705,16 +705,16 @@
             "part": 3,
             "pad": 8,
             "type": "on",
-            "pos": 1000,
+            "pos": 1002,
             "layer": 0,
             "chordFlags": 0,
             "velocity": 89
           },
           {
             "part": 3,
-            "pad": 2,
+            "pad": 3,
             "type": "on",
-            "pos": 1000,
+            "pos": 1002,
             "layer": 0,
             "chordFlags": 0,
             "velocity": 20
@@ -723,16 +723,16 @@
             "part": 3,
             "pad": 7,
             "type": "on",
-            "pos": 1125,
+            "pos": 1121,
             "layer": 0,
             "chordFlags": 0,
             "velocity": 89
           },
           {
             "part": 3,
-            "pad": 2,
+            "pad": 3,
             "type": "on",
-            "pos": 1125,
+            "pos": 1121,
             "layer": 0,
             "chordFlags": 0,
             "velocity": 14
@@ -748,7 +748,7 @@
           },
           {
             "part": 3,
-            "pad": 2,
+            "pad": 3,
             "type": "on",
             "pos": 1250,
             "layer": 0,
@@ -766,7 +766,7 @@
           },
           {
             "part": 3,
-            "pad": 2,
+            "pad": 3,
             "type": "on",
             "pos": 1375,
             "layer": 0,
@@ -777,34 +777,7 @@
             "part": 3,
             "pad": 8,
             "type": "on",
-            "pos": 1500,
-            "layer": 0,
-            "chordFlags": 0,
-            "velocity": 89
-          },
-          {
-            "part": 3,
-            "pad": 2,
-            "type": "on",
-            "pos": 1500,
-            "layer": 0,
-            "chordFlags": 0,
-            "velocity": 20
-          },
-          {
-            "part": 3,
-            "pad": 2,
-            "type": "on",
-            "pos": 1625,
-            "layer": 0,
-            "chordFlags": 0,
-            "velocity": 14
-          },
-          {
-            "part": 3,
-            "pad": 2,
-            "type": "on",
-            "pos": 1750,
+            "pos": 1494,
             "layer": 0,
             "chordFlags": 0,
             "velocity": 89
@@ -813,25 +786,52 @@
             "part": 3,
             "pad": 3,
             "type": "on",
-            "pos": 1750,
+            "pos": 1494,
             "layer": 0,
             "chordFlags": 0,
-            "velocity": 91
+            "velocity": 20
+          },
+          {
+            "part": 3,
+            "pad": 3,
+            "type": "on",
+            "pos": 1623,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 14
+          },
+          {
+            "part": 3,
+            "pad": 11,
+            "type": "on",
+            "pos": 1749,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 61
+          },
+          {
+            "part": 3,
+            "pad": 3,
+            "type": "on",
+            "pos": 1749,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 89
           },
           {
             "part": 3,
             "pad": 7,
             "type": "on",
-            "pos": 1875,
+            "pos": 1878,
             "layer": 0,
             "chordFlags": 0,
             "velocity": 108
           },
           {
             "part": 3,
-            "pad": 2,
+            "pad": 3,
             "type": "on",
-            "pos": 1875,
+            "pos": 1878,
             "layer": 0,
             "chordFlags": 0,
             "velocity": 53
@@ -840,16 +840,16 @@
             "part": 3,
             "pad": 8,
             "type": "on",
-            "pos": 2000,
+            "pos": 2004,
             "layer": 0,
             "chordFlags": 0,
             "velocity": 89
           },
           {
             "part": 3,
-            "pad": 2,
+            "pad": 3,
             "type": "on",
-            "pos": 2000,
+            "pos": 2004,
             "layer": 0,
             "chordFlags": 0,
             "velocity": 20
@@ -858,34 +858,34 @@
             "part": 3,
             "pad": 7,
             "type": "on",
-            "pos": 2125,
+            "pos": 2122,
             "layer": 0,
             "chordFlags": 0,
             "velocity": 89
           },
           {
             "part": 3,
-            "pad": 2,
+            "pad": 3,
             "type": "on",
-            "pos": 2125,
+            "pos": 2122,
             "layer": 0,
             "chordFlags": 0,
             "velocity": 14
           },
           {
             "part": 3,
-            "pad": 2,
+            "pad": 3,
             "type": "on",
-            "pos": 2250,
+            "pos": 2251,
             "layer": 0,
             "chordFlags": 0,
             "velocity": 89
           },
           {
             "part": 3,
-            "pad": 2,
+            "pad": 3,
             "type": "on",
-            "pos": 2375,
+            "pos": 2377,
             "layer": 0,
             "chordFlags": 0,
             "velocity": 53
@@ -894,16 +894,16 @@
             "part": 3,
             "pad": 8,
             "type": "on",
-            "pos": 2500,
+            "pos": 2506,
             "layer": 0,
             "chordFlags": 0,
             "velocity": 89
           },
           {
             "part": 3,
-            "pad": 2,
+            "pad": 3,
             "type": "on",
-            "pos": 2500,
+            "pos": 2506,
             "layer": 0,
             "chordFlags": 0,
             "velocity": 20
@@ -919,7 +919,7 @@
           },
           {
             "part": 3,
-            "pad": 2,
+            "pad": 3,
             "type": "on",
             "pos": 2625,
             "layer": 0,
@@ -928,7 +928,7 @@
           },
           {
             "part": 3,
-            "pad": 2,
+            "pad": 3,
             "type": "on",
             "pos": 2750,
             "layer": 0,
@@ -939,16 +939,16 @@
             "part": 3,
             "pad": 7,
             "type": "on",
-            "pos": 2875,
+            "pos": 2879,
             "layer": 0,
             "chordFlags": 0,
             "velocity": 112
           },
           {
             "part": 3,
-            "pad": 2,
+            "pad": 3,
             "type": "on",
-            "pos": 2875,
+            "pos": 2879,
             "layer": 0,
             "chordFlags": 0,
             "velocity": 53
@@ -957,79 +957,52 @@
             "part": 3,
             "pad": 8,
             "type": "on",
-            "pos": 3000,
+            "pos": 2998,
             "layer": 0,
             "chordFlags": 0,
             "velocity": 89
           },
           {
             "part": 3,
-            "pad": 0,
+            "pad": 3,
             "type": "on",
-            "pos": 3000,
-            "layer": 0,
-            "chordFlags": 0,
-            "velocity": 102
-          },
-          {
-            "part": 3,
-            "pad": 2,
-            "type": "on",
-            "pos": 3000,
+            "pos": 2998,
             "layer": 0,
             "chordFlags": 0,
             "velocity": 20
           },
           {
             "part": 3,
-            "pad": 1,
+            "pad": 3,
             "type": "on",
-            "pos": 3125,
-            "layer": 0,
-            "chordFlags": 0,
-            "velocity": 102
-          },
-          {
-            "part": 3,
-            "pad": 2,
-            "type": "on",
-            "pos": 3125,
+            "pos": 3124,
             "layer": 0,
             "chordFlags": 0,
             "velocity": 14
           },
           {
             "part": 3,
-            "pad": 2,
+            "pad": 3,
             "type": "on",
-            "pos": 3250,
+            "pos": 3254,
             "layer": 0,
             "chordFlags": 0,
-            "velocity": 102
+            "velocity": 89
           },
           {
             "part": 3,
-            "pad": 2,
+            "pad": 3,
             "type": "on",
-            "pos": 3375,
+            "pos": 3372,
             "layer": 0,
             "chordFlags": 0,
             "velocity": 53
           },
           {
             "part": 3,
-            "pad": 3,
-            "type": "on",
-            "pos": 3375,
-            "layer": 0,
-            "chordFlags": 0,
-            "velocity": 102
-          },
-          {
-            "part": 3,
             "pad": 8,
             "type": "on",
-            "pos": 3500,
+            "pos": 3508,
             "layer": 0,
             "chordFlags": 0,
             "velocity": 89
@@ -1038,16 +1011,16 @@
             "part": 3,
             "pad": 7,
             "type": "on",
-            "pos": 3500,
+            "pos": 3508,
             "layer": 0,
             "chordFlags": 0,
             "velocity": 89
           },
           {
             "part": 3,
-            "pad": 2,
+            "pad": 3,
             "type": "on",
-            "pos": 3500,
+            "pos": 3508,
             "layer": 0,
             "chordFlags": 0,
             "velocity": 15
@@ -1056,34 +1029,43 @@
             "part": 3,
             "pad": 8,
             "type": "on",
-            "pos": 3750,
+            "pos": 3745,
             "layer": 0,
             "chordFlags": 0,
             "velocity": 43
           },
           {
             "part": 3,
-            "pad": 2,
+            "pad": 11,
             "type": "on",
-            "pos": 3750,
+            "pos": 3745,
+            "layer": 0,
+            "chordFlags": 0,
+            "velocity": 64
+          },
+          {
+            "part": 3,
+            "pad": 3,
+            "type": "on",
+            "pos": 3745,
             "layer": 0,
             "chordFlags": 0,
             "velocity": 85
           },
           {
             "part": 3,
-            "pad": 3,
+            "pad": 11,
             "type": "on",
-            "pos": 3750,
+            "pos": 3882,
             "layer": 0,
             "chordFlags": 0,
-            "velocity": 97
+            "velocity": 102
           },
           {
             "part": 3,
             "pad": 7,
             "type": "on",
-            "pos": 3875,
+            "pos": 3882,
             "layer": 0,
             "chordFlags": 0,
             "velocity": 49
@@ -1093,7 +1075,7 @@
             "pad": 7,
             "type": "on",
             "pos": 0,
-            "layer": 83,
+            "layer": 97,
             "chordFlags": 32,
             "velocity": 102,
             "midiNote": 43
@@ -1102,8 +1084,8 @@
             "part": 4,
             "pad": 7,
             "type": "off",
-            "pos": 250,
-            "layer": 83,
+            "pos": 255,
+            "layer": 97,
             "chordFlags": 32,
             "velocity": 110
           },
@@ -1111,8 +1093,8 @@
             "part": 4,
             "pad": 7,
             "type": "on",
-            "pos": 250,
-            "layer": 84,
+            "pos": 255,
+            "layer": 98,
             "chordFlags": 32,
             "velocity": 59,
             "midiNote": 43
@@ -1121,8 +1103,8 @@
             "part": 4,
             "pad": 7,
             "type": "off",
-            "pos": 375,
-            "layer": 84,
+            "pos": 373,
+            "layer": 98,
             "chordFlags": 32,
             "velocity": 110
           },
@@ -1130,8 +1112,8 @@
             "part": 4,
             "pad": 7,
             "type": "on",
-            "pos": 375,
-            "layer": 85,
+            "pos": 373,
+            "layer": 99,
             "chordFlags": 32,
             "velocity": 89,
             "midiNote": 43
@@ -1140,8 +1122,8 @@
             "part": 4,
             "pad": 7,
             "type": "off",
-            "pos": 500,
-            "layer": 85,
+            "pos": 492,
+            "layer": 99,
             "chordFlags": 32,
             "velocity": 110
           },
@@ -1149,8 +1131,8 @@
             "part": 4,
             "pad": 7,
             "type": "on",
-            "pos": 500,
-            "layer": 86,
+            "pos": 492,
+            "layer": 100,
             "chordFlags": 32,
             "velocity": 64,
             "midiNote": 43
@@ -1159,8 +1141,8 @@
             "part": 4,
             "pad": 7,
             "type": "off",
-            "pos": 625,
-            "layer": 86,
+            "pos": 628,
+            "layer": 100,
             "chordFlags": 32,
             "velocity": 110
           },
@@ -1168,8 +1150,8 @@
             "part": 4,
             "pad": 7,
             "type": "on",
-            "pos": 625,
-            "layer": 87,
+            "pos": 628,
+            "layer": 101,
             "chordFlags": 32,
             "velocity": 102,
             "midiNote": 43
@@ -1178,8 +1160,8 @@
             "part": 4,
             "pad": 7,
             "type": "off",
-            "pos": 875,
-            "layer": 87,
+            "pos": 876,
+            "layer": 101,
             "chordFlags": 32,
             "velocity": 110
           },
@@ -1187,8 +1169,8 @@
             "part": 4,
             "pad": 7,
             "type": "on",
-            "pos": 875,
-            "layer": 88,
+            "pos": 876,
+            "layer": 102,
             "chordFlags": 32,
             "velocity": 97,
             "midiNote": 43
@@ -1197,8 +1179,8 @@
             "part": 4,
             "pad": 7,
             "type": "off",
-            "pos": 1125,
-            "layer": 88,
+            "pos": 1121,
+            "layer": 102,
             "chordFlags": 32,
             "velocity": 110
           },
@@ -1206,8 +1188,8 @@
             "part": 4,
             "pad": 7,
             "type": "on",
-            "pos": 1750,
-            "layer": 89,
+            "pos": 1749,
+            "layer": 103,
             "chordFlags": 32,
             "velocity": 102,
             "midiNote": 43
@@ -1216,8 +1198,8 @@
             "part": 4,
             "pad": 7,
             "type": "off",
-            "pos": 1875,
-            "layer": 89,
+            "pos": 1878,
+            "layer": 103,
             "chordFlags": 32,
             "velocity": 110
           },
@@ -1225,8 +1207,8 @@
             "part": 4,
             "pad": 7,
             "type": "on",
-            "pos": 1875,
-            "layer": 90,
+            "pos": 1878,
+            "layer": 104,
             "chordFlags": 32,
             "velocity": 102,
             "midiNote": 43
@@ -1235,8 +1217,8 @@
             "part": 4,
             "pad": 7,
             "type": "off",
-            "pos": 2000,
-            "layer": 90,
+            "pos": 2004,
+            "layer": 104,
             "chordFlags": 32,
             "velocity": 110
           },
@@ -1245,7 +1227,7 @@
             "pad": 7,
             "type": "on",
             "pos": 2750,
-            "layer": 91,
+            "layer": 105,
             "chordFlags": 32,
             "velocity": 95,
             "midiNote": 43
@@ -1254,8 +1236,8 @@
             "part": 4,
             "pad": 7,
             "type": "off",
-            "pos": 2875,
-            "layer": 91,
+            "pos": 2879,
+            "layer": 105,
             "chordFlags": 32,
             "velocity": 110
           },
@@ -1263,8 +1245,8 @@
             "part": 4,
             "pad": 7,
             "type": "on",
-            "pos": 2875,
-            "layer": 92,
+            "pos": 2879,
+            "layer": 106,
             "chordFlags": 32,
             "velocity": 76,
             "midiNote": 43
@@ -1273,8 +1255,8 @@
             "part": 4,
             "pad": 7,
             "type": "off",
-            "pos": 3000,
-            "layer": 92,
+            "pos": 2998,
+            "layer": 106,
             "chordFlags": 32,
             "velocity": 110
           },
@@ -1282,8 +1264,8 @@
             "part": 4,
             "pad": 7,
             "type": "on",
-            "pos": 3250,
-            "layer": 93,
+            "pos": 3254,
+            "layer": 107,
             "chordFlags": 32,
             "velocity": 102,
             "midiNote": 43
@@ -1292,8 +1274,8 @@
             "part": 4,
             "pad": 7,
             "type": "off",
-            "pos": 3375,
-            "layer": 93,
+            "pos": 3372,
+            "layer": 107,
             "chordFlags": 32,
             "velocity": 110
           },
@@ -1301,8 +1283,8 @@
             "part": 4,
             "pad": 7,
             "type": "on",
-            "pos": 3625,
-            "layer": 94,
+            "pos": 3627,
+            "layer": 108,
             "chordFlags": 32,
             "velocity": 97,
             "midiNote": 43
@@ -1311,36 +1293,9 @@
             "part": 4,
             "pad": 7,
             "type": "off",
-            "pos": 3875,
-            "layer": 94,
+            "pos": 3882,
+            "layer": 108,
             "chordFlags": 32,
-            "velocity": 110
-          },
-          {
-            "part": 0,
-            "pad": 0,
-            "type": "on",
-            "pos": 1751,
-            "layer": 80,
-            "chordFlags": 0,
-            "velocity": 110
-          },
-          {
-            "part": 0,
-            "pad": 0,
-            "type": "on",
-            "pos": 2001,
-            "layer": 81,
-            "chordFlags": 0,
-            "velocity": 110
-          },
-          {
-            "part": 0,
-            "pad": 0,
-            "type": "on",
-            "pos": 2001,
-            "layer": 82,
-            "chordFlags": 0,
             "velocity": 110
           }
         ]
@@ -1348,11 +1303,11 @@
     ]
   },
   "fx": {
-    "filter": -25,
-    "gater": 50,
-    "crusher": 0,
-    "repeat": 2,
-    "delay": 2,
+    "filter": 15,
+    "gater": 70,
+    "crusher": 65,
+    "repeat": 4,
+    "delay": 3,
     "target": 3
   },
   "mixer": {
@@ -1387,7 +1342,7 @@
   },
   "synth": {
     "key": 0,
-    "scale": 1,
+    "scale": 3,
     "tuningCentsX10": 39,
     "melody": {
       "source": 0,
@@ -1399,38 +1354,19 @@
       "followHarmonyKey": true
     },
     "chord": {
-      "source": 3,
-      "program": 84,
+      "source": 0,
+      "program": 62,
       "pad": 4,
       "octave": 1,
-      "volume": 45,
-      "file": "builtin:Saw Lead",
-      "name": "Saw Lead",
-      "start": 0,
-      "end": 256,
-      "sampleVolume": 41,
-      "samplePitch": 256,
-      "baseNote": 66,
-      "baseNoteAuto": false,
-      "synthLoopStart": 64,
-      "synthLoopEnd": 192,
-      "synthLoopCrossfade": 0,
-      "synthSustainMode": 2,
-      "synthAttackMs": 1,
-      "synthReleaseMs": 50,
-      "synthDelay100us": 10,
-      "synthHoldMs": 1,
-      "synthDecayMs": 1000,
-      "synthSustainLevelQ15": 32768,
-      "synthTuneCents": -19
+      "volume": 70
     },
     "bass": {
       "source": 0,
       "program": 38,
       "pad": 4,
       "octave": 0,
-      "pitchBendRange": 0,
-      "volume": 80
+      "pitchBendRange": 1,
+      "volume": 90
     }
   }
 }

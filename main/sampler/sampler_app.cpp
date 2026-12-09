@@ -1631,6 +1631,7 @@ static constexpr size_t loop_repeat_option_count = sizeof(loop_repeat_half_steps
 static constexpr const char* whole_sample_repeat_label = "Whole Sample";
 enum class pad_repeat_mode_t : uint8_t { none, grid, half_grid };
 static pad_repeat_mode_t pad_repeat_mode = pad_repeat_mode_t::none;
+static uint32_t pad_repeat_start_msec[def::pad::pad_count] = {};
 static uint32_t pad_repeat_next_msec[def::pad::pad_count] = { 0 };
 static uint16_t pad_repeat_active_mask = 0;
 // ループ再生中は実時間ではなくトランスポート上の拍位置を次回発音に使う。
@@ -6190,7 +6191,8 @@ static bool beat_name_is_builtin(const sample_slot_t& slot)
 }
 
 static void draw_beat_pad_name(m5gfx::LovyanGFX& d, const sample_slot_t& slot,
-                               int x, int y, uint32_t foreground, uint32_t background)
+                               int x, int y, uint32_t foreground, uint32_t background,
+                               int max_width = pad_w - 4)
 {
   const bool occupied = beat_format == beat_format_t::pattern && slot.isValid();
   const bool builtin = occupied && beat_name_is_builtin(slot);
@@ -6215,7 +6217,7 @@ static void draw_beat_pad_name(m5gfx::LovyanGFX& d, const sample_slot_t& slot,
   d.setTextColor(foreground, background);
   // Three full-width glyphs can exceed the tile at native size.
   const int width = d.textWidth(label);
-  if (width > pad_w - 4) { d.setTextSize((float)(pad_w - 4) / width); }
+  if (width > max_width) { d.setTextSize((float)max_width / width); }
   d.drawString(label, x, y);
   d.setTextSize(1);
 }
@@ -7494,6 +7496,7 @@ static void draw_pad_content(m5gfx::LovyanGFX& d, int pad, int origin_x = 0, int
     if (active) { d.drawRoundRect(x + 1, y + 1, pad_w - 2, cell_h - 2, 5, frame); }
     return;
   }
+  int hold_label_space = 0;
   if (current_page != performance_page_t::sample
    && current_mode != sampler_mode_t::mode_sound) {
     const uint8_t order = pad_display_number((uint8_t)pad) - 1;
@@ -7622,15 +7625,16 @@ static void draw_pad_content(m5gfx::LovyanGFX& d, int pad, int origin_x = 0, int
       if (slot.loop_enabled && slot.hold_enabled) {
         d.setFont(&fonts::efontJA_16_b);
         d.setTextSize(1);
-        d.setTextDatum(m5gfx::textdatum_t::top_left);
+        d.setTextDatum(m5gfx::textdatum_t::bottom_right);
         d.setTextColor(0x80D0FFu, plate);
-        d.drawString("H", x + pad_w - 19, y + 1);
+        d.drawString("H", x + pad_w - 3, y + cell_h - 3);
+        hold_label_space = d.textWidth("H") + 4;
       }
     }
   }
   if (current_page == performance_page_t::drum && current_mode == sampler_mode_t::mode_sound) {
-    draw_beat_pad_name(d, beat_pool_t::slot[pad], x + pad_w / 2, y + cell_h - 9,
-                       0xFFFFFFu, background);
+    draw_beat_pad_name(d, beat_pool_t::slot[pad], x + (pad_w - hold_label_space) / 2,
+                       y + cell_h - 9, 0xFFFFFFu, background, pad_w - 4 - hold_label_space);
   }
   const bool active = pad_highlighted(pad) || pad_repeat_next_msec[pad];
   const uint32_t frame = sample_delete_targeted(pad) ? 0xFFFFFFu
@@ -14217,6 +14221,19 @@ static bool load_menu_sample_file_list_from(const char* dir)
   return true;
 }
 
+// Sort only the built-in portion. Use the same labels shown in the selector:
+// Beat pads can display an authored drum filename instead of the sample ID.
+static void sort_builtin_menu_files(size_t count)
+{
+  std::sort(kit_wav_list.begin(), kit_wav_list.begin() + count,
+    [](const auto& a, const auto& b) {
+      const auto left = sampler_file_display_name(a.filename, kit_wav_dir);
+      const auto right = sampler_file_display_name(b.filename, kit_wav_dir);
+      const int order = strcasecmp(left.c_str(), right.c_str());
+      return order != 0 ? order < 0 : a.filename < b.filename;
+    });
+}
+
 static bool begin_synth_file_select(synth_file_kind_t kind)
 {
   synth_menu_target = synth_target_for_menu_page(menu_page);
@@ -14255,6 +14272,7 @@ static bool begin_synth_file_select(synth_file_kind_t kind)
     return false;
   }
   kit_edit_state = kit_edit_state_t::select_synth_file;
+  if (kind == synth_file_kind_t::kantan_synth) { sort_builtin_menu_files(builtin_ktsynth_count); }
   menu_cursor = 0;
   menu_depth = menu_dynamic_depth();
   menu_sound_navigate(1);
@@ -14320,6 +14338,7 @@ static void select_sample_category(void)
     return;
   }
   kit_edit_state = kit_edit_state_t::select_wav;
+  if (menu_cursor < sample_browser_category_count) { sort_builtin_menu_files(kit_wav_list.size()); }
   menu_cursor = 0;
   menu_depth = menu_dynamic_depth();
   menu_sound_navigate(1);
@@ -26204,6 +26223,18 @@ static uint8_t pad_repeat_interval_half_steps(void)
   return pad_repeat_mode == pad_repeat_mode_t::half_grid ? 1 : 2;
 }
 
+// Keep the musical deadline for REC separate from the live sample start.
+static void schedule_pad_repeat(int pad, uint32_t previous_beat, uint32_t gap)
+{
+  const auto& slot = sampler_pool_t::slot[pad];
+  const uint32_t preroll = pad_repeat_page[pad] == performance_page_t::sample
+    ? sample_anchor_preroll_ms(slot) : 0;
+  // Leave the previous attack audible even if the lead-in exceeds the grid.
+  const uint32_t lead = preroll < gap ? preroll : gap / 2;
+  pad_repeat_next_msec[pad] = previous_beat + gap;
+  pad_repeat_start_msec[pad] = pad_repeat_next_msec[pad] - lead;
+}
+
 static void arm_pad_repeat_next(int pad, uint32_t now, bool preserve_phase = false)
 {
   if (pad < 0 || pad >= (int)def::pad::pad_count) { return; }
@@ -26221,10 +26252,11 @@ static void arm_pad_repeat_next(int pad, uint32_t now, bool preserve_phase = fal
     pad_repeat_transport_locked[pad] = true;
     pad_repeat_next_pos_ms[pad] = loop_next_phase_position_ms(
       pos, pad_repeat_phase_half_step[pad], pad_repeat_interval_half_steps());
-    pad_repeat_next_msec[pad] = loop_transport_deadline_msec(now, pad_repeat_next_pos_ms[pad]);
+    const uint32_t gap = loop_transport_deadline_msec(now, pad_repeat_next_pos_ms[pad]) - now;
+    schedule_pad_repeat(pad, now, gap ? gap : loop_length_msec);
   } else {
     pad_repeat_transport_locked[pad] = false;
-    pad_repeat_next_msec[pad] = now + pad_repeat_interval_ms();
+    schedule_pad_repeat(pad, now, pad_repeat_interval_ms());
   }
 }
 
@@ -26241,7 +26273,7 @@ static void refresh_pad_repeat_grid_schedule(void)
   }
 }
 
-static void trigger_pad_repeat(performance_page_t page, int pad, int chord_flags = -1)
+static void trigger_pad_repeat(performance_page_t page, int pad, uint32_t until_beat, int chord_flags = -1)
 {
   if (pad < 0 || pad >= (int)def::pad::pad_count) { return; }
   if (page != performance_page_t::sample) {
@@ -26254,11 +26286,23 @@ static void trigger_pad_repeat(performance_page_t page, int pad, int chord_flags
   arm_live_chop_override(pad);
   sample_voice_live[pad] = true;
   sample_sounding_layer[pad] = 0;
-  play_sample_once(pad);
+  uint32_t offset = 0;
+  if (slot.beatAnchorValid()) {
+    const uint32_t anchor = slot.beat_anchor_frame - slot.playStart();
+    if (!until_beat) {
+      offset = anchor;
+    } else if (until_beat < sample_anchor_preroll_ms(slot)) {
+      const uint32_t before = (uint64_t)until_beat * slot.sample_rate * sample_playback_pitch(slot)
+                            * sample_synth_pitch_scale_q12(slot) / (256000ull * 4096);
+      offset = anchor - std::min(anchor, before);
+    }
+    loop_deferred_live_pad[pad] = false;
+  }
+  play_sample_once(pad, offset);
 }
 
 static void loop_record_pad_repeat(performance_page_t page, int pad, uint32_t now,
-                                   bool scheduled, uint32_t scheduled_pos_ms)
+                                   bool scheduled, uint32_t scheduled_pos_ms, uint32_t until_beat)
 {
   if (pad < 0 || pad >= (int)def::pad::pad_count
    || !performance_pad_has_sound(page, (uint8_t)pad)) { return; }
@@ -26273,7 +26317,7 @@ static void loop_record_pad_repeat(performance_page_t page, int pad, uint32_t no
       play_audio_beat_at(0);
     }
   }
-  const uint32_t raw_pos = loop_record_pos_ms(now);
+  const uint32_t raw_pos = loop_record_pos_ms(now + until_beat);
   // The scheduler has already selected the musical position, including
   // Swing. Store it directly instead of snapping 0.5 Grid back onto Note Grid.
   const uint32_t pos = scheduled && loop_length_fixed && loop_length_msec
@@ -26283,7 +26327,7 @@ static void loop_record_pad_repeat(performance_page_t page, int pad, uint32_t no
   push_loop_event(page, (uint8_t)pad, loop_event_type_t::note_on, pos, layer,
                   chord_flags);
   pad_repeat_last_layer[pad] = layer;
-  trigger_pad_repeat(page, pad, chord_flags);  // Leverを倒してから押したPadは即時発音する。
+  trigger_pad_repeat(page, pad, until_beat, chord_flags);  // Leverを倒してから押したPadは即時発音する。
 }
 
 static void stop_pad_repeat(int pad, bool record_note_off)
@@ -26317,15 +26361,15 @@ static void stop_pad_repeat(int pad, bool record_note_off)
 
 static void trigger_pad_repeat_pulse(int pad, uint32_t now,
                                      bool scheduled = false,
-                                     uint32_t scheduled_pos_ms = 0)
+                                     uint32_t scheduled_pos_ms = 0, uint32_t until_beat = 0)
 {
   performance_page_t page = (pad_repeat_next_msec[pad] || pad_repeat_transport_locked[pad])
     ? pad_repeat_page[pad] : current_page;
   pad_repeat_page[pad] = page;
   if (current_mode == sampler_mode_t::mode_rec) {
-    loop_record_pad_repeat(page, pad, now, scheduled, scheduled_pos_ms);
+    loop_record_pad_repeat(page, pad, now, scheduled, scheduled_pos_ms, until_beat);
   } else {
-    trigger_pad_repeat(page, pad);
+    trigger_pad_repeat(page, pad, until_beat);
   }
   mark_sound_priority();
   request_pad_state_draw(pad);
@@ -26377,23 +26421,32 @@ static void service_pad_repeat(uint32_t now)
     active &= active - 1;
     if ((!pad_repeat_next_msec[pad] && !pad_repeat_transport_locked[pad])
      || !pads[pad].pressed || !performance_pad_has_sound(pad_repeat_page[pad], (uint8_t)pad)) { continue; }
-    if (pad_repeat_transport_locked[pad]) {
-      if (!loop_grid_transport_active()) {
-        arm_pad_repeat_next(pad, now);
-        continue;
-      }
-      if ((int32_t)(now - pad_repeat_next_msec[pad]) < 0) { continue; }
-      const uint32_t scheduled_pos = pad_repeat_next_pos_ms[pad];
-      trigger_pad_repeat_pulse(pad, now, true, scheduled_pos);
-      pad_repeat_next_pos_ms[pad] = loop_next_phase_position_ms(
-        pad_repeat_next_pos_ms[pad], pad_repeat_phase_half_step[pad], pad_repeat_interval_half_steps());
-      pad_repeat_next_msec[pad] = loop_transport_deadline_msec(now, pad_repeat_next_pos_ms[pad]);
+    const bool locked = pad_repeat_transport_locked[pad];
+    if (locked && !loop_grid_transport_active()) {
+      arm_pad_repeat_next(pad, now);
       continue;
     }
-    if ((int32_t)(now - pad_repeat_next_msec[pad]) < 0) { continue; }
-    trigger_pad_repeat_pulse(pad, now);
-    // 描画やSDアクセスの遅れで追いつけない時も、連打を一気に発生させない。
-    pad_repeat_next_msec[pad] = now + interval;
+    if ((int32_t)(now - pad_repeat_start_msec[pad]) < 0) { continue; }
+    const uint32_t beat = pad_repeat_next_msec[pad];
+    const uint32_t until = std::max<int32_t>(0, (int32_t)(beat - now));
+    const uint32_t pos = pad_repeat_next_pos_ms[pad];
+    trigger_pad_repeat_pulse(pad, now, locked, pos, until);
+    if (locked) {
+      // Advance from the scheduled beat, which may still be in the future.
+      // Scheduling from the early audio start could select the same beat twice.
+      const uint32_t next = loop_next_phase_position_ms(
+        pos, pad_repeat_phase_half_step[pad], pad_repeat_interval_half_steps());
+      uint32_t gap = loop_forward_distance_ms(pos, next, loop_length_msec);
+      if (!gap) { gap = loop_length_msec; }
+      if ((int32_t)(now - (beat + gap)) >= 0) {
+        arm_pad_repeat_next(pad, now, true);
+      } else {
+        pad_repeat_next_pos_ms[pad] = next;
+        schedule_pad_repeat(pad, beat, gap);
+      }
+    } else {
+      schedule_pad_repeat(pad, until ? beat : now, interval);
+    }
   }
 }
 
