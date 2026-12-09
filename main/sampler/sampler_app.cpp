@@ -378,6 +378,7 @@ struct parsed_beat_pattern_t {
   uint16_t bpm_x2 = 240;
   bool skipped_notes = false;
   bool bass_overflow = false;
+  bool drum_overflow = false;
   std::vector<beat_pattern_event_t> events;
   std::vector<bass_note_t> bass_notes;
 };
@@ -2082,14 +2083,24 @@ static void tap_tempo_toggle_preview(void);
 static bool tap_tempo_stop_playback(void);
 // Zero selects the existing GM map. Other entries are MIDI note numbers.
 static constexpr uint8_t midi_beat_start_notes[] = { 0, 24, 36, 48, 60 };
+struct midi_beat_selection_t {
+  int drum_track = -1;
+  int drum_channel = -1;
+  int bass_track = -1;
+  uint32_t start_bar = 1;
+  uint8_t bars = 0; // Legacy import uses the entire MIDI file.
+};
 static bool parse_midi_beat_file(const char* path, parsed_beat_pattern_t* pattern,
                                 uint8_t start_note = 0, bool* used_notes = nullptr,
-                                bool* has_channel_10 = nullptr, int bass_channel = -1);
+                                bool* has_channel_10 = nullptr, int bass_channel = -1,
+                                const midi_beat_selection_t& selection = {});
 static bool load_midi_beat_file(const char* path, const char* display_name,
                                 uint8_t start_note = 0, bool* skipped_notes = nullptr,
-                                int bass_channel = -1, size_t retained_events = 0);
+                                int bass_channel = -1, size_t retained_events = 0,
+                                const midi_beat_selection_t& selection = {});
 static bool play_menu_pattern_preview(const char* source, uint8_t start_note = 0,
-                                      int bass_channel = -2, bool web = false);
+                                      int bass_channel = -2, bool web = false,
+                                      const midi_beat_selection_t& selection = {});
 static void clear_active_beat(void);
 static bool load_builtin_audio_beat(const char* builtin_id);
 static bool load_builtin_sample_to_pad(uint8_t pad, const char* builtin_id,
@@ -2358,6 +2369,7 @@ static constexpr const uint32_t loop_default_length_ms = 4000;  // 未確定時�
 static constexpr const uint32_t loop_min_length_ms = 250;
 static constexpr const uint32_t audio_beat_max_sec = 20;
 static constexpr const uint32_t pattern_beat_max_sec = 8;
+static constexpr uint32_t midi_beat_max_ms = 48000;
 static constexpr const size_t audio_beat_max_wav_file_size =
   (size_t)sampler_audio_t::sample_rate * 2 /* stereo */ * sizeof(float) * audio_beat_max_sec + 65536;
 static constexpr const uint32_t loop_quantize_step_options[] = { 8, 16, 32, 64, 128 };
@@ -32530,7 +32542,7 @@ static uint8_t beat_order_for_midi_note(uint8_t note)
 
 static bool parse_midi_beat_file(const char* path, parsed_beat_pattern_t* pattern,
                                 uint8_t start_note, bool* used_notes, bool* has_channel_10,
-                                int bass_channel)
+                                int bass_channel, const midi_beat_selection_t& selection)
 {
   struct midi_hit_t {
     uint32_t tick;
@@ -32560,12 +32572,17 @@ static bool parse_midi_beat_file(const char* path, parsed_beat_pattern_t* patter
   const uint32_t header_size = be32(data + 4);
   if (header_size < 6 || header_size > (uint32_t)file_size - 8u) { free(data); return false; }
   const uint16_t division = be16(data + 12);
-  if (division == 0 || (division & 0x8000u)) { free(data); return false; }
+  if (division == 0 || (division & 0x8000u) || (selection.bars && be16(data + 8) > 1)) {
+    free(data);
+    return false;
+  }
   uint32_t tempo_us = 500000;
   bool tempo_found = false;
   uint32_t max_tick = 0;
   std::vector<midi_hit_t> hits;
   std::vector<track_t> tracks;
+  struct timing_t { uint32_t tick, value; };
+  std::vector<timing_t> tempos, meters;
   size_t cursor = 8u + header_size;
   while (cursor + 8 <= (size_t)file_size) {
     const uint32_t chunk_size = be32(data + cursor + 4);
@@ -32591,6 +32608,7 @@ static bool parse_midi_beat_file(const char* path, parsed_beat_pattern_t* patter
     while (pos < chunk_end) {
       uint32_t delta = 0;
       if (!read_vlq(&delta)) { break; }
+      if (delta > UINT32_MAX - tick) { free(data); return false; }
       tick += delta;
       max_tick = std::max(max_tick, tick);
       if (pos >= chunk_end) { break; }
@@ -32607,6 +32625,14 @@ static bool parse_midi_beat_file(const char* path, parsed_beat_pattern_t* patter
           tempo_us = ((uint32_t)data[pos] << 16) | ((uint32_t)data[pos + 1] << 8) | data[pos + 2];
           if (tempo_us == 0) { tempo_us = 500000; }
           tempo_found = true;
+        }
+        if (selection.bars && type == 0x51u && length == 3) {
+          const uint32_t tempo = (uint32_t)data[pos] << 16 | (uint32_t)data[pos + 1] << 8 | data[pos + 2];
+          if (tempo) { tempos.push_back({tick, tempo}); }
+        }
+        if (selection.bars && type == 0x58u && length == 4 && data[pos] && data[pos + 1] <= 7) {
+          const uint32_t ticks = (uint32_t)division * 4u * data[pos] / (1u << data[pos + 1]);
+          if (ticks) { meters.push_back({tick, ticks}); }
         }
         if (bass_channel == -1 && type == 0x03u) {
           // Match the word "bass", including labels such as "Synth Bass 1".
@@ -32653,47 +32679,88 @@ static bool parse_midi_beat_file(const char* path, parsed_beat_pattern_t* patter
   free(data);
   if (hits.empty()) { return false; }
 
+  auto matches_drums = [&](const midi_hit_t& hit) {
+    return (selection.drum_track < 0 || hit.track == (size_t)selection.drum_track)
+        && (selection.drum_channel < 0 || hit.channel == selection.drum_channel);
+  };
+  const bool explicit_drums = selection.drum_track >= 0 || selection.drum_channel >= 0;
   auto is_bass = [&](const midi_hit_t& hit) {
-    if (hit.channel == 9 || bass_channel == -2) { return false; }
+    if (bass_channel == -2) { return false; }
+    if (selection.bass_track >= 0) {
+      return hit.track == (size_t)selection.bass_track && hit.channel == bass_channel;
+    }
+    if (hit.channel == 9) { return false; }
     if (bass_channel >= 0) { return hit.channel == bass_channel; }
+    if (explicit_drums && matches_drums(hit)) { return false; }
     const auto& track = tracks[hit.track];
     return track.named_bass || (track.bass_programs & (1u << hit.channel));
   };
   const bool has_drum_channel = std::any_of(hits.begin(), hits.end(),
     [](const midi_hit_t& hit) { return hit.channel == 9 && hit.velocity != 0; });
   if (has_channel_10) { *has_channel_10 = has_drum_channel; }
-  const uint32_t measure_ticks = (uint32_t)division * 4u;
-  const uint32_t loop_ticks = std::max<uint32_t>(measure_ticks,
-    ((max_tick + measure_ticks - 1u) / measure_ticks) * measure_ticks);
-  pattern->length_ms = std::clamp<uint32_t>(
-    (uint32_t)(((uint64_t)loop_ticks * tempo_us) / ((uint64_t)division * 1000u)),
-    loop_min_length_ms, pattern_beat_max_sec * 1000u);
+  uint32_t measure_ticks = (uint32_t)division * 4u;
+  uint64_t window_start = 0;
+  uint64_t window_end = std::max<uint64_t>(measure_ticks,
+    (((uint64_t)max_tick + measure_ticks - 1u) / measure_ticks) * measure_ticks);
+  if (selection.bars) {
+    auto by_tick = [](const timing_t& a, const timing_t& b) { return a.tick < b.tick; };
+    std::stable_sort(meters.begin(), meters.end(), by_tick);
+    std::stable_sort(tempos.begin(), tempos.end(), by_tick);
+    uint64_t boundary = 0;
+    size_t meter = 0;
+    for (uint32_t bar = 1; bar < selection.start_bar + selection.bars; ++bar) {
+      while (meter < meters.size() && meters[meter].tick <= boundary) {
+        measure_ticks = meters[meter++].value;
+      }
+      if (bar == selection.start_bar) { window_start = boundary; }
+      boundary += measure_ticks;
+      if (meter < meters.size()) { boundary = std::min<uint64_t>(boundary, meters[meter].tick); }
+    }
+    window_end = boundary;
+    tempo_us = 500000;
+    for (const auto& tempo : tempos) {
+      if (tempo.tick <= window_start) { tempo_us = tempo.value; }
+      else if (tempo.tick < window_end && tempo.value != tempo_us) { return false; }
+    }
+    if (window_start > max_tick || window_end > UINT32_MAX) { return false; }
+  }
+  const uint64_t loop_ticks = window_end - window_start;
+  const uint64_t duration_ms = loop_ticks * tempo_us / ((uint64_t)division * 1000u);
+  if (selection.bars && duration_ms > midi_beat_max_ms) { return false; }
+  pattern->length_ms = (uint32_t)std::clamp<uint64_t>(duration_ms, loop_min_length_ms,
+    selection.bars ? midi_beat_max_ms : pattern_beat_max_sec * 1000u);
   pattern->bpm_x2 = (uint16_t)std::clamp<uint32_t>(
     (120000000u + tempo_us / 2u) / std::max<uint32_t>(1, tempo_us), 40u, 480u);
   pattern->events.clear();
   pattern->bass_notes.clear();
   pattern->bass_overflow = false;
+  pattern->drum_overflow = false;
   pattern->events.reserve(std::min<size_t>(hits.size(), loop_event_max));
   pattern->skipped_notes = false;
   if (used_notes) { std::fill_n(used_notes, 128, false); }
-  auto time_ms = [&](uint32_t tick) {
-    return (uint32_t)((uint64_t)tick * pattern->length_ms / loop_ticks);
+  auto time_ms = [&](uint64_t tick) {
+    return (uint32_t)((std::clamp(tick, window_start, window_end) - window_start)
+                      * pattern->length_ms / loop_ticks);
   };
   for (const auto& hit : hits) {
-    if (!hit.velocity || is_bass(hit) || (has_drum_channel && hit.channel != 9)) { continue; }
+    if (!hit.velocity || hit.tick < window_start || (selection.bars && hit.tick >= window_end)) { continue; }
+    if (explicit_drums) {
+      if (!matches_drums(hit)) { continue; }
+    } else if (has_drum_channel && hit.channel != 9) { continue; }
+    if (is_bass(hit)) { continue; }
     if (used_notes) { used_notes[hit.note] = true; }
-    if (pattern->events.size() >= loop_event_max) {
-      pattern->skipped_notes = true;
-      if (used_notes) { continue; }
-      break;
-    }
     if (start_note && (hit.note < start_note
                     || hit.note >= start_note + def::pad::pad_count)) {
       pattern->skipped_notes = true;
       continue;
     }
+    if (pattern->events.size() >= loop_event_max) {
+      pattern->skipped_notes = pattern->drum_overflow = true;
+      if (used_notes) { continue; }
+      break;
+    }
     pattern->events.push_back({
-      (uint32_t)(((uint64_t)(hit.tick % loop_ticks) * pattern->length_ms) / loop_ticks),
+      time_ms(selection.bars ? hit.tick : hit.tick % loop_ticks),
       start_note ? (uint8_t)(hit.note - start_note) : beat_order_for_midi_note(hit.note),
       sanitize_beat_velocity(hit.velocity)
     });
@@ -32703,8 +32770,9 @@ static bool parse_midi_beat_file(const char* path, parsed_beat_pattern_t* patter
       return a.tick < b.tick;
     });
     const midi_hit_t* active = nullptr;
-    auto finish_note = [&](uint32_t end_tick) {
+    auto finish_note = [&](uint64_t end_tick) {
       const uint32_t start = time_ms(active->tick);
+      if (end_tick <= window_start) { active = nullptr; return; }
       if (start < pattern->length_ms && pattern->bass_notes.size() < loop_event_max / 2) {
         const uint32_t end = std::clamp(time_ms(end_tick), start + 1, pattern->length_ms);
         pattern->bass_notes.push_back({start, end, active->note, active->velocity});
@@ -32712,6 +32780,7 @@ static bool parse_midi_beat_file(const char* path, parsed_beat_pattern_t* patter
       active = nullptr;
     };
     for (const auto& hit : hits) {
+      if (selection.bars && hit.tick >= window_end) { break; }
       if (!is_bass(hit)) { continue; }
       if (hit.velocity) {
         if (active) { finish_note(hit.tick); }
@@ -32721,7 +32790,7 @@ static bool parse_midi_beat_file(const char* path, parsed_beat_pattern_t* patter
         finish_note(hit.tick);
       }
     }
-    if (active) { finish_note(loop_ticks); }
+    if (active) { finish_note(window_end); }
   }
   normalize_beat_pattern_events(pattern->events);
   return !pattern->events.empty() || !pattern->bass_notes.empty();
@@ -32729,18 +32798,18 @@ static bool parse_midi_beat_file(const char* path, parsed_beat_pattern_t* patter
 
 static bool load_midi_beat_file(const char* path, const char* display_name,
                                 uint8_t start_note, bool* skipped_notes, int bass_channel,
-                                size_t retained_events)
+                                size_t retained_events, const midi_beat_selection_t& selection)
 {
   parsed_beat_pattern_t pattern;
-  if (!parse_midi_beat_file(path, &pattern, start_note, nullptr, nullptr, bass_channel)) { return false; }
-  const uint8_t section_repeats = beat_format == beat_format_t::pattern
+  if (!parse_midi_beat_file(path, &pattern, start_note, nullptr, nullptr, bass_channel, selection)) { return false; }
+  const uint8_t section_repeats = selection.bars ? 1 : beat_format == beat_format_t::pattern
     ? (audio_beat.loop_repeats <= 1 ? 1 : audio_beat.loop_repeats <= 2 ? 2 : 4)
     : 2;
   const size_t event_count = (pattern.events.size() + 2 * pattern.bass_notes.size()) * section_repeats;
-  const size_t max_pattern_events = loop_event_max - retained_events;
+  const size_t max_pattern_events = loop_event_max - std::min(retained_events, loop_event_max);
   if (skipped_notes) { *skipped_notes = pattern.skipped_notes || event_count > max_pattern_events; }
-  if (pattern.bass_overflow || max_pattern_events == 0
-   || (!pattern.bass_notes.empty() && event_count > max_pattern_events)) { return false; }
+  if (pattern.bass_overflow || max_pattern_events == 0 || (selection.bars && pattern.drum_overflow)
+   || ((selection.bars || !pattern.bass_notes.empty()) && event_count > max_pattern_events)) { return false; }
 
   const uint16_t next_layer = loop_layer_seq;
   clear_audio_beat();
@@ -32785,9 +32854,8 @@ static bool load_midi_beat_file(const char* path, const char* display_name,
 }
 
 static bool play_menu_pattern_preview(const char* source, uint8_t start_note,
-                                      int bass_channel, bool web)
+                                      int bass_channel, bool web, const midi_beat_selection_t& selection)
 {
-  static constexpr uint32_t preview_rate = 32000;
   static constexpr uint32_t preview_max_ms = 8000;
   if (!source || !source[0]) { return false; }
 
@@ -32795,7 +32863,7 @@ static bool play_menu_pattern_preview(const char* source, uint8_t start_note,
   const bool builtin_pattern = strncmp(source, "pattern:", 8) == 0;
   const bool parsed = builtin_pattern
     ? parse_builtin_beat_pattern(builtin_beat_pattern_index(source + 8), &pattern)
-    : parse_midi_beat_file(source, &pattern, start_note, nullptr, nullptr, bass_channel);
+    : parse_midi_beat_file(source, &pattern, start_note, nullptr, nullptr, bass_channel, selection);
   if (!parsed || pattern.length_ms == 0 || (web && loop_playing)) { return false; }
   std::stable_sort(pattern.events.begin(), pattern.events.end(),
     [](const beat_pattern_event_t& a, const beat_pattern_event_t& b) {
@@ -32804,7 +32872,12 @@ static bool play_menu_pattern_preview(const char* source, uint8_t start_note,
 
   clear_menu_preview();
   if (!web) { stop_all_audio(false); }
-  const uint32_t duration_ms = std::min<uint32_t>(pattern.length_ms, preview_max_ms);
+  if (selection.bars && (pattern.drum_overflow || pattern.bass_overflow ||
+      pattern.events.size() + 2 * pattern.bass_notes.size() > loop_event_max)) { return false; }
+  const uint32_t duration_ms = selection.bars ? pattern.length_ms
+    : std::min<uint32_t>(pattern.length_ms, preview_max_ms);
+  // Keep the preview buffer bounded even when a slow MIDI spans 48 seconds.
+  const uint32_t preview_rate = duration_ms <= preview_max_ms ? 32000 : 16000;
   const uint32_t output_frames = std::max<uint32_t>(16,
     (uint32_t)(((uint64_t)duration_ms * preview_rate) / 1000u));
   int16_t* output = (int16_t*)audio_pcm_alloc((size_t)output_frames * sizeof(int16_t));
@@ -35769,6 +35842,7 @@ bool sampler_web_export_state(std::string& out)
   doc["midiBeatMapping"] = true;
   doc["midiBeatPreview"] = true;
   doc["midiBassPattern"] = true;
+  doc["midiBeatRange"] = true;
   doc["beatLoadError"] = sampler_web_beat_load_error;
   doc["commandRevision"] = sampler_web_command_revision;
   doc["tapPreview"] = true;
@@ -36001,17 +36075,31 @@ static void service_sampler_web_command(void)
   const char* action = doc["action"] | "";
   const bool beat_target = strcmp(doc["target"] | "", "beat") == 0;
   const uint32_t preview_id = (doc["previewId"] | 0u) & 0x3fffffffu;
+  auto read_midi_selection = [&](midi_beat_selection_t& options) {
+    const int bars = doc["bars"] | 0;
+    const int start = doc["startBar"] | 1;
+    options.drum_track = doc["drumTrack"] | -1;
+    options.drum_channel = doc["drumChannel"] | -1;
+    options.bass_track = doc["bassTrack"] | -1;
+    if ((bars != 0 && bars != 1 && bars != 2 && bars != 4)
+     || start < 1 || start > 65535 || options.drum_track < -1 || options.bass_track < -1
+     || options.drum_channel < -1 || options.drum_channel > 15) { return false; }
+    options.bars = (uint8_t)bars;
+    options.start_bar = (uint32_t)start;
+    return true;
+  };
   if (strcmp(action, "previewMidiBeat") == 0) {
     const char* path = doc["file"] | "";
     const int start_note = doc["startNote"] | 0;
     const int bass_channel = doc["bassChannel"] | -1;
-    const bool valid = sampler_web_path_is_in(path, "/sampler/loops", "")
+    midi_beat_selection_t selection;
+    const bool valid = read_midi_selection(selection) && sampler_web_path_is_in(path, "/sampler/loops", "")
       && (has_lower_suffix(path, ".mid") || has_lower_suffix(path, ".midi"))
       && std::find(std::begin(midi_beat_start_notes), std::end(midi_beat_start_notes),
                    start_note) != std::end(midi_beat_start_notes)
-      && bass_channel >= -2 && bass_channel < 16 && bass_channel != 9;
+      && bass_channel >= -2 && bass_channel < 16 && (bass_channel != 9 || selection.bass_track >= 0);
     clear_menu_preview();
-    const bool started = valid && play_menu_pattern_preview(path, (uint8_t)start_note, bass_channel, true);
+    const bool started = valid && play_menu_pattern_preview(path, (uint8_t)start_note, bass_channel, true, selection);
     web_preview_result.store((preview_id << 2) | (started ? 3u : 0u));
     return;
   }
@@ -36402,13 +36490,15 @@ static void service_sampler_web_command(void)
       const char* name = strrchr(path, '/');
       const int start_note = doc["startNote"] | 0;
       const int bass_channel = doc["bassChannel"] | -2;
-      if (std::find(std::begin(midi_beat_start_notes), std::end(midi_beat_start_notes),
+      midi_beat_selection_t selection;
+      if (read_midi_selection(selection)
+       && std::find(std::begin(midi_beat_start_notes), std::end(midi_beat_start_notes),
                     start_note) != std::end(midi_beat_start_notes)
-       && bass_channel >= -2 && bass_channel < 16 && bass_channel != 9) {
+       && bass_channel >= -2 && bass_channel < 16 && (bass_channel != 9 || selection.bass_track >= 0)) {
         beat_rec_snapshot_t snapshot;
         capture_beat_rec(snapshot, true);
         loaded = load_midi_beat_file(path, name ? name + 1 : path, (uint8_t)start_note,
-                                    nullptr, bass_channel, snapshot.events.size());
+                                    nullptr, bass_channel, snapshot.events.size(), selection);
         if (loaded) { restore_beat_rec(snapshot); }
       }
     } else if (sampler_web_audio_path_is_in(path, "/sampler/loops")) {
