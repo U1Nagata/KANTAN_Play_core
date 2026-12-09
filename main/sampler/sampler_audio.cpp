@@ -362,6 +362,7 @@ struct master_repeat_t {
   volatile bool requested = false;
   volatile uint32_t requested_frames = 1;
   volatile uint32_t requested_capture_frames = 1;
+  volatile uint32_t requested_lookback_frames = 0;
   uint64_t start_frame = 0;
   int64_t read_fp = 0;
   uint32_t repeat_frames = 1;
@@ -1101,8 +1102,9 @@ void sampler_audio_t::setMasterRepeatFrames(uint32_t repeat_frames, uint32_t cap
   master_repeat.requested_capture_frames = capture_frames;
 }
 
-void sampler_audio_t::setMasterRepeat(bool active)
+void sampler_audio_t::setMasterRepeat(bool active, uint32_t lookback_frames)
 {
+  if (active) { master_repeat.requested_lookback_frames = lookback_frames; }
   master_repeat.requested = active && tape_stop.pcm != nullptr
                           && deck_buffer.enabled;
   if (active) {
@@ -1887,9 +1889,12 @@ static inline void update_master_repeat_length(void)
 
 static inline void process_master_repeat(int64_t& l, int64_t& r)
 {
-  if (master_repeat.requested && master_repeat.state == master_repeat_state_t::idle) {
-    master_repeat.start_frame = deck_buffer.write_frames > 0
-      ? deck_buffer.write_frames - 1 : 0;
+  if (master_repeat.requested && (master_repeat.state == master_repeat_state_t::idle
+                              || master_repeat.state == master_repeat_state_t::releasing)) {
+    const uint32_t available = deck_buffer.recent_frames ? deck_buffer.recent_frames - 1 : 0;
+    const uint32_t requested = master_repeat.requested_lookback_frames;
+    const uint32_t back = std::min(requested, available);
+    master_repeat.start_frame = deck_buffer.write_frames ? deck_buffer.write_frames - 1 - back : 0;
     master_repeat.fade_frames = 0;
     update_master_repeat_length();
     master_repeat.read_fp = (int64_t)master_repeat.start_frame << 16;
@@ -1914,7 +1919,9 @@ static inline void process_master_repeat(int64_t& l, int64_t& r)
   const uint64_t repeat_end = master_repeat.start_frame + master_repeat.repeat_frames;
   if (master_repeat.state == master_repeat_state_t::capturing) {
     if (deck_buffer.write_frames <= repeat_end) { return; }
-    master_repeat.read_fp = (int64_t)master_repeat.start_frame << 16;
+    const uint64_t overshoot = deck_buffer.write_frames - repeat_end - 1;
+    master_repeat.read_fp = (int64_t)(master_repeat.start_frame
+      + (overshoot ? overshoot % master_repeat.repeat_frames : 0)) << 16;
     master_repeat.fade_frames = 0;
     master_repeat.state = master_repeat_state_t::active;
   }

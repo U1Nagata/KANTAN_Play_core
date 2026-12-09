@@ -1987,7 +1987,6 @@ static performance_page_t grid_cache_page[grid_cache_count] = {
 
 static void loop_repeat_set_active(bool active);
 static uint32_t loop_repeat_width_ms(void);
-static uint32_t loop_next_quantize_pos_ms(uint32_t pos_ms);
 static uint32_t loop_repeat_grid_pos_ms(uint32_t index, uint32_t length_ms,
                                         uint32_t steps, bool half_grid,
                                         uint8_t swing_amount);
@@ -28968,16 +28967,27 @@ static void apply_master_repeat_width(void)
     std::max<uint32_t>(1, repeat_frames), std::max<uint32_t>(1, capture_frames));
 }
 
-static uint32_t loop_next_quantize_pos_ms(uint32_t pos_ms)
+// Signed distance from the physical pad edge to the chosen groove boundary.
+static int32_t fx_repeat_grid_offset_ms(uint32_t pos)
 {
+  uint32_t previous = 0;
+  uint32_t next = loop_length_msec;
   const uint32_t steps = loop_quantize_steps();
-  if (!steps || !loop_length_msec) { return 0; }
-  pos_ms %= loop_length_msec;
-  for (uint32_t index = 0; index < steps; ++index) {
-    const uint32_t candidate = loop_quantize_grid_pos_ms(index, loop_length_msec, steps);
-    if (candidate >= pos_ms) { return candidate; }
+  for (uint32_t index = 1; index < steps; ++index) {
+    const uint32_t grid = loop_quantize_grid_pos_ms(index, loop_length_msec, steps);
+    if (grid > pos) { next = grid; break; }
+    previous = grid;
   }
-  return 0;
+  const uint32_t late = pos - previous;
+  const uint32_t grace = std::min<uint32_t>(40, (next - previous) / 3);
+  return late <= grace ? -(int32_t)late : (int32_t)(next - pos);
+}
+
+static void start_fx_repeat(uint32_t elapsed_ms)
+{
+  loop_repeat_armed = false;
+  loop_repeat_running = true;
+  sampler_audio_t::setMasterRepeat(true, (uint64_t)elapsed_ms * sampler_audio_t::sample_rate / 1000u);
 }
 
 static void loop_repeat_set_active(bool active)
@@ -28991,16 +29001,24 @@ static void loop_repeat_set_active(bool active)
     loop_repeat_release_confirm_msec = 0;
     return;
   }
-  uint32_t now = M5.millis();
-  loop_repeat_start_pos_ms = loop_next_quantize_pos_ms(loop_pos_ms(now));
   loop_repeat_length_ms = loop_repeat_width_ms();
   apply_master_repeat_width();
-  // A sequence has a musical transport, so retain its next-grid start. Music
-  // playback has no analysed grid yet; capture immediately and repeat the
-  // selected Note-Grid duration without starting or modifying Rec transport.
-  loop_repeat_armed = loop_source;
-  loop_repeat_running = music_source;
-  if (music_source) { sampler_audio_t::setMasterRepeat(true); }
+  if (music_source) {
+    start_fx_repeat(0);
+  } else {
+    const uint32_t edge = performance_event_time();
+    const uint32_t now = M5.millis();
+    const uint32_t age = (now - edge) % loop_length_msec;
+    const uint32_t pos = (loop_pos_ms(now) + loop_length_msec - age) % loop_length_msec;
+    const int32_t offset = fx_repeat_grid_offset_ms(pos);
+    loop_repeat_start_pos_ms = (pos + loop_length_msec + offset) % loop_length_msec;
+    if (offset <= (int32_t)age) {
+      start_fx_repeat(age - offset);
+    } else {
+      loop_repeat_armed = true;
+      loop_repeat_running = false;
+    }
+  }
   loop_repeat_release_confirm_msec = 0;
 }
 
@@ -29129,10 +29147,7 @@ static bool service_loop_repeat(uint32_t now, uint32_t loop_pos)
      && !loop_event_crossed(loop_prev_pos_ms, loop_pos, loop_repeat_start_pos_ms)) {
       return false;
     }
-    loop_repeat_armed = false;
-    loop_repeat_running = true;
-    apply_master_repeat_width();
-    sampler_audio_t::setMasterRepeat(true);
+    start_fx_repeat(loop_forward_distance_ms(loop_repeat_start_pos_ms, loop_pos, loop_length_msec));
   }
   // The dry Audio Beat, loop events and live notes continue underneath the repeated
   // final-mix PCM, so normal scheduling must never be suppressed here.

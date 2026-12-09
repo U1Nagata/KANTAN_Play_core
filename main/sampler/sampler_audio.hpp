@@ -172,7 +172,7 @@ public:
   // capture_frames may be larger than repeat_frames so changing 4 -> 2 -> 4
   // keeps the original start point without recapturing the performance.
   static void setMasterRepeatFrames(uint32_t repeat_frames, uint32_t capture_frames);
-  static void setMasterRepeat(bool active);
+  static void setMasterRepeat(bool active, uint32_t lookback_frames = 0);
   static bool masterRepeatAvailable(void);
   // Grid Delay shares the final-mix Deck Buffer. It feeds one stereo tap
   // back through the limiter, then lets the tail decay after button release.
