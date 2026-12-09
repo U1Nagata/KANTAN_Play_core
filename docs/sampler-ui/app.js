@@ -2,6 +2,7 @@ import { parseSf2, listSoundPrograms, initialSoundProgramIndex, resolvePresetReg
 import { resamplePcm, trimLoopTail, PreviewPlayer } from './converter/audio.js?v=104-kts2-layer2';
 import { encodeKtSynth, parseKtSynth, estimateKtSynthBytes, gainPercentToQ8, attenuationCbToGainPercent, KTSYNTH_MAX_BYTES } from './converter/ktsynth.js?v=104-kts2-layer2';
 import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-kts2-layer2';
+import { midiTrackChoices } from './converter/midi-tracks.js?v=123';
 import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_COUNT, KIT_SAMPLE_RATE } from './converter/beat-kit.js?v=121-pad-sound-names';
 
 (() => {
@@ -797,6 +798,7 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
   }
   function openMidiBeatDialog(file,name) {
     const supported = PREVIEW || state.midiBeatMapping === true;
+    const hasRange = PREVIEW || state.midiBeatRange === true;
     const mapping = el('select',{},
       el('option',{value:'0'},'General MIDI'),
       [24,36,48,60].map(note=>el('option',{value:String(note)},'Chromatic · Note ' + note)));
@@ -806,14 +808,39 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
       Array.from({length:16},(_,channel)=>channel).filter(channel=>channel !== 9)
         .map(channel=>el('option',{value:String(channel)},'Channel ' + (channel + 1))));
     const dialog = el('dialog',{class:'kit-dialog','aria-labelledby':'midi-beat-title'});
+    const drum = el('select',{},el('option',{value:'-1:-1'},'Auto'));
+    const startBar = el('input',{type:'number',min:1,max:65535,step:1,value:1,required:''});
+    const bars = el('select',{},[1,2,4].map(count=>
+      el('option',{value:count,selected:count === 4 ? '' : null},String(count))));
     const feedback = el('p',{role:'status','aria-live':'polite'});
+    let inspecting = hasRange && !PREVIEW;
+    function midiSettings() {
+      const options = {file,startNote:supported ? Number(mapping.value) : 0,
+        bassChannel:supported ? Number(bass.value) : -2};
+      if (hasRange) {
+        const [drumTrack,drumChannel] = drum.value.split(':').map(Number);
+        options.drumTrack = drumTrack;
+        options.drumChannel = drumChannel;
+        options.startBar = Number(startBar.value);
+        options.bars = Number(bars.value);
+        if (bass.value.includes(':')) {
+          [options.bassTrack,options.bassChannel] = bass.value.split(':').map(Number);
+        }
+      }
+      return options;
+    }
+    function selectedPartsAreDistinct() {
+      if (!hasRange || !bass.value.includes(':') || drum.value !== bass.value) return true;
+      feedback.textContent = 'Choose different tracks or channels for Drum and Bass.';
+      return false;
+    }
     const canPreview = PREVIEW || state.midiBeatPreview === true;
     const previewKey = 'midi-beat:' + file;
     const preview = el('button',{type:'button','data-preview-key':previewKey,
-      disabled:canPreview ? null : '',onclick:()=>{
+      disabled:canPreview && !inspecting ? null : '',onclick:()=>{
+        if ((hasRange && !startBar.reportValidity()) || !selectedPartsAreDistinct()) return;
         feedback.textContent = '';
-        togglePreview(previewKey,{action:'previewMidiBeat',file,startNote:Number(mapping.value),
-          bassChannel:Number(bass.value)},2000,err=>{
+        togglePreview(previewKey,{action:'previewMidiBeat',...midiSettings()},2000,err=>{
           feedback.textContent = err.message === 'Preview unavailable'
             ? 'Could not preview this MIDI Beat. Stop device playback and check the mapping and Pad sounds.'
             : err.message;
@@ -824,18 +851,19 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
     };
     mapping.addEventListener('change',stopPreview);
     bass.addEventListener('change',stopPreview);
+    for (const control of [drum,startBar,bars]) control.addEventListener('change',stopPreview);
     const cancel = el('button',{type:'button',onclick:()=>dialog.close()},'Cancel');
-    const apply = el('button',{type:'submit',class:'primary'},'Assign');
+    const apply = el('button',{type:'submit',class:'primary',disabled:inspecting ? '' : null},'Assign');
     const form = el('form',{onsubmit:async event=>{
       event.preventDefault();
-      if (assigningBeatPattern) return;
-      const startNote = supported ? Number(mapping.value) : 0;
-      const bassChannel = supported ? Number(bass.value) : -2;
+      if (assigningBeatPattern || inspecting || !selectedPartsAreDistinct()) return;
+      const settings = midiSettings();
+      drum.disabled = startBar.disabled = bars.disabled = true;
       apply.disabled = cancel.disabled = mapping.disabled = bass.disabled = true;
       preview.disabled = true;
       feedback.textContent = 'Assigning…';
       try {
-        await applyBeatPattern({action:'loadBeat',file,startNote,bassChannel});
+        await applyBeatPattern({action:'loadBeat',...settings});
         dialog.close();
       } catch (err) {
         feedback.textContent = err.message;
@@ -843,10 +871,15 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
         apply.disabled = cancel.disabled = false;
         mapping.disabled = bass.disabled = !supported;
         preview.disabled = !canPreview;
+        drum.disabled = startBar.disabled = bars.disabled = false;
       }
     }},
+    hasRange ? el('label',{class:'kit-name'},'Drum Track',drum) : null,
     el('label',{class:'kit-name'},'Drum note mapping',mapping),
     el('label',{class:'kit-name'},'Bass track',bass),
+    hasRange ? [el('label',{class:'kit-name'},'Start Bar',startBar),
+      el('label',{class:'kit-name'},'Bars',bars),
+      el('small',{},'Up to 48 seconds. Choose a range with a constant tempo.')] : null,
     el('p',{},PREVIEW || state.midiBassPattern === true
       ? 'This replaces the current Beat. A selected Bass track becomes the Bass pattern. Recorded performances are kept.'
       : 'This replaces the current Beat and clears the current section’s recorded loop.'),
@@ -863,6 +896,26 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
     dialog.addEventListener('close',()=>{stopPreview();dialog.remove();},{once:true});
     document.body.append(dialog);
     dialog.showModal();
+    if (inspecting) {
+      feedback.textContent = 'Reading MIDI tracks…';
+      const relative = file.slice(rootFolder('loops').length + 1);
+      request('/api/sampler/files/loops/' + encodeURIComponent(relative))
+        .then(response=>response.arrayBuffer())
+        .then(buffer=>{
+          for (const {track,channel,label} of midiTrackChoices(buffer)) {
+            const value = track + ':' + channel;
+            drum.append(el('option',{value},label));
+            bass.append(el('option',{value},label));
+          }
+          feedback.textContent = '';
+        })
+        .catch(err=>{feedback.textContent = err.message;})
+        .finally(()=>{
+          inspecting = false;
+          apply.disabled = false;
+          preview.disabled = !canPreview;
+        });
+    }
   }
   function renderBeat() {
     const root = $('#beat-view');

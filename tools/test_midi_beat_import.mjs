@@ -28,6 +28,7 @@ test('MIDI mapping and Bass pitch, gates, pattern import, migration and Clear Re
 constexpr uint8_t beat_velocity_default = 110;
 constexpr size_t loop_event_max = 512;
 constexpr uint32_t loop_min_length_ms = 10, pattern_beat_max_sec = 8;
+constexpr uint32_t midi_beat_max_ms = 48000;
 constexpr uint8_t beat_midi_note_map[] = {36,38,37,39,42,44,45,50,54,49,51,46};
 namespace def::pad { constexpr uint8_t pad_count = 12; }
 namespace kp {
@@ -44,6 +45,7 @@ struct Storage {
 auto temp_alloc(size_t n) { return (uint8_t*)malloc(n); }
 uint8_t sanitize_beat_velocity(uint8_t v) { return v; }
 ${source.slice(start, end)}
+${source.match(/struct midi_beat_selection_t \{[\s\S]*?\n\};/)[0]}
 ${functionBody('static void normalize_beat_pattern_events(')}
 ${functionBody('static uint8_t beat_order_for_midi_note(uint8_t note)\n{')}
 ${functionBody('static bool parse_midi_beat_file(const char* path, parsed_beat_pattern_t* pattern,\n                                uint8_t start_note, bool* used_notes, bool* has_channel_10,')}
@@ -90,21 +92,21 @@ int main() {
   track({0,0xff,3,4,'B','a','s','s',12,0x92,47,80,48,0x82,47,127,0,0xff,0x2f,0});
   track({0,0xc4,38,96,0x94,31,85,48,0x94,31,0,0,0xff,0x2f,0});
   parsed_beat_pattern_t pattern;
-  assert(parse_midi_beat_file("test", &pattern, 36, nullptr, nullptr, -1));
+  assert(parse_midi_beat_file("test", &pattern, 36, nullptr, nullptr, -1, {}));
   assert(pattern.events.size() == 2 && pattern.events[0].order == 2 &&
          pattern.events[1].order == 5 && pattern.skipped_notes);
   assert(pattern.bass_notes.size() == 2);
   assert(pattern.bass_notes[0].note == 47 && pattern.bass_notes[0].velocity == 80);
   assert(pattern.bass_notes[1].note == 31 && pattern.bass_notes[1].velocity == 85);
   for (const auto& note : pattern.bass_notes) assert(note.end_ms - note.start_ms == 250);
-  assert(parse_midi_beat_file("test", &pattern, 0, nullptr, nullptr, 2));
+  assert(parse_midi_beat_file("test", &pattern, 0, nullptr, nullptr, 2, {}));
   assert(pattern.events[0].order == 1 && pattern.bass_notes.size() == 1);
-  assert(parse_midi_beat_file("test", &pattern, 0, nullptr, nullptr, -2));
+  assert(parse_midi_beat_file("test", &pattern, 0, nullptr, nullptr, -2, {}));
   assert(pattern.bass_notes.empty());
 
-  assert(!load_midi_beat_file("test", "Capacity check", 36, nullptr, -1, 510));
+  assert(!load_midi_beat_file("test", "Capacity check", 36, nullptr, -1, 510, {}));
   assert(loop_length_msec == 3500 && bass_free);
-  assert(load_midi_beat_file("test", "With Bass", 36, nullptr, -1, 3));
+  assert(load_midi_beat_file("test", "With Bass", 36, nullptr, -1, 3, {}));
   assert(!bass_free && loop_events.size() == 12);
   assert(std::count_if(loop_events.begin(), loop_events.end(), is_bass_pattern_event) == 8);
   for (const auto& note : loop_events) {
@@ -125,6 +127,26 @@ int main() {
   clear_rec_data();
   assert(loop_events.size() == 12);
   assert(std::count_if(loop_events.begin(), loop_events.end(), is_bass_pattern_event) == 8);
+
+  // 3/4 at 60 BPM. Bar 2 starts at tick 288. A Bass gate straddles
+  // the left boundary, and a drum note on the right boundary is excluded.
+  kp::file = {'M','T','h','d',0,0,0,6,0,1,0,3,0,96};
+  track({0,0xff,0x58,4,3,2,24,8,0,0xff,0x51,3,15,66,64,0,0xff,0x2f,0});
+  track({0,0x99,36,100,0x82,0x20,0x91,38,110,0x82,0x20,0x91,40,90,0,0xff,0x2f,0});
+  track({0x82,0x10,0x91,47,90,32,0x81,47,0,0,0xff,0x2f,0});
+  midi_beat_selection_t selection{1,1,2,2,1};
+  assert(parse_midi_beat_file("test", &pattern, 36, nullptr, nullptr, 1, selection));
+  assert(pattern.length_ms == 3000 && pattern.events.size() == 1);
+  assert(pattern.events[0].order == 2 && pattern.events[0].pos_ms == 0);
+  assert(pattern.bass_notes.size() == 1 && pattern.bass_notes[0].start_ms == 0);
+  assert(pattern.bass_notes[0].end_ms == 166);
+  selection.bars = 4;
+  assert(parse_midi_beat_file("test", &pattern, 36, nullptr, nullptr, 1, selection));
+  assert(pattern.length_ms == 12000);
+  assert(!load_midi_beat_file("test", "Capacity check", 36, nullptr, 1, 510, selection));
+  assert(load_midi_beat_file("test", "Bar range", 36, nullptr, 1, 3, selection));
+  assert(loop_length_msec == 12000 && audio_beat.loop_repeats == 1);
+  assert(std::count_if(loop_events.begin(), loop_events.end(), is_bass_pattern_event) == 2);
 }`;
   const dir = mkdtempSync(join(tmpdir(), 'midi-beat-test-'));
   try {
