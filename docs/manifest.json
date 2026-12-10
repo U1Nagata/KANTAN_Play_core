@@ -1,13 +1,13 @@
 {
   "name": "KANTAN Sequencer for KANTAN Play core",
-  "version": "0.9.6",
+  "version": "0.9.7",
   "new_install_prompt_erase": true,
   "builds": [
     {
       "chipFamily": "ESP32-S3",
       "parts": [
         {
-          "path": "firmware/KANTAN_Play_CoreS3_full.bin",
+          "path": "firmware/KANTAN_Play_CoreS3_full.bin?v=0.9.7",
           "offset": 0
         }
       ]
