@@ -7,6 +7,7 @@
 #include "task_commander.cpp"
 #include <cassert>
 #include <cstdio>
+#include <map>
 
 using namespace kanplay_ns;
 
@@ -24,6 +25,35 @@ static menu_item_ptr find_source(uint16_t parent, const char* title, bool song, 
     }
   }
   return nullptr;
+}
+
+// Read the numbered choices the player actually sees, independent of the
+// catalog ordering used for importing older mappings.
+static std::map<std::string, int> readChoices(menu_item_ptr editor)
+{
+  std::map<std::string, int> choices;
+  menu_control.inputUpDown(-1000);
+  for (int expected = 1; expected <= 256; ++expected) {
+    const char* selected = nullptr;
+    for (int row = 1; row <= 3; ++row) {
+      const char* line = editor->getSelectorText(row);
+      if (*line == '>') { selected = line; break; }
+    }
+    assert(selected);
+    char* label;
+    const int number = strtol(selected + 1, &label, 10);
+    if (number == expected - 1) { return choices; } // Last row remains selected.
+    assert(number == expected && strncmp(label, "  ", 2) == 0);
+    assert(choices.emplace(label + 2, number).second);
+    menu_control.inputUpDown(1);
+  }
+  assert(false);
+  return choices;
+}
+
+static void focusNumber(int n)
+{
+  for (char digit : std::to_string(n)) { menu_control.inputNumber(digit - '0'); }
 }
 
 int main()
@@ -170,16 +200,17 @@ int main()
         keypad.update(0, M5.millis(), &system_registry->command_mapping_current);
         drain();
       }
-      menu_control.inputNumber(1);
-      bool found = false;
-      for (int i = 0; i < 180 && !found; ++i) {
-        for (int row = 1; row <= 3; ++row) {
-          const char* label = editor->getSelectorText(row);
-          if (label[0] == '>' && strstr(label, "Part 4 OFF")) { found = true; break; }
-        }
-        if (!found) { menu_control.inputUpDown(1); }
+      const auto choices = readChoices(editor);
+      for (auto label : {"3", "〜", "[ 7 ]", "♭", "♯", "/2♭", "Next Song"}) {
+        assert(choices.count(label));
       }
-      assert(found);
+      for (auto label : {"3〜[ 7 ]", "3〜", "2♭", "♭〜[ 7 ]", "5/7", "Section Button 5"}) {
+        assert(!choices.count(label));
+      }
+      const bool local = c.kind == input_learn_source_t::play_button || c.kind == input_learn_source_t::section_button;
+      assert(choices.count("Section 1") == local);
+      assert(choices.count("Play Button 01") == !local);
+      focusNumber(choices.at("Part 4 OFF"));
       menu_control.enter();
       auto assigned = map.getCommandParamArray(c.index);
       assert(assigned == def::command::command_param_array_t(def::command::part_off, 4));
@@ -277,9 +308,28 @@ int main()
     menu_control.inputNumber(2); menu_control.enter(); // Choose a function.
     const int pos = def::ctrl_assign::get_index_from_jsonname(def::ctrl_assign::directFunctionTable(), jsonname);
     assert(pos >= 0);
-    for (char digit : std::to_string(pos + 1)) { menu_control.inputNumber(digit - '0'); }
+    const auto choices = readChoices(source);
+    focusNumber(choices.at(def::ctrl_assign::directFunctionTable()[pos].text.get()));
     menu_control.enter();
   };
+  // Rebuild the former preset with individual choices and verify that its
+  // legacy name still round-trips, even though it is no longer a menu row.
+  device.midinote.setCommandParamArray(57, {});
+  system_registry->updateControlMapping();
+  openFunction("3"); source->exit();
+  openFunction("swap"); menu_control.enter(); source->exit();
+  openFunction("[7]"); menu_control.enter(); source->exit();
+  const command_param_array_t legacy{chord_modifier, KANTANMusic_Modifier_7, chord_degree, make_degree(3,true)};
+  assert(song.midinote.getCommandParamArray(57) == legacy);
+  auto length3 = song.saveJSON(json.data(),json.size());
+  assert(std::string((const char*)json.data(), length3).find("3 swap[7]") != std::string::npos);
+  song.reset();
+  assert(song.loadJSON(json.data(),length3));
+  assert(song.midinote.getCommandParamArray(57) == legacy);
+  device.midinote.setCommandParamArray(57, {chord_degree, make_degree(2,true)});
+  song.midinote.setCommandParamArray(57, {});
+  system_registry->updateControlMapping();
+  std::puts("PASS single choices, three-step composition and legacy preset loading");
   openFunction("[7]");
   assert(strstr(source->getSelectorText(1), "Combine  2〜[7]"));
   assert(strstr(source->getSelectorText(2), "Replace  [7]"));

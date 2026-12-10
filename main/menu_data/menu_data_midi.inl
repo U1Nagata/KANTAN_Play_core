@@ -235,6 +235,33 @@ protected:
   const def::mapping::target_t _map_target;
 };
 
+// Keep legacy names in the storage catalog. The menu uses only elementary
+// actions, first musical functions, then individual hardware controls.
+struct mapping_choice_list_t {
+  uint16_t indices[sizeof(def::ctrl_assign::external_table) / sizeof(def::ctrl_assign::external_table[0])]{};
+  int direct_count = 0;
+  int count = 0;
+
+  constexpr mapping_choice_list_t() {
+    using namespace def::ctrl_assign;
+    const auto* direct = directFunctionTable();
+    for (auto p = direct; p->jsonname != nullptr; ++p) { append(*p); }
+    direct_count = count;
+    for (auto p = external_table; p != direct; ++p) { append(*p); }
+  }
+private:
+  constexpr void append(const def::ctrl_assign::control_assignment_t& entry) {
+    const auto& actions = entry.command.array;
+    for (size_t i = 1; i < sizeof(actions) / sizeof(actions[0]); ++i) {
+      if (actions[i].command != def::command::none) { return; }
+    }
+    // A degree can encode Swap and/or an accidental in a single command.
+    if (actions[0].command == def::command::chord_degree && actions[0].getParam() > 7) { return; }
+    indices[count++] = &entry - def::ctrl_assign::external_table;
+  }
+};
+static constexpr mapping_choice_list_t mapping_choices{};
+
 struct mi_input_learn_t : public menu_item_t {
   using source_t = input_learn_source_t;
   using command_t = def::command::command_param_array_t;
@@ -514,22 +541,15 @@ private:
     default: return localize_text_t{"Play a MIDI note","MIDIノートを入力してください"}.get();
     }
   }
-  // List direct musical actions first. External inputs also support references
-  // to physical controls; local buttons can jump to sections in this song.
-  static int directCount() {
-    const auto* sentinel = std::end(def::ctrl_assign::external_table) - 1;
-    return int(sentinel - def::ctrl_assign::directFunctionTable());
-  }
   int functionCount() const {
-    if (!local()) { return sizeof(def::ctrl_assign::external_table) / sizeof(entry_t) - 1; }
-    return directCount() + system_registry->song_data.song_info.getNumSlot();
+    return local() ? mapping_choices.direct_count + system_registry->song_data.song_info.getNumSlot()
+                   : mapping_choices.count;
   }
   const entry_t& function(int n) const {
-    const int direct = directCount();
-    if (n < direct) { return def::ctrl_assign::directFunctionTable()[n]; }
-    const int extra = n - direct;
-    if (!local()) { return def::ctrl_assign::external_table[extra]; }
-    return def::ctrl_assign::playbutton_table[def::ctrl_assign::playbutton_slot_start_index + extra];
+    if (local() && n >= mapping_choices.direct_count) {
+      return def::ctrl_assign::playbutton_table[def::ctrl_assign::playbutton_slot_start_index + n - mapping_choices.direct_count];
+    }
+    return def::ctrl_assign::external_table[mapping_choices.indices[n]];
   }
   int countFor(page_t page) const {
     if (page == page_t::functions) { return functionCount(); }
