@@ -232,6 +232,7 @@ void task_operator_t::task_func(task_operator_t* me)
 #if !defined(KANPLAY_SAMPLER)
     sequencer_external::service();
 #endif
+    menu_control.serviceControlCapture();
 
     bool is_pressed;
     def::command::command_param_t command_param;
@@ -419,6 +420,13 @@ void task_operator_t::commandProccessor(const def::command::command_param_t& com
 {
   const auto command = command_param.getCommand();
   const auto param = command_param.getParam();
+
+  if (command == def::command::control_mapping_capture) {
+    // Consume releases as well, even after the capture screen has closed.
+    // The commander caches this command on the physical press.
+    if (is_pressed) { menu_control.captureInternalControl(param); }
+    return;
+  }
 
   // SIDE_1を修飾キーとして使ったかを、押下中に発生した別コマンドで記録する。
   if (command != def::command::mapping_switch && command != def::command::side1_modifier

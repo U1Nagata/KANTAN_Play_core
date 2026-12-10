@@ -333,7 +333,63 @@ public:
   : mi_ctrl_assign_t { cate, menu_id, level, title, def::ctrl_assign::external_table, sizeof(def::ctrl_assign::external_table) / sizeof(def::ctrl_assign::external_table[0])-1, map_target }
   , _button_index { button_index } {}
 
-  system_registry_t::reg_command_mapping_t* target(void) const { return &system_registry->control_mapping[(int)_map_target].external; }
+  virtual system_registry_t::reg_command_mapping_t* target(void) const { return &system_registry->control_mapping[(int)_map_target].external; }
+
+  menu_item_type_t getType(void) const override { return menu_item_type_t::capture_control; }
+  bool isDynamic(void) const override { return true; }
+  bool enter(void) const override {
+    bool result = menu_item_t::enter();
+    _captured_control.store(0);
+    _capture_deadline_msec = M5.millis() + 5000;
+    _control_capture_item = this;
+    _control_capture_active.store(true);
+    return result;
+  }
+  bool exit(void) const override {
+    _control_capture_active.store(false);
+    _control_capture_item = nullptr;
+    return mi_ctrl_assign_t::exit();
+  }
+  bool execute(void) const override { return false; }
+  bool inputNumber(uint8_t) const override { return false; }
+  bool inputUpDown(int) const override { return false; }
+  size_t getSelectorCount(void) const override { return 4; }
+  const char* getSelectorText(size_t index) const override {
+    const uint8_t control = _captured_control.load();
+    switch (index) {
+    case 0:
+      if (control == 255) { return "TIME OUT"; }
+      return control ? localize_text_t{"Assigned", "割り当てました"}.get()
+                     : localize_text_t{"Operate the unit", "本体を操作してください"}.get();
+    case 1:
+      return localize_text_t{"Button / Lever / Dial", "ボタン・レバー・ダイヤル"}.get();
+    case 2:
+      return getValueText();
+    default:
+      return control ? localize_text_t{"Release to return", "手を離すと戻ります"}.get()
+                     : localize_text_t{"5 sec timeout to cancel", "5秒で自動キャンセル"}.get();
+    }
+  }
+  bool captureInternalControl(uint8_t control) const override {
+    if (_captured_control.load() || control == 0 || control > def::hw::max_button_mask) { return false; }
+    target()->setCommandParamArray(_button_index, { def::command::internal_button, control });
+    system_registry->updateControlMapping();
+    system_registry->checkSongModified();
+    _captured_control.store(control);
+    _capture_deadline_msec = M5.millis() + 700;
+    queueExecuteSound(54);
+    return true;
+  }
+  void serviceControlCapture(void) const override {
+    if (int32_t(M5.millis() - _capture_deadline_msec) < 0) { return; }
+    if (_captured_control.load() == 0) {
+      _captured_control.store(255);
+      _capture_deadline_msec = M5.millis() + 700;
+      return;
+    }
+    // Keep repeated encoder pulses and held buttons inside the capture screen.
+    if (system_registry->internal_input.getButtonBitmask() == 0) { exit(); }
+  }
 
   int getValue(void) const override
   {
@@ -354,35 +410,16 @@ public:
 
 protected:
   const uint8_t _button_index;
+  mutable std::atomic<uint8_t> _captured_control { 0 };
+  mutable uint32_t _capture_deadline_msec = 0;
 };
 
-struct mi_ca_midinote_t : public mi_ctrl_assign_t {
+struct mi_ca_midinote_t : public mi_ca_external_t {
 public:
   constexpr mi_ca_midinote_t( def::menu_category_t cate, uint16_t menu_id, uint8_t level, const localize_text_t& title, uint8_t button_index, def::mapping::target_t map_target)
-  : mi_ctrl_assign_t { cate, menu_id, level, title, def::ctrl_assign::external_table, sizeof(def::ctrl_assign::external_table) / sizeof(def::ctrl_assign::external_table[0])-1, map_target }
-  , _button_index { button_index } {}
+  : mi_ca_external_t { cate, menu_id, level, title, button_index, map_target } {}
 
-  system_registry_t::reg_command_mapping_t* target(void) const { return &system_registry->control_mapping[(int)_map_target].midinote; }
-
-  int getValue(void) const override
-  {
-    auto cmd = target()->getCommandParamArray(_button_index);
-    int index = def::ctrl_assign::get_index_from_command(_table, cmd);
-    if (index < 0) {
-      index = 0;
-    }
-    return getMinValue() + index;
-  }
-  bool setValue(int value) const override
-  {
-    if (mi_ctrl_assign_t::setValue(value) == false) { return false; }
-    value -= getMinValue();
-    target()->setCommandParamArray(_button_index, _table[value].command);
-    return true;
-  }
-
-protected:
-  const uint8_t _button_index;
+  system_registry_t::reg_command_mapping_t* target(void) const override { return &system_registry->control_mapping[(int)_map_target].midinote; }
 };
 
 struct mi_midi_selector_t : public mi_selector_t {

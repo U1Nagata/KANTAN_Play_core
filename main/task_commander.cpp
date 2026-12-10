@@ -7,6 +7,7 @@
 
 #include "task_commander.hpp"
 #include "system_registry.hpp"
+#include "menu_data.hpp"
 
 namespace kanplay_ns {
 //-------------------------------------------------------------------------
@@ -108,6 +109,10 @@ public:
       def::command::command_param_array_t command_param_array;
       if (pressed) { // ボタンを押したときのコマンドセットを記憶しておく
         command_param_array = command_mapping->getCommandParamArray(i);
+        if (command_mapping == &system_registry->command_mapping_current
+         && menu_control.isControlCaptureActive()) {
+          command_param_array = { def::command::control_mapping_capture, uint8_t(i + 1) };
+        }
         _pressed_command_cache[i] = command_param_array;
         if (!imu_requested) {
           // 演奏に関連するボタンを押したときIMUベロシティを反映する

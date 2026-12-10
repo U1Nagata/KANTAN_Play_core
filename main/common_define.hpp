@@ -560,6 +560,7 @@ Button Index mapping
       melody_preview,
       side1_modifier,
       song_select_ud,
+      control_mapping_capture, // Physical control selected while assigning an external input.
       command_max,
     };
 
@@ -621,6 +622,7 @@ Button Index mapping
       (const char*[]){ "Stop", "Pitch", "Volume", "Step" }, // melody_preview
       (const char*[]){ nullptr, }, // side1_modifier
       (const char*[]){ "-", "Prev Song", "Next Song" }, // song_select_ud
+      (const char*[]){ nullptr, }, // control_mapping_capture
     };
     static_assert(sizeof(command_name_table) / sizeof(command_name_table[0]) == command_max,
                   "command_name_table must stay aligned with command_t");
