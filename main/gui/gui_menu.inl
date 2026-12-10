@@ -489,9 +489,15 @@ struct menu_drawer_capture_t : public menu_drawer_t
     canvas->setTextDatum(m5gfx::textdatum_t::middle_center);
     for (size_t i = 0; i < _menu_item->getSelectorCount(); ++i) {
       canvas->setTextColor(i == 0 ? TFT_YELLOW : TFT_WHITE);
-      canvas->drawString(_menu_item->getSelectorText(i),
+      const char* text = _menu_item->getSelectorText(i);
+      canvas->setTextSize(1, 1);
+      const int width = canvas->textWidth(text);
+      const int available = ui->getClientRect().w - 12;
+      if (width > available) { canvas->setTextSize(float(available) / width); }
+      canvas->drawString(text,
                          offset_x + ui->getClientRect().w / 2, offset_y + 24 + i * 30);
     }
+    canvas->setTextSize(1, 1);
   }
 };
 

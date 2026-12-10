@@ -113,6 +113,10 @@ public:
          && menu_control.isControlCaptureActive()) {
           command_param_array = { def::command::control_mapping_capture, uint8_t(i + 1) };
         }
+        if (command_mapping == &system_registry->command_mapping_external
+         && menu_control.isControlCaptureActive()) {
+          command_param_array = { def::command::control_mapping_external_input, uint8_t(i) };
+        }
         _pressed_command_cache[i] = command_param_array;
         if (!imu_requested) {
           // 演奏に関連するボタンを押したときIMUベロシティを反映する

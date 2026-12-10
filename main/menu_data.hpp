@@ -5,6 +5,7 @@
 #define KANPLAY_MENU_DATA_HPP
 
 #include "system_registry.hpp"
+#include "input_learn.hpp"
 
 namespace kanplay_ns {
 //-------------------------------------------------------------------------
@@ -83,6 +84,7 @@ struct menu_item_t {
   // メニューを実行する
   virtual bool execute(void) const { return true; }
   virtual bool captureInternalControl(uint8_t control) const { return false; }
+  virtual void captureInput(input_learn_source_t source, uint8_t index) const {}
   virtual void serviceControlCapture(void) const {}
 // ↑ task_operator側から操作される関数群
 
@@ -129,6 +131,7 @@ struct menu_control_t {
   bool inputUpDown(int updown);
   bool isControlCaptureActive(void) const;
   void captureInternalControl(uint8_t control);
+  void captureInput(input_learn_source_t source, uint8_t index);
   void serviceControlCapture(void);
 
   menu_item_ptr getItemByLevel(uint8_t level) { return _menu_array[level ? system_registry->menu_status.getSelectIndex(level-1):0]; }

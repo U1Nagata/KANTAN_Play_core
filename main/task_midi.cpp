@@ -9,6 +9,7 @@
 #include "system_registry.hpp"
 #include <atomic>
 #include "sequencer_external.hpp"
+#include "menu_data.hpp"
 // #include "driver_midi.hpp"
 
 #include "midi/midi_transport_uart.hpp"
@@ -56,6 +57,9 @@ private:
   bool _flg_instachord_link = false;
   bool _flg_instachord_out = false;
   bool _flg_instachord_pad = false;
+#if !defined(KANPLAY_SAMPLER)
+  input_learn_note_gate_t _learn_note_gate;
+#endif
 
 #if __has_include(<freertos/FreeRTOS.h>)
   TaskHandle_t _handle = nullptr;
@@ -161,15 +165,26 @@ public:
         }
         midi_driver::MIDI_Message message;
         if (midi->receiveMessage(&message)) {
-          if (me->_flg_instachord_link && me->_flg_instachord_pad)
-          { // インスタコードリンクでパッド演奏が有効な場合は、自動演奏ビートモードにする
-            if (system_registry->runtime_info.getAutoplayState() != def::play::auto_play_state_t::auto_play_beatmode) {
-              system_registry->operator_command.addQueue( { def::command::autoplay_switch, def::command::autoplay_switch_t::autoplay_beat } );
-            }
-          }
-
           do {
             ++rx_count;
+#if !defined(KANPLAY_SAMPLER)
+            if (me->_task_status_index != system_registry_t::reg_task_status_t::TASK_MIDI_INTERNAL
+             && message.data.size() >= 2) {
+              const bool learning = menu_control.isControlCaptureActive();
+              if (me->_learn_note_gate.consume(message.status, message.data[0], message.data[1], learning)) {
+                if (learning && input_learn_note_gate_t::isNoteOn(message.status, message.data[1])) {
+                  system_registry->operator_command.addQueue({ def::command::control_mapping_midi_input, message.data[0] });
+                }
+                continue;
+              }
+            }
+#endif
+            if (me->_flg_instachord_link && me->_flg_instachord_pad)
+            { // Learnで消費した信号は自動演奏の開始にも使わない。
+              if (system_registry->runtime_info.getAutoplayState() != def::play::auto_play_state_t::auto_play_beatmode) {
+                system_registry->operator_command.addQueue( { def::command::autoplay_switch, def::command::autoplay_switch_t::autoplay_beat } );
+              }
+            }
 //  printf("status:%02x  len:%d  data:%02x %02x\n", message.status, message.data.size(), message.data[0], message.data[1]);
 //  fflush(stdout);
             // MIDIスルーフラグ

@@ -37,6 +37,7 @@
 #include <vector>
 
 #include "../common_define.hpp"
+#include "../input_learn.hpp"
 #include "../system_registry.hpp"
 #include "../task_i2c.hpp"
 #include "../task_midi.hpp"
@@ -9041,15 +9042,10 @@ struct kit_save_candidate_t {
 static kit_save_candidate_t kit_save_candidates[4];
 static uint8_t kit_save_candidate_count = 0;
 
-enum class learn_state_t : uint8_t {
-  idle,
-  waiting_target,
-  waiting_external,
-};
-static learn_state_t learn_state = learn_state_t::idle;
+using learn_state_t = kp::input_learn_session_t::phase_t;
+static kp::input_learn_session_t learn_session;
+static kp::input_learn_note_gate_t learn_note_gate;
 static char learn_target_label[32] = { 0 };
-static uint32_t learn_target_deadline_msec = 0;
-static constexpr uint32_t learn_target_timeout_ms = 5000;
 
 enum class midi_assign_target_t : int16_t {
   none = -1,
@@ -11444,7 +11440,7 @@ static bool status_message_visible(uint32_t now = M5.millis())
 
 static bool performance_status_message_visible(uint32_t now)
 {
-  return !menu_visible && learn_state == learn_state_t::idle
+  return !menu_visible && learn_session.phase() == learn_state_t::idle
       && !ui_surface_exclusive && !performance_ui_arena_suspended
       && status_message_visible(now);
 }
@@ -11456,7 +11452,7 @@ static const char* post_chop_prompt_action_text(void)
 
 static void service_performance_status_overlay(uint32_t now)
 {
-  if (menu_visible || learn_state != learn_state_t::idle) {
+  if (menu_visible || learn_session.phase() != learn_state_t::idle) {
     performance_status_overlay_drawn = false;
     return;
   }
@@ -11696,21 +11692,21 @@ static void draw_learn_overlay(void)
   d.setTextDatum(m5gfx::textdatum_t::middle_center);
   d.setTextColor(0xFFFFFFu, 0x08080Cu);
   d.drawString(sampler_menu_text("LEARN"), 120, wave_y + 22);
-  if (learn_state == learn_state_t::waiting_target) {
+  if (learn_session.phase() == learn_state_t::waiting_target) {
     d.setTextColor(0xC0C0D0u, 0x08080Cu);
     d.drawString(sampler_menu_text("Select target"), 120, wave_y + 64);
     d.setTextSize(0.75f);
     d.drawString(sampler_menu_text("Pads / Buttons / Dials / Lever"), 120, wave_y + 88);
-  } else if (learn_state == learn_state_t::waiting_external) {
+  } else if (learn_session.phase() == learn_state_t::waiting_external) {
     d.setTextColor(0xC0C0D0u, 0x08080Cu);
     d.drawString(sampler_menu_text("Operate external input"), 120, wave_y + 52);
     d.setTextColor(0x80D0FFu, 0x08080Cu);
     d.drawString(learn_target_label, 120, wave_y + 76);
   }
   d.endWrite();
-  if (learn_state == learn_state_t::waiting_target) {
+  if (learn_session.phase() == learn_state_t::waiting_target) {
     draw_learn_target_keypad();
-  } else if (learn_state == learn_state_t::waiting_external) {
+  } else if (learn_session.phase() == learn_state_t::waiting_external) {
     // External-input wait returns the familiar menu Back / Exit affordances.
     draw_menu_keypad();
   }
@@ -13037,7 +13033,7 @@ static bool render_menu_content(M5Canvas& d, int scroll_px = 0)
 
 static void draw_menu_content(int scroll_px = 0, int x_offset = 0)
 {
-  if (learn_state != learn_state_t::idle) {
+  if (learn_session.phase() != learn_state_t::idle) {
     draw_all();
     draw_learn_overlay();
     return;
@@ -13327,7 +13323,7 @@ static void draw_menu_page_transition(int direction)
 {
   if (!menu_visible || !menu_transition_canvas_ready
    || wifi_setup_qr_active || wifi_file_server_qr_active || web_manual_qr_active
-   || learn_state != learn_state_t::idle || ble_midi_cache_guard_active()) {
+   || learn_session.phase() != learn_state_t::idle || ble_midi_cache_guard_active()) {
     draw_menu(true);
     return;
   }
@@ -13695,10 +13691,9 @@ static bool adjust_synth_sound_value(int delta)
 
 static void cancel_learn(bool exit_menu)
 {
-  learn_state = learn_state_t::idle;
+  learn_session.cancel();
   learn_target = (int16_t)midi_assign_target_t::none;
   learn_target_label[0] = 0;
-  learn_target_deadline_msec = 0;
   if (exit_menu) {
     menu_close();
     return;
@@ -13715,14 +13710,10 @@ static void cancel_learn(bool exit_menu)
 
 static void service_learn_target_timeout(uint32_t now)
 {
-  if (learn_state == learn_state_t::idle || learn_target_deadline_msec == 0
-   || (int32_t)(now - learn_target_deadline_msec) < 0) {
-    return;
-  }
-  learn_state = learn_state_t::idle;
+  if (!learn_session.expire(now) && learn_session.phase() != learn_state_t::timed_out) { return; }
+  learn_session.cancel();
   learn_target = (int16_t)midi_assign_target_t::none;
   learn_target_label[0] = 0;
-  learn_target_deadline_msec = 0;
   menu_visible = true;
   menu_page = menu_page_t::input_assign;
   menu_cursor = 0;
@@ -13823,7 +13814,7 @@ static void menu_back(void)
     new_project_confirm_until_msec = 0;
     clear_status_message(false);
   }
-  if (learn_state != learn_state_t::idle) {
+  if (learn_session.phase() != learn_state_t::idle) {
     cancel_learn(false);
     return;
   }
@@ -15897,10 +15888,9 @@ static void menu_execute_action(menu_action_t action)
     break;
   case menu_action_t::input_learn:
     menu_visible = false;
-    learn_state = learn_state_t::waiting_target;
+    learn_session.begin(learn_state_t::waiting_target, M5.millis());
     learn_target_label[0] = 0;
     learn_target = (int16_t)midi_assign_target_t::none;
-    learn_target_deadline_msec = M5.millis() + learn_target_timeout_ms;
     draw_learn_overlay();
     return;
   case menu_action_t::input_assign_list:
@@ -16546,7 +16536,7 @@ static bool menu_handle_input(uint32_t pressed_edge)
   }
   // Target selection turns every visible pad/Fn into a target. Do not let the
   // normal menu shortcuts steal Back/Exit or encoder presses in this state.
-  if (learn_state == learn_state_t::waiting_target) {
+  if (learn_session.phase() == learn_state_t::waiting_target) {
     const uint32_t target_mask = 0x7FFFu
                                | bb::SUB_1 | (bb::SUB_1 << 1) | (bb::SUB_1 << 2) | (bb::SUB_1 << 3)
                                | bb::SIDE_1 | bb::SIDE_2
@@ -16556,15 +16546,15 @@ static bool menu_handle_input(uint32_t pressed_edge)
     // controls so target selection cannot alter the instrument state.
     return (pressed_edge & target_mask) == 0;
   }
-  if ((pressed_edge & bb::SIDE_2) && (menu_visible || learn_state != learn_state_t::idle)) {
-    if (learn_state != learn_state_t::idle) {
+  if ((pressed_edge & bb::SIDE_2) && (menu_visible || learn_session.phase() != learn_state_t::idle)) {
+    if (learn_session.phase() != learn_state_t::idle) {
       cancel_learn(true);
     } else if (menu_visible) {
       menu_close();
     }
     return true;
   }
-  if (learn_state == learn_state_t::waiting_external) {
+  if (learn_session.phase() == learn_state_t::waiting_external) {
     // 外部入力待ちでは通常のBack/Exitを再び有効にする。
     if (pressed_edge & (1u << 8)) {
       cancel_learn(false);
@@ -16605,19 +16595,18 @@ static bool menu_handle_input(uint32_t pressed_edge)
 
 static bool finish_learn_target(int16_t target, const char* label)
 {
-  if (learn_state != learn_state_t::waiting_target || !midi_assign_target_valid(target)
+  if (learn_session.phase() != learn_state_t::waiting_target || !midi_assign_target_valid(target)
    || label == nullptr) { return false; }
+  if (!learn_session.selectTarget(M5.millis())) { return false; }
   snprintf(learn_target_label, sizeof(learn_target_label), "%s", sampler_menu_text(label));
   learn_target = target;
-  learn_state = learn_state_t::waiting_external;
-  learn_target_deadline_msec = M5.millis() + learn_target_timeout_ms;
   draw_learn_overlay();
   return true;
 }
 
 static bool learn_capture_target(uint32_t pressed_edge)
 {
-  if (learn_state != learn_state_t::waiting_target || pressed_edge == 0) { return false; }
+  if (learn_session.phase() != learn_state_t::waiting_target || pressed_edge == 0) { return false; }
   namespace bb = kp::def::button_bitmask;
   for (int btn = 0; btn < 15; ++btn) {
     if (0 == (pressed_edge & (1u << btn))) { continue; }
@@ -16663,7 +16652,7 @@ static bool learn_capture_target(uint32_t pressed_edge)
 
 static bool learn_capture_encoder_target(uint8_t encoder, int8_t raw_delta)
 {
-  if (learn_state != learn_state_t::waiting_target || encoder >= 3 || raw_delta == 0) {
+  if (learn_session.phase() != learn_state_t::waiting_target || encoder >= 3 || raw_delta == 0) {
     return false;
   }
   static constexpr midi_assign_target_t left_targets[] = {
@@ -16744,10 +16733,10 @@ static void delete_selected_input_assignment(void)
 static void finish_learn_assign(const char* source_label, int16_t* assignment)
 {
   if (learn_target == (int16_t)midi_assign_target_t::none || assignment == nullptr) { return; }
+  if (!learn_session.selectSource(M5.millis())) { return; }
   *assignment = learn_target;
   update_midi_assign_count();
-  learn_state = learn_state_t::idle;
-  learn_target_deadline_msec = 0;
+  learn_session.cancel();
   menu_visible = true;
   menu_page = menu_page_t::input_assign;
   menu_cursor = 0;
@@ -16954,8 +16943,10 @@ static void process_external_midi_note(uint8_t status, uint8_t note, uint8_t vel
   if (wifi_update_active || startup_update_check_active || startup_update_check_returning
    || wifi_file_server_qr_active) { return; }
   if (note >= 128) { return; }
-  if (learn_state == learn_state_t::waiting_external) {
-    if (velocity != 0) { capture_midi_learn(note); }
+  if (learn_note_gate.consume(status, note, velocity,
+                              learn_session.phase() == learn_state_t::waiting_external)) {
+    if (learn_session.phase() == learn_state_t::waiting_external
+     && kp::input_learn_note_gate_t::isNoteOn(status, velocity)) { capture_midi_learn(note); }
     return;
   }
   const int16_t target = midi_note_assign[note];
@@ -17061,7 +17052,7 @@ static void process_external_midi_cc(uint8_t controller, uint8_t value)
 {
   if (wifi_update_active || startup_update_check_active || startup_update_check_returning
    || wifi_file_server_qr_active || controller >= 128) { return; }
-  if (learn_state == learn_state_t::waiting_external) {
+  if (learn_session.phase() == learn_state_t::waiting_external) {
     if (value != 0) { capture_midi_cc_learn(controller); }
     return;
   }
@@ -17107,7 +17098,7 @@ static void process_external_button_input(void)
     while (pressed_edge) {
       uint8_t button = __builtin_ctz(pressed_edge);
       pressed_edge &= pressed_edge - 1;
-      if (learn_state == learn_state_t::waiting_external) {
+      if (learn_session.phase() == learn_state_t::waiting_external) {
         capture_external_button_learn(button);
       } else {
         const int16_t target = external_button_assign[button];
@@ -17116,7 +17107,7 @@ static void process_external_button_input(void)
         }
       }
     }
-    if (learn_state != learn_state_t::waiting_external) {
+    if (learn_session.phase() != learn_state_t::waiting_external) {
       while (released_edge) {
         uint8_t button = __builtin_ctz(released_edge);
         released_edge &= released_edge - 1;
@@ -17137,7 +17128,7 @@ static void process_usb_keyboard_input(void)
     if (!usb_keyboard_enabled || wifi_update_active || startup_update_check_active
      || startup_update_check_returning
      || wifi_file_server_qr_active) { continue; }
-    if (learn_state == learn_state_t::waiting_external) {
+    if (learn_session.phase() == learn_state_t::waiting_external) {
       if (pressed) { capture_usb_keyboard_learn(key); }
     } else {
       const int16_t target = usb_keyboard_assign[key];
@@ -17156,7 +17147,7 @@ static void process_usb_gamepad_input(void)
     if (!usb_gamepad_enabled || wifi_update_active || startup_update_check_active
      || startup_update_check_returning
      || wifi_file_server_qr_active) { continue; }
-    if (learn_state == learn_state_t::waiting_external) {
+    if (learn_session.phase() == learn_state_t::waiting_external) {
       if (pressed) { capture_usb_gamepad_learn(code); }
     } else {
       const int16_t target = usb_gamepad_assign[code];
@@ -29699,7 +29690,7 @@ static void handle_fn_button(int fn, bool press)
   // guard also covers Fn actions arriving through Input Assign, which bypass
   // the physical menu dispatcher and must never operate the performance page
   // behind a modal Menu/Learn surface.
-  if (menu_visible || learn_state != learn_state_t::idle) {
+  if (menu_visible || learn_session.phase() != learn_state_t::idle) {
     if (press) { fn_modal_release_mask |= fn_mask; }
     fn_pressed[fn] = false;
     return;
@@ -37298,7 +37289,7 @@ static void update(void)
   // Loop playback draws the piano roll instead, so stop producing cross-core
   // visual data there and return that small but continuous budget to audio.
   sampler_audio_t::setLiveWaveCapture(!menu_visible
-    && learn_state == learn_state_t::idle
+    && learn_session.phase() == learn_state_t::idle
     && uses_incremental_wave_transfer());
 
   service_internal_synth_restore(msec);
@@ -37362,7 +37353,7 @@ static void update(void)
   }
 #endif
 
-  if (menu_visible || learn_state != learn_state_t::idle) {
+  if (menu_visible || learn_session.phase() != learn_state_t::idle) {
     service_wifi_setup_result();
     service_wifi_setup_qr();
     static uint32_t prev_status_anim_msec = 0;

@@ -427,6 +427,14 @@ void task_operator_t::commandProccessor(const def::command::command_param_t& com
     if (is_pressed) { menu_control.captureInternalControl(param); }
     return;
   }
+  if (command == def::command::control_mapping_external_input
+   || command == def::command::control_mapping_midi_input) {
+    if (is_pressed) {
+      menu_control.captureInput(command == def::command::control_mapping_external_input
+                             ? input_learn_source_t::external : input_learn_source_t::midi_note, param);
+    }
+    return;
+  }
 
   // SIDE_1を修飾キーとして使ったかを、押下中に発生した別コマンドで記録する。
   if (command != def::command::mapping_switch && command != def::command::side1_modifier

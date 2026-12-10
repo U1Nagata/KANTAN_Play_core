@@ -154,6 +154,11 @@ struct mi_ctrl_assign_t : public mi_normal_t {
   bool exit(void) const override
   {
     system_registry->updateControlMapping();
+    if (_control_capture_return_item != nullptr) {
+      auto parent = _control_capture_return_item;
+      _control_capture_return_item = nullptr;
+      return parent->exit();
+    }
     return mi_normal_t::exit();
   }
 
@@ -327,20 +332,22 @@ public:
   }
 };
 
-struct mi_ca_external_t : public mi_ctrl_assign_t {
+struct mi_input_learn_t : public mi_tree_t {
 public:
-  constexpr mi_ca_external_t( def::menu_category_t cate, uint16_t menu_id, uint8_t level, const localize_text_t& title, uint8_t button_index, def::mapping::target_t map_target)
-  : mi_ctrl_assign_t { cate, menu_id, level, title, def::ctrl_assign::external_table, sizeof(def::ctrl_assign::external_table) / sizeof(def::ctrl_assign::external_table[0])-1, map_target }
-  , _button_index { button_index } {}
-
-  virtual system_registry_t::reg_command_mapping_t* target(void) const { return &system_registry->control_mapping[(int)_map_target].external; }
+  constexpr mi_input_learn_t(def::menu_category_t cate, uint16_t menu_id, uint8_t level,
+                            const localize_text_t& title, input_learn_source_t source,
+                            def::mapping::target_t map_target)
+  : mi_tree_t { cate, menu_id, level, title }, _source(source), _map_target(map_target) {}
 
   menu_item_type_t getType(void) const override { return menu_item_type_t::capture_control; }
   bool isDynamic(void) const override { return true; }
+  const char* getValueText(void) const override { return localize_text_t{"Learn", "操作して割り当て"}.get(); }
   bool enter(void) const override {
     bool result = menu_item_t::enter();
+    _session.begin(input_learn_session_t::phase_t::waiting_external, M5.millis());
+    _source_index.store(255);
     _captured_control.store(0);
-    _capture_deadline_msec = M5.millis() + 5000;
+    _completion_deadline_msec = 0;
     _control_capture_item = this;
     _control_capture_active.store(true);
     return result;
@@ -348,78 +355,104 @@ public:
   bool exit(void) const override {
     _control_capture_active.store(false);
     _control_capture_item = nullptr;
-    return mi_ctrl_assign_t::exit();
+    _session.cancel();
+    return menu_item_t::exit();
   }
   bool execute(void) const override { return false; }
   bool inputNumber(uint8_t) const override { return false; }
   bool inputUpDown(int) const override { return false; }
   size_t getSelectorCount(void) const override { return 4; }
   const char* getSelectorText(size_t index) const override {
-    const uint8_t control = _captured_control.load();
+    using phase = input_learn_session_t::phase_t;
+    const auto current = _session.phase();
     switch (index) {
     case 0:
-      if (control == 255) { return "TIME OUT"; }
-      return control ? localize_text_t{"Assigned", "割り当てました"}.get()
-                     : localize_text_t{"Operate the unit", "本体を操作してください"}.get();
+      if (current == phase::timed_out) { return "TIME OUT"; }
+      if (current == phase::complete) { return localize_text_t{"Assigned", "割り当てました"}.get(); }
+      if (current == phase::waiting_target) { return localize_text_t{"Operate the unit", "本体を操作してください"}.get(); }
+      switch (_source) {
+      case input_learn_source_t::play_button: return localize_text_t{"Press a play button", "プレイボタンを押してください"}.get();
+      case input_learn_source_t::section_button: return localize_text_t{"Press a section button", "セクションボタンを押してください"}.get();
+      case input_learn_source_t::external: return localize_text_t{"Press external button", "外部ボタンを押してください"}.get();
+      default: return localize_text_t{"Play a MIDI note", "MIDIノートを入力してください"}.get();
+      }
     case 1:
-      return localize_text_t{"Button / Lever / Dial", "ボタン・レバー・ダイヤル"}.get();
+      if (_source_index.load() == 255) { return localize_text_t{"Waiting for input", "入力待ち"}.get(); }
+      snprintf(_source_label, sizeof(_source_label), _source == input_learn_source_t::midi_note ? "MIDI Note %u" : "EXT %u",
+               unsigned(_source_index.load()) + (_source == input_learn_source_t::midi_note ? 0 : 1));
+      return _source_label;
     case 2:
-      return getValueText();
+      if (current == phase::complete) {
+        def::command::command_param_array_t command { def::command::internal_button, _captured_control.load() };
+        const int entry = def::ctrl_assign::get_index_from_command(def::ctrl_assign::external_table, command);
+        return entry < 0 ? "" : def::ctrl_assign::external_table[entry].text.get();
+      }
+      return current == phase::waiting_target ? localize_text_t{"Button / Lever / Dial", "ボタン・レバー・ダイヤル"}.get()
+                                              : localize_text_t{"Side L: Cancel", "左サイドボタンでキャンセル"}.get();
     default:
-      return control ? localize_text_t{"Release to return", "手を離すと戻ります"}.get()
-                     : localize_text_t{"5 sec timeout to cancel", "5秒で自動キャンセル"}.get();
+      return current == phase::complete ? localize_text_t{"Release to return", "手を離すと戻ります"}.get()
+                                        : localize_text_t{"5 sec timeout to cancel", "5秒で自動キャンセル"}.get();
+    }
+  }
+  void captureInput(input_learn_source_t source, uint8_t index) const override {
+    if (source != _source) { return; }
+    const bool local = source == input_learn_source_t::play_button || source == input_learn_source_t::section_button;
+    std::vector<uint16_t> children;
+    if (local) {
+      menu_control.getChildrenMenuIDList(&children, _menu_id);
+      if (index >= children.size()) { return; }
+    } else if (index >= (source == input_learn_source_t::midi_note ? 128 : 32)) { return; }
+    if (!_session.selectSource(M5.millis())) { return; }
+    _source_index.store(index);
+    if (local) {
+      // Local controls still select their action from the existing command list.
+      // Only the physical source selector replaces the old button-number list.
+      _control_capture_active.store(false);
+      _control_capture_item = nullptr;
+      _control_capture_return_item = this;
+      menu_control.getItemByMenuID(children[index])->enter();
     }
   }
   bool captureInternalControl(uint8_t control) const override {
-    if (_captured_control.load() || control == 0 || control > def::hw::max_button_mask) { return false; }
-    target()->setCommandParamArray(_button_index, { def::command::internal_button, control });
+    if (control == 0 || control > def::hw::max_button_mask) { return false; }
+    if (_session.phase() == input_learn_session_t::phase_t::waiting_external) {
+      if (_source == input_learn_source_t::play_button && control <= def::hw::max_main_button) {
+        captureInput(_source, control - 1);
+      } else if (_source == input_learn_source_t::section_button && control > def::hw::max_main_button
+              && control <= def::hw::max_main_button + def::hw::max_slot_button) {
+        captureInput(_source, control - def::hw::max_main_button - 1);
+      } else if (control == 20) { exit(); }
+      return true;
+    }
+    if (!_session.selectTarget(M5.millis())) { return false; }
+    auto& mapping = system_registry->control_mapping[(int)_map_target];
+    auto& target = _source == input_learn_source_t::midi_note ? mapping.midinote : mapping.external;
+    target.setCommandParamArray(_source_index.load(), { def::command::internal_button, control });
     system_registry->updateControlMapping();
     system_registry->checkSongModified();
     _captured_control.store(control);
-    _capture_deadline_msec = M5.millis() + 700;
+    _completion_deadline_msec = M5.millis() + 700;
     queueExecuteSound(54);
     return true;
   }
   void serviceControlCapture(void) const override {
-    if (int32_t(M5.millis() - _capture_deadline_msec) < 0) { return; }
-    if (_captured_control.load() == 0) {
-      _captured_control.store(255);
-      _capture_deadline_msec = M5.millis() + 700;
-      return;
-    }
-    // Keep repeated encoder pulses and held buttons inside the capture screen.
-    if (system_registry->internal_input.getButtonBitmask() == 0) { exit(); }
-  }
-
-  int getValue(void) const override
-  {
-    auto cmd = target()->getCommandParamArray(_button_index);
-    int index = def::ctrl_assign::get_index_from_command(_table, cmd);
-    if (index < 0) {
-      index = 0;
-    }
-    return getMinValue() + index;
-  }
-  bool setValue(int value) const override
-  {
-    if (mi_ctrl_assign_t::setValue(value) == false) { return false; }
-    value -= getMinValue();
-    target()->setCommandParamArray(_button_index, _table[value].command);
-    return true;
+    const uint32_t now = M5.millis();
+    _session.expire(now);
+    auto phase = _session.phase();
+    if (phase != input_learn_session_t::phase_t::complete && phase != input_learn_session_t::phase_t::timed_out) { return; }
+    if (_completion_deadline_msec == 0) { _completion_deadline_msec = now + 700; }
+    if (int32_t(now - _completion_deadline_msec) >= 0
+     && system_registry->internal_input.getButtonBitmask() == 0) { exit(); }
   }
 
 protected:
-  const uint8_t _button_index;
+  const input_learn_source_t _source;
+  const def::mapping::target_t _map_target;
+  mutable input_learn_session_t _session;
+  mutable std::atomic<uint8_t> _source_index { 255 };
   mutable std::atomic<uint8_t> _captured_control { 0 };
-  mutable uint32_t _capture_deadline_msec = 0;
-};
-
-struct mi_ca_midinote_t : public mi_ca_external_t {
-public:
-  constexpr mi_ca_midinote_t( def::menu_category_t cate, uint16_t menu_id, uint8_t level, const localize_text_t& title, uint8_t button_index, def::mapping::target_t map_target)
-  : mi_ca_external_t { cate, menu_id, level, title, button_index, map_target } {}
-
-  system_registry_t::reg_command_mapping_t* target(void) const override { return &system_registry->control_mapping[(int)_map_target].midinote; }
+  mutable uint32_t _completion_deadline_msec = 0;
+  mutable char _source_label[24] = {};
 };
 
 struct mi_midi_selector_t : public mi_selector_t {
