@@ -1860,6 +1860,14 @@ Button Index mapping
     };
   }
 
+  namespace ctrl_assign {
+    static constexpr const control_assignment_t* directFunctionTable() {
+      const auto* entry = external_table;
+      while (entry->command.array[0].command == command::internal_button) { ++entry; }
+      return entry;
+    }
+  }
+
   namespace ntp {
     static constexpr const char* server1 = "0.pool.ntp.org";
     static constexpr const char* server2 = "1.pool.ntp.org";

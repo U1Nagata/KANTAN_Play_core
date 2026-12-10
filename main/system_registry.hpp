@@ -80,6 +80,7 @@ public:
     void updateControlMapping(void);
 
     // Mapping 1 (Device) を工場出荷時の既定値に戻す
+    static def::command::command_param_array_t defaultMidiMapping(uint8_t note);
     void resetDeviceMapping(void);
 
     void reset(void);

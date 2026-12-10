@@ -61,6 +61,8 @@ int main()
           external.update(uint32_t(1) << input, M5.millis(), &system_registry->command_mapping_external);
         }
         drain();
+        assert(!menu_control.isControlCaptureActive() && menu_control.isMappingEditorOpen());
+        assert(menu_control.enter());
         assert(strcmp(source->getSelectorText(0), "Operate the unit") == 0);
         const uint8_t control = input % 32 + 1;
         const uint32_t bit = uint32_t(1) << (control - 1);
@@ -109,32 +111,118 @@ int main()
         physical.update(bit, M5.millis(), &system_registry->command_mapping_current);
         drain();
         assert(!menu_control.isControlCaptureActive());
-        assert(system_registry->menu_status.getCurrentLevel() == 5);
-        auto action = menu_control.getItemByMenuID(system_registry->menu_status.getCurrentMenuID());
-        char title[24]; snprintf(title, sizeof(title), section ? "Section Btn %u" : "Button %u", index + 1);
-        assert(strcmp(title, action->getTitleText()) == 0);
-        const int value = action->getSelectingValue();
+        assert(system_registry->menu_status.getCurrentLevel() == 4);
+        assert(strstr(source->getSelectorText(0), section ? "Section Button" : "Play Button"));
         physical.update(0, M5.millis(), &system_registry->command_mapping_current);
         drain();
-        assert(action->getSelectingValue() == value);
-        assert(action->execute());
-        action->exit();
-        assert(system_registry->menu_status.getCurrentLevel() == 3);
+        auto& localMap = section ? system_registry->control_mapping[song].slot : system_registry->control_mapping[song].internal;
+        const auto original = localMap.getCommandParamArray(index);
+        // Copy a performance function, rather than storing a reference to a local button.
+        assert(menu_control.enter());
+        auto expected = system_registry->command_mapping_internal.getCommandParamArray(3);
+        menu_control.captureInternalControl(4);
+        assert(localMap.getCommandParamArray(index) == expected);
+        source->exit();
+        localMap.setCommandParamArray(index, original);
+        system_registry->updateControlMapping();
       }
       std::printf("PASS %s %s: physical selection, existing action editor and return path\n",
                   song ? "Song" : "Device", section ? "Section" : "Play");
     }
   }
+  for (bool song : {false, true}) {
+    struct test_source_t {
+      const char* title;
+      input_learn_source_t kind;
+      system_registry_t::reg_command_mapping_t system_registry_t::control_mapping_t::* field;
+      uint8_t index;
+      def::command::command_param_array_t factory;
+    };
+    const test_source_t cases[] = {
+      {"Play Button", input_learn_source_t::play_button, &system_registry_t::control_mapping_t::internal, 1,
+       def::command::command_mapping_chord_play_table[1]},
+      {"Section Button", input_learn_source_t::section_button, &system_registry_t::control_mapping_t::slot, 1,
+       {def::command::slot_select, 2}},
+      {"Ext Input", input_learn_source_t::external, &system_registry_t::control_mapping_t::external, 1,
+       def::command::command_mapping_external_table[1]},
+      {"MIDI Note", input_learn_source_t::midi_note, &system_registry_t::control_mapping_t::midinote, 57,
+       {def::command::chord_minor_swap, 1}},
+    };
+    for (const auto& c : cases) {
+      menu_control.openMenu(def::menu_category_t::menu_system);
+      auto editor = find_source(0, c.title, song);
+      auto& maps = system_registry->control_mapping[song];
+      auto& map = maps.*c.field;
+      auto open = [&] { editor->enter(); menu_control.captureInput(c.kind, c.index); };
+      open();
+      if (!song && c.kind == input_learn_source_t::external) {
+        M5.delay(5010);
+        menu_control.serviceControlCapture();
+        assert(!menu_control.isControlCaptureActive() && menu_control.isMappingEditorOpen());
+      }
+      // The actual keypad and confirm keys operate the menu without changing the source.
+      commander_t keypad(1, true, 0);
+      keypad.start();
+      for (int key : {2, 10}) {
+        keypad.update(1u << (key - 1), M5.millis(), &system_registry->command_mapping_current);
+        drain();
+        keypad.update(0, M5.millis(), &system_registry->command_mapping_current);
+        drain();
+      }
+      menu_control.inputNumber(1);
+      bool found = false;
+      for (int i = 0; i < 180 && !found; ++i) {
+        for (int row = 1; row <= 3; ++row) {
+          const char* label = editor->getSelectorText(row);
+          if (label[0] == '>' && strstr(label, "Part 4 OFF")) { found = true; break; }
+        }
+        if (!found) { menu_control.inputUpDown(1); }
+      }
+      assert(found);
+      menu_control.enter();
+      auto assigned = map.getCommandParamArray(c.index);
+      assert(assigned == def::command::command_param_array_t(def::command::part_off, 4));
+      editor->exit();
+      std::vector<uint8_t> data(def::app::max_file_len);
+      const auto size = maps.saveJSON(data.data(), data.size());
+      maps.reset();
+      assert(maps.loadJSON(data.data(), size));
+      assert(map.getCommandParamArray(c.index) == assigned);
+      open();
+      assert(strstr(editor->getSelectorText(0), "Part 4 OFF"));
+      menu_control.inputNumber(3);
+      menu_control.enter();
+      menu_control.enter(); // Cancel is the default.
+      assert(map.getCommandParamArray(c.index) == assigned);
+      const auto neighbor = map.getCommandParamArray(c.index - 1);
+      menu_control.inputNumber(3);
+      menu_control.enter();
+      menu_control.inputNumber(2);
+      menu_control.enter();
+      auto reset = map.getCommandParamArray(c.index);
+      assert(song ? reset.empty() : reset == c.factory);
+      assert(map.getCommandParamArray(c.index - 1) == neighbor);
+      editor->exit();
+      if (song) {
+        open();
+        assert(strstr(editor->getSelectorText(0), "Device: "));
+        editor->exit();
+      }
+    }
+  }
+  std::puts("PASS all sources/layers: direct function, saved mapping, reset confirmation and inheritance");
   menu_control.openMenu(def::menu_category_t::menu_system);
   auto source = find_source(0, "MIDI Note", false);
   const auto previous = system_registry->control_mapping[0].midinote.getCommandParamArray(57);
   source->enter();
   menu_control.captureInput(input_learn_source_t::midi_note, 57);
+  assert(menu_control.enter());
   M5.delay(5010);
   menu_control.captureInternalControl(4); // Expire at input time, before the periodic service.
   menu_control.serviceControlCapture();
   assert(strcmp(source->getSelectorText(0), "TIME OUT") == 0);
   assert(system_registry->control_mapping[0].midinote.getCommandParamArray(57) == previous);
+  source->exit();
   source->exit();
   source->enter();
   system_registry->runtime_info.setGuiFlag_Menu(false);
@@ -146,6 +234,7 @@ int main()
   menu_control.openMenu(def::menu_category_t::menu_system);
   source->enter();
   menu_control.captureInput(input_learn_source_t::midi_note, 57);
+  assert(menu_control.enter());
   menu_control.captureInternalControl(4);
   system_registry->internal_input.setButtonBitmask(1);
   M5.delay(710);

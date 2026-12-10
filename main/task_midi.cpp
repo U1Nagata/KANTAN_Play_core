@@ -170,7 +170,7 @@ public:
 #if !defined(KANPLAY_SAMPLER)
             if (me->_task_status_index != system_registry_t::reg_task_status_t::TASK_MIDI_INTERNAL
              && message.data.size() >= 2) {
-              const bool learning = menu_control.isControlCaptureActive();
+              const bool learning = menu_control.isMappingEditorOpen();
               if (me->_learn_note_gate.consume(message.status, message.data[0], message.data[1], learning)) {
                 if (learning && input_learn_note_gate_t::isNoteOn(message.status, message.data[1])) {
                   system_registry->operator_command.addQueue({ def::command::control_mapping_midi_input, message.data[0] });

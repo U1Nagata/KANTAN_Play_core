@@ -188,6 +188,34 @@ struct note_cp_t {
   def::command::command_param_array_t command_param;
 };
 
+def::command::command_param_array_t system_registry_t::defaultMidiMapping(uint8_t note)
+{
+  static constexpr const note_cp_t note_cp_table[] = {
+    { 53, { def::command::chord_modifier  , KANTANMusic_Modifier_dim } },
+    { 55, { def::command::chord_modifier  , KANTANMusic_Modifier_7 } },
+    { 56, { def::command::chord_modifier  , KANTANMusic_Modifier_sus4 } },
+    { 57, { def::command::chord_minor_swap, 1 } },
+    { 58, { def::command::chord_modifier  , KANTANMusic_Modifier_Add9 } },
+    { 59, { def::command::chord_modifier  , KANTANMusic_Modifier_M7 } },
+    { 60, { def::command::chord_degree, make_degree(1, false               ) } },
+    { 61, { def::command::chord_degree, make_degree(2, false, semitone_flat) } },
+    { 62, { def::command::chord_degree, make_degree(2, false               ) } },
+    { 63, { def::command::chord_degree, make_degree(3, false, semitone_flat) } },
+    { 64, { def::command::chord_degree, make_degree(3, false               ) } },
+    { 65, { def::command::chord_degree, make_degree(4, false               ) } },
+    { 66, { def::command::chord_degree, make_degree(5, false, semitone_flat) } },
+    { 67, { def::command::chord_degree, make_degree(5, false               ) } },
+    { 68, { def::command::chord_degree, make_degree(6, false, semitone_flat) } },
+    { 69, { def::command::chord_degree, make_degree(6, false               ) } },
+    { 70, { def::command::chord_degree, make_degree(7, false, semitone_flat) } },
+    { 71, { def::command::chord_degree, make_degree(7, false               ) } },
+  };
+  for (const auto& cp : note_cp_table) {
+    if (cp.note == note) { return cp.command_param; }
+  }
+  return {};
+}
+
 void system_registry_t::resetDeviceMapping(void)
 {
   // Mapping 1 (Device) の各セクションを工場出荷時の既定値に戻す。
@@ -216,28 +244,8 @@ void system_registry_t::resetDeviceMapping(void)
 
   // MIDI ノートのコマンドマッピング
   control_mapping[0].midinote.reset();
-  static constexpr const note_cp_t note_cp_table[] = {
-    { 53, { def::command::chord_modifier  , KANTANMusic_Modifier_dim } },
-    { 55, { def::command::chord_modifier  , KANTANMusic_Modifier_7 } },
-    { 56, { def::command::chord_modifier  , KANTANMusic_Modifier_sus4 } },
-    { 57, { def::command::chord_minor_swap, 1 } },
-    { 58, { def::command::chord_modifier  , KANTANMusic_Modifier_Add9 } },
-    { 59, { def::command::chord_modifier  , KANTANMusic_Modifier_M7 } },
-    { 60, { def::command::chord_degree, make_degree(1, false               ) } },
-    { 61, { def::command::chord_degree, make_degree(2, false, semitone_flat) } },
-    { 62, { def::command::chord_degree, make_degree(2, false               ) } },
-    { 63, { def::command::chord_degree, make_degree(3, false, semitone_flat) } },
-    { 64, { def::command::chord_degree, make_degree(3, false               ) } },
-    { 65, { def::command::chord_degree, make_degree(4, false               ) } },
-    { 66, { def::command::chord_degree, make_degree(5, false, semitone_flat) } },
-    { 67, { def::command::chord_degree, make_degree(5, false               ) } },
-    { 68, { def::command::chord_degree, make_degree(6, false, semitone_flat) } },
-    { 69, { def::command::chord_degree, make_degree(6, false               ) } },
-    { 70, { def::command::chord_degree, make_degree(7, false, semitone_flat) } },
-    { 71, { def::command::chord_degree, make_degree(7, false               ) } },
-  };
-  for (const auto& cp : note_cp_table) {
-    control_mapping[0].midinote.setCommandParamArray(cp.note, cp.command_param);
+  for (int note = 0; note < def::midi::max_note; ++note) {
+    control_mapping[0].midinote.setCommandParamArray(note, defaultMidiMapping(note));
   }
 }
 
@@ -827,8 +835,13 @@ static bool saveMappingInternal(system_registry_t::reg_command_mapping_t* mappin
     auto cmd = mapping->getCommandParamArray(num);
     if (cmd.empty()) { continue; }
     auto index = def::ctrl_assign::get_index_from_command(table, cmd);
+    auto catalog = table;
+    if (index < 0 && table == def::ctrl_assign::playbutton_table) {
+      catalog = def::ctrl_assign::directFunctionTable();
+      index = def::ctrl_assign::get_index_from_command(catalog, cmd);
+    }
     if (index < 0) { continue; }
-    json[std::to_string(num + 1)] = table[index].jsonname;
+    json[std::to_string(num + 1)] = catalog[index].jsonname;
   }
   return true;
 }
@@ -842,8 +855,13 @@ static bool loadMappingInternal(system_registry_t::reg_command_mapping_t* mappin
       auto name = json[std::to_string(num + 1)].as<const char*>();
       if (name == nullptr) { continue; }
       auto index = def::ctrl_assign::get_index_from_jsonname(table, name);
+      auto catalog = table;
+      if (index < 0 && table == def::ctrl_assign::playbutton_table) {
+        catalog = def::ctrl_assign::directFunctionTable();
+        index = def::ctrl_assign::get_index_from_jsonname(catalog, name);
+      }
       if (index < 0) { continue; }
-      mapping->setCommandParamArray(num, table[index].command);
+      mapping->setCommandParamArray(num, catalog[index].command);
     }
     return true;
   }

@@ -129,6 +129,7 @@ struct menu_control_t {
   bool exit(void);
   bool inputNumber(uint8_t number);
   bool inputUpDown(int updown);
+  bool isMappingEditorOpen(void) const;
   bool isControlCaptureActive(void) const;
   void captureInternalControl(uint8_t control);
   void captureInput(input_learn_source_t source, uint8_t index);
