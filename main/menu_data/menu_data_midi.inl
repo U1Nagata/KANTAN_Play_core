@@ -240,7 +240,9 @@ struct mi_input_learn_t : public menu_item_t {
   using command_t = def::command::command_param_array_t;
   using entry_t = def::ctrl_assign::control_assignment_t;
   using phase_t = input_learn_session_t::phase_t;
-  enum class page_t : uint8_t { source, options, physical, functions, reset, done };
+  using chord_t = def::ctrl_assign::chord_assignment_t;
+  using edit_t = chord_t::edit_t;
+  enum class page_t : uint8_t { source, options, physical, functions, compose, reset, done };
 
   constexpr mi_input_learn_t(def::menu_category_t cate, uint16_t id, uint8_t level,
                              const localize_text_t& title, source_t source, def::mapping::target_t layer)
@@ -262,6 +264,12 @@ struct mi_input_learn_t : public menu_item_t {
     return true;
   }
   bool exit() const override {
+    if (_page == page_t::compose) {
+      _cursor = _function_index.load();
+      _input_number_result = 0;
+      _page = page_t::functions;
+      return true;
+    }
     if (_page == page_t::functions || _page == page_t::reset || _page == page_t::physical) {
       options();
       return true;
@@ -309,10 +317,27 @@ struct mi_input_learn_t : public menu_item_t {
         _page = page_t::reset;
       }
       return true;
-    case page_t::functions:
+    case page_t::functions: {
       if (selected >= functionCount()) { return false; }
-      save(function(selected).command);
+      const auto choice = function(selected).command;
+      chord_t chord;
+      if (chord.combine(effective(), choice) == edit_t::replace) { save(choice); }
+      else {
+        _function_index = selected;
+        _cursor = 0;
+        _page = page_t::compose;
+      }
       return true;
+    }
+    case page_t::compose: {
+      const auto choice = function(_function_index).command;
+      chord_t chord;
+      const auto edit = chord.combine(effective(), choice);
+      if (selected) { save(choice); }
+      else if (edit == edit_t::add || edit == edit_t::change) { save(chord.commands()); }
+      else { exit(); }
+      return true;
+    }
     case page_t::reset:
       if (selected) { save(isSong() ? command_t{} : factory()); }
       else { options(); }
@@ -377,6 +402,7 @@ struct mi_input_learn_t : public menu_item_t {
       return page == page_t::done ? localize_text_t{"Release to return","手を離すと戻ります"}.get()
                                   : localize_text_t{"5 sec to go back","5秒で戻ります"}.get();
     }
+    if (page == page_t::compose) { return composeRow(row); }
     if (!row) {
       if (page == page_t::reset) { return resetLabel(); }
       snprintf(_line, sizeof(_line), "%s  %s%s", sourceName(),
@@ -405,7 +431,7 @@ private:
   const def::mapping::target_t _layer;
   mutable input_learn_session_t _session;
   mutable std::atomic<page_t> _page{page_t::source};
-  mutable std::atomic<int> _cursor{0};
+  mutable std::atomic<int> _cursor{0}, _function_index{0};
   mutable std::atomic<uint8_t> _index{0};
   mutable uint32_t _notice_until = 0;
   mutable char _line[128]{}, _source_name[32]{};
@@ -446,7 +472,35 @@ private:
       const int pos = def::ctrl_assign::get_index_from_command(catalog, cmd);
       if (pos >= 0) { return catalog[pos].text.get(); }
     }
+    chord_t chord;
+    if (chord.decode(cmd)) {
+      snprintf(_chord_name, sizeof(_chord_name), "%s", chord.label().c_str());
+      return _chord_name;
+    }
     return localize_text_t{"Custom","カスタム"}.get();
+  }
+  mutable char _chord_name[48]{};
+  const char* composeRow(size_t row) const {
+    const auto choice = function(_function_index).command;
+    chord_t merged, incoming;
+    const auto edit = merged.combine(effective(), choice);
+    incoming.decode(choice);
+    if (row == 0) {
+      snprintf(_line, sizeof(_line), "%s  %s", sourceName(), effectiveName());
+      return _line;
+    }
+    if (row == 3) { return localize_text_t{"Back: function list", "戻る：機能一覧"}.get(); }
+    std::string label;
+    if (row == 2) { label = localize_text_t{"Replace", "全体を置き換える"}.get(); label += "  " + incoming.label(); }
+    else if (edit == edit_t::duplicate) { label = localize_text_t{"Already included (back)", "追加済み（戻る）"}.get(); }
+    else if (edit == edit_t::full) { label = localize_text_t{"3 elements max (back)", "3要素まで（戻る）"}.get(); }
+    else {
+      label = edit == edit_t::change ? localize_text_t{"Change element", "要素を変更"}.get()
+                                     : localize_text_t{"Combine", "重ねる"}.get();
+      label += "  " + merged.label();
+    }
+    snprintf(_line, sizeof(_line), "%s%u  %s", int(row) == _cursor + 1 ? "> " : "  ", unsigned(row), label.c_str());
+    return _line;
   }
   const char* sourceName() const {
     snprintf(_source_name, sizeof(_source_name), "%s %d", getTitleText(), int(_index) + (_source != source_t::midi_note));
@@ -480,7 +534,7 @@ private:
   int countFor(page_t page) const {
     if (page == page_t::functions) { return functionCount(); }
     if (page == page_t::options) { return 3; }
-    return page == page_t::reset ? 2 : 0;
+    return page == page_t::reset || page == page_t::compose ? 2 : 0;
   }
   int choiceCount() const { return countFor(_page.load()); }
   void options() const {

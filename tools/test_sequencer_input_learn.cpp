@@ -2,6 +2,7 @@
 #include "menu_data.hpp"
 #define private public
 #include "task_operator.hpp"
+#include "task_kantanplay.hpp"
 #undef private
 #include "task_commander.cpp"
 #include <cassert>
@@ -263,4 +264,77 @@ int main()
   }
   assert(!system_registry->chord_play.getChordMinorSwap());
   std::puts("PASS completion waits for release, .kmap round trip and learned Swap press/release");
+  using namespace def::command;
+  auto& song = system_registry->control_mapping[1];
+  device.midinote.setCommandParamArray(57, {chord_degree, make_degree(2, true)});
+  song.midinote.setCommandParamArray(57, {});
+  system_registry->updateControlMapping();
+  menu_control.openMenu(def::menu_category_t::menu_system);
+  source = find_source(0, "MIDI Note", true);
+  auto openFunction = [&](const char* jsonname) {
+    source->enter();
+    menu_control.captureInput(input_learn_source_t::midi_note, 57);
+    menu_control.inputNumber(2); menu_control.enter(); // Choose a function.
+    const int pos = def::ctrl_assign::get_index_from_jsonname(def::ctrl_assign::directFunctionTable(), jsonname);
+    assert(pos >= 0);
+    for (char digit : std::to_string(pos + 1)) { menu_control.inputNumber(digit - '0'); }
+    menu_control.enter();
+  };
+  openFunction("[7]");
+  assert(strstr(source->getSelectorText(1), "Combine  2〜[7]"));
+  assert(strstr(source->getSelectorText(2), "Replace  [7]"));
+  menu_control.exit(); // Back returns to the chosen function without a write.
+  assert(song.midinote.getCommandParamArray(57).empty());
+  menu_control.enter(); menu_control.enter();
+  source->exit();
+  const command_param_array_t combined{chord_modifier, KANTANMusic_Modifier_7, chord_degree, make_degree(2, true)};
+  assert(song.midinote.getCommandParamArray(57) == combined);
+  assert(device.midinote.getCommandParamArray(57) == command_param_array_t(chord_degree, make_degree(2,true)));
+  auto bytes = song.saveJSON(json.data(),json.size());
+  song.reset(); assert(song.loadJSON(json.data(),bytes));
+  assert(song.midinote.getCommandParamArray(57) == combined);
+  openFunction("[M7]");
+  assert(strstr(source->getSelectorText(1), "Change element  2〜[M7]"));
+  menu_control.enter(); source->exit();
+  openFunction("[M7]");
+  assert(strstr(source->getSelectorText(1), "Already included"));
+  menu_control.inputNumber(2); menu_control.enter(); source->exit();
+  assert(song.midinote.getCommandParamArray(57) == command_param_array_t(chord_modifier, KANTANMusic_Modifier_M7));
+  song.midinote.setCommandParamArray(57,combined);
+  openFunction("sharp");
+  assert(strstr(source->getSelectorText(1), "3 elements max"));
+  menu_control.enter(); menu_control.exit(); menu_control.exit();
+  assert(song.midinote.getCommandParamArray(57) == combined);
+  std::puts("PASS composition previews, inherited mapping, back, JSON round trip, conflict, duplicate and capacity");
+
+  device.internal.setCommandParamArray(0, combined);
+  system_registry->updateControlMapping();
+  system_registry->runtime_info.setGuiFlag_Menu(false);
+  op.changeCommandMapping();
+  task_kantanplay_t player{};
+  commander_t physical(1, true, 0); physical.start();
+  for (bool midi : {false, true}) {
+    player._player_command_history_code = system_registry->player_command.getHistoryCode();
+    auto edge = [&](bool pressed) {
+      if (midi) {
+        for (const auto cp : system_registry->command_mapping_midinote.getCommandParamArray(57).array) {
+          if (cp.command != none) { system_registry->operator_command.addQueue(cp, pressed); }
+        }
+      } else {
+        physical.update(pressed ? 1u : 0u, M5.millis(), &system_registry->command_mapping_current);
+      }
+      drain();
+    };
+    edge(true);
+    assert(system_registry->chord_play.getChordModifier() == KANTANMusic_Modifier_7);
+    assert(player.commandProccessor());
+    assert(player._next_option.main_degree == make_degree(2,true));
+    assert(player._next_option.getModifier() == KANTANMusic_Modifier_7);
+    edge(false);
+    assert(system_registry->chord_play.getChordModifier() == KANTANMusic_Modifier_None);
+    player.procChordDegree({chord_degree, 3}, true);
+    assert(player._next_option.main_degree == make_degree(3));
+    assert(player._next_option.getModifier() == KANTANMusic_Modifier_None);
+  }
+  std::puts("PASS physical and MIDI mapping edges set chord on press and leave next degree unmodified");
 }

@@ -1,6 +1,34 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2025 InstaChord Corp.
 
+// Use the existing button artwork labels first. Custom chords occupy the same
+// three text positions: e.g. degree 2, upper Swap, lower seventh.
+static const char* mappingButtonLabel(const def::command::command_param_array_t& mapping,
+                                      const char* fallback, const char*& upper, const char*& lower)
+{
+  for (const auto& label : def::command::button_text_table) {
+    if (label.command == mapping) {
+      upper = label.upper;
+      lower = label.lower;
+      return label.text;
+    }
+  }
+  def::ctrl_assign::chord_assignment_t chord;
+  if (!chord.decode(mapping)) { return fallback; }
+  const char* labels[3]{};
+  int count = 0;
+  for (auto cp : chord.elements) {
+    if (cp.command == def::command::none) { continue; }
+    const auto* entry = chord.entry(cp);
+    if (!entry) { return fallback; }
+    labels[count++] = cp.command == def::command::chord_modifier
+                    ? def::command::getCommandName(cp.command, cp.param) : entry->text.get();
+  }
+  upper = labels[1];
+  lower = labels[2];
+  return labels[0];
+}
+
 struct ui_playkey_select_t : public ui_timer_popup_t
 {
 protected:
@@ -184,14 +212,7 @@ struct ui_main_buttons_t : public ui_base_t
 
         const char* name = def::command::getCommandName(command, command_param.param);
 
-        for (auto data: def::command::button_text_table) {
-          if (data.command == cp_pair) {
-            name = data.text;
-            _text_lower[i] = data.lower;
-            _text_upper[i] = data.upper;
-            break;
-          }
-        }
+        name = mappingButtonLabel(cp_pair, name, _text_upper[i], _text_lower[i]);
         // 単発コマンドの場合の表示
         if (pindex == 0) {
           switch (command) {
@@ -622,14 +643,7 @@ struct ui_sub_buttons_t : public ui_base_t
           }
           auto command = command_param.command;
           const char* name = def::command::getCommandName(command, command_param.param);
-          for (auto data: def::command::button_text_table) {
-            if (data.command == cp_pair) {
-              name = data.text;
-              _text_lower[i] = data.lower;
-              _text_upper[i] = data.upper;
-              break;
-            }
-          }
+          name = mappingButtonLabel(cp_pair, name, _text_upper[i], _text_lower[i]);
           if (pindex == 0) {
             switch (command) {
             default: break;

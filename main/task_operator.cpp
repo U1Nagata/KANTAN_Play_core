@@ -1644,7 +1644,7 @@ void task_operator_t::procChordModifier(const def::command::command_param_t& com
   auto modifier = (KANTANMusic_Modifier)command_param.getParam();
   for (int i = 0; i < sizeof(_modifier_press_order)-1; ++i) {
     if (_modifier_press_order[i] == modifier) {
-      memmove(&_modifier_press_order[i], &_modifier_press_order[i + 1], sizeof(_modifier_press_order) - i);
+      memmove(&_modifier_press_order[i], &_modifier_press_order[i + 1], sizeof(_modifier_press_order) - i - 1);
       _modifier_press_order[sizeof(_modifier_press_order) - 1] = KANTANMusic_Modifier::KANTANMusic_Modifier_None;
     }
   }

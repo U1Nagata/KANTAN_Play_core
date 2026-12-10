@@ -4,6 +4,7 @@
 #include "system_registry.hpp"
 
 #include "file_manage.hpp"
+#include "chord_assignment.hpp"
 
 #include <M5Unified.hpp>
 #include <set>
@@ -840,8 +841,20 @@ static bool saveMappingInternal(system_registry_t::reg_command_mapping_t* mappin
       catalog = def::ctrl_assign::directFunctionTable();
       index = def::ctrl_assign::get_index_from_command(catalog, cmd);
     }
-    if (index < 0) { continue; }
-    json[std::to_string(num + 1)] = catalog[index].jsonname;
+    auto key = std::to_string(num + 1);
+    auto value = json[key];
+    if (index >= 0) {
+      value = catalog[index].jsonname;
+    } else {
+      def::ctrl_assign::chord_assignment_t chord;
+      if (!chord.decode(cmd)) { continue; }
+      auto atoms = value.to<JsonArray>();
+      for (auto cp : chord.elements) {
+        if (cp.command == def::command::none) { continue; }
+        const auto* entry = chord.entry(cp);
+        if (entry) { atoms.add(entry->jsonname); }
+      }
+    }
   }
   return true;
 }
@@ -852,7 +865,28 @@ static bool loadMappingInternal(system_registry_t::reg_command_mapping_t* mappin
     mapping->reset();
     size_t count = mapping->getButtonCount();
     for (int num = 0; num < count; ++num) {
-      auto name = json[std::to_string(num + 1)].as<const char*>();
+      const auto key = std::to_string(num + 1);
+      const auto value = json[key];
+      if (value.is<JsonArrayConst>()) {
+        using chord_t = def::ctrl_assign::chord_assignment_t;
+        const auto atoms = value.as<JsonArrayConst>();
+        if (!atoms.size() || atoms.size() > chord_t::max_elements) { continue; }
+        chord_t chord;
+        const auto* direct = def::ctrl_assign::directFunctionTable();
+        for (JsonVariantConst atom : atoms) {
+          const char* key = atom.as<const char*>();
+          const int n = key ? def::ctrl_assign::get_index_from_jsonname(direct, key) : -1;
+          chord_t part;
+          if (n < 0 || !part.decode(direct[n].command) || part.size() != 1) { break; }
+          for (int i = 0; i < chord_t::field_count; ++i) {
+            const auto cp = part.elements[i];
+            if (cp.command != def::command::none) { chord.put(chord_t::field_t(i), cp); }
+          }
+        }
+        if (size_t(chord.size()) == atoms.size()) { mapping->setCommandParamArray(num, chord.commands()); }
+        continue;
+      }
+      auto name = value.as<const char*>();
       if (name == nullptr) { continue; }
       auto index = def::ctrl_assign::get_index_from_jsonname(table, name);
       auto catalog = table;

@@ -5,6 +5,7 @@
 
 #include "menu_data.hpp"
 #include "file_manage.hpp"
+#include "chord_assignment.hpp"
 #include "sequencer_external.hpp"
 #include "task_midi.hpp"
 #include <atomic>
