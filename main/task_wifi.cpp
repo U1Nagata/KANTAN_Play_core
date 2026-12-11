@@ -699,7 +699,11 @@ static esp_err_t response_main_handler(httpd_req_t *req)
     "<script>window.KANPLAY={api:location.origin};</script>"
     "<script type=\"module\" src=\"");
   httpd_resp_sendstr_chunk(req, base);
+#if defined(KANPLAY_SAMPLER)
+  httpd_resp_sendstr_chunk(req, "/app.js?v=125-android-wav-upload\"></script></body></html>");
+#else
   httpd_resp_sendstr_chunk(req, "/app.js?v=124-midi-beat-range\"></script></body></html>");
+#endif
   httpd_resp_sendstr_chunk(req, nullptr);
   return ESP_OK;
 }
