@@ -1364,7 +1364,9 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
       el('p',{class:'folder-path',id:'upload-destination'},folderLabel(kind,uploadFolder)));
     dialog.addEventListener('cancel',event=>{if(uploading)event.preventDefault();});
     dialog.addEventListener('close',()=>dialog.remove(),{once:true});
-    const input = el('input',{type:'file',accept,multiple:'',class:'upload-input'});
+    // Android can filter out WAV files when the picker and storage report different MIME types.
+    const pickerAccept = kind === 'samples' && /Android/i.test(navigator.userAgent) ? null : accept;
+    const input = el('input',{type:'file',accept:pickerAccept,multiple:'',class:'upload-input'});
     const dropTitle = el('strong',{},'Drop files here');
     const dropDetail = el('span',{},'or click to choose multiple files');
     const dropZone = el('div',{class:'upload-dropzone',role:'button',tabindex:'0'},dropTitle,dropDetail);
