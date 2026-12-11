@@ -346,6 +346,7 @@ Tempoはテンポ変更メニュー、Recは演奏記録メニューを開きま
 - Fn1: Loop Play / Stop。ProjectメニューでPerformance RecordingをOnにした場合は録音開始 / 停止
 - Fn2はMelodyでTOUCH、それ以外のパートでMute
 - Bass、Melody、ChordはFn3で各パートのFREEを切り替える
+- Bass・Melody・Chordは現在のSectionにそのパートのパターンがない場合、FREE ON固定。Fn3を押すと「パターンなし」と表示する。パターンを設定・取り込みしたパートはFREE OFF、削除したパートはFREE ONに切り替わる。登録済みならFn3で自由に切り替えられ、選択はプロジェクトに保存される。
 - Melody・Chordの登録パターンは、FREE OFFでパッドを押すか、録音済みのNote Onに達すると演奏を開始する。入力のNote Offから4グリッドの間はパターンの発音を続ける。期限をまたいだ音は対応するパターンのNote Offで終了する。次の入力が来れば新しい音程・コードで演奏する。
 - Melody・Chordのパターン演奏中のRECは、押した位置と離した位置を記録する。FREE ONではその長さで入力音を再生する。
 - Mute中も生演奏は鳴るため、記録演奏と生演奏を切り替えられる

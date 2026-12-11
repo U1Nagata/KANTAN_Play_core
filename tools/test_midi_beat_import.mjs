@@ -62,6 +62,8 @@ bool melody_free=true, chord_free=true;
 const char* performance_page_names[]={"SAMPLE","DRUM","BASS","MELODY","CHORD"};
 bool bass_free = true, loop_length_fixed = true;
 ${functionBody('static bool& free_play_for(')}
+${functionBody('static bool section_has_part_pattern(')}
+${functionBody('static bool part_in_free_play(')}
 uint16_t loop_layer_seq = 50, beat_tempo_bpm_x2, beat_tempo_reference_bpm_x2;
 uint32_t loop_length_msec = 3500, beat_pattern_base_length_msec, beat_tempo_reference_base_length_msec;
 char beat_name[24];
@@ -117,10 +119,10 @@ uint32_t loop_repeat_grid_pos_ms(uint32_t i, uint32_t ms, uint32_t steps, bool, 
   return ms * i / steps;
 }
 ${functionBody('static bool has_pattern_play(')}
-${source.slice(source.indexOf('static constexpr uint8_t bass_root_flag'), source.indexOf(';', source.indexOf('static constexpr uint8_t bass_default_strengths')) + 1)}
-${functionBody('static uint32_t bass_default_gate(')}
+${source.slice(source.indexOf('static constexpr uint8_t bass_root_flag'), source.indexOf('struct pattern_play_state_t'))}
+void request_fn_draw(int) {}
 enum class menu_action_t { none, part_set_pattern, part_delete_pattern };
-struct { int phrase_voice = -1; uint16_t phrase_layer = 0; } part_pattern[8];
+struct { int short_voice = -1, phrase_voice = -1; uint16_t phrase_layer = 0; } part_pattern[8];
 uint8_t bass_imported_root_note = 0xff;
 uint16_t synth_sounding_layer[5][12] = {}, bass_phrase_layer = 0;
 void release_synth_trigger(performance_page_t, uint8_t, int) {}
@@ -153,16 +155,16 @@ void check_set_pattern() {
   loop_events = {{bass, 3, on, 0, 16, bass_root_flag}, {bass, 3, on, 300, 17, bass_fill_flag}};
   beat_format = beat_format_t::pattern;
   set_part_pattern(bass);
-  assert(loop_events.size() == 12 && loop_events[0].midi_note == 39);
-  assert(loop_events[2].pos_ms == 300 && loop_events[3].pos_ms == 390);
+  assert(loop_events.size() == 2 && loop_events[0].midi_note == 39);
+  assert(loop_events[0].pos_ms == 0 && loop_events[1].pos_ms == 90);
   beat_format = beat_format_t::none;
   clear_rec_data();
-  assert(loop_length_fixed && loop_length_msec == 1600 && loop_events.size() == 12);
+  assert(loop_length_fixed && loop_length_msec == 1600 && loop_events.size() == 2);
   bass_free = true;
   loop_events.emplace_back(bass, 6, on, 50, 19);
   loop_events.emplace_back(bass, 6, off, 150, 19);
   set_part_pattern(bass);
-  assert(bass_free && loop_events.size() == 14);
+  assert(bass_free && loop_events.size() == 4);
   set_part_pattern(bass);
   assert(!bass_free && loop_events.size() == 2);
   assert(loop_events.front().midi_note == 42 && loop_events.back().pos_ms == 150);
@@ -178,7 +180,7 @@ void check_set_pattern() {
   assert(status.find("DELETE") != std::string::npos && loop_events.size() == 7);
   loop_playing = true;
   delete_part_pattern(bass);
-  assert(status == "Pattern deleted" && session_state_save_pending && !bass_free);
+  assert(status == "Pattern deleted" && session_state_save_pending && bass_free);
   assert(loop_events.size() == 5 && loop_events[0].page == drum);
   assert(loop_events[1].layer == 20 && loop_events[2].layer == 20);
   assert(loop_events[3].chord_flags == bass_root_flag && loop_events[4].chord_flags == bass_fill_flag);
@@ -273,7 +275,7 @@ int main() {
   delete_part_pattern(chord);
   assert(loop_events.size() == 4);
   delete_part_pattern(chord);
-  assert(loop_events.size() == 2 && loop_events[0].page == melody);
+  assert(chord_free && !melody_free && loop_events.size() == 2 && loop_events[0].page == melody);
 
   // One tap during a rest has a visible root and a later audible fill.
   for (auto page : {melody, chord, performance_page_t::bass}) {
@@ -282,9 +284,11 @@ int main() {
     assert(!is_linked_pattern_fill(loop_events[0]) && is_linked_pattern_fill(loop_events[1]));
     beat_format = beat_format_t::none;
     free_play_for(page) = false;
+    assert(part_in_free_play(page));
     set_part_pattern(page);
+    assert(!part_in_free_play(page));
     assert(std::any_of(loop_events.begin(), loop_events.end(), [page](const auto& e) {
-      return e.page == page && e.pos_ms == 100 && e.type == loop_event_type_t::note_on
+      return e.page == page && e.pos_ms == 0 && e.type == loop_event_type_t::note_on
           && is_part_pattern_event(e) && !is_linked_pattern_fill(e);
     }));
   }
