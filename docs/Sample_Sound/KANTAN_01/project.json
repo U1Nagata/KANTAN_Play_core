@@ -217,7 +217,7 @@
       "loopWholeSample": false,
       "loopGridHalfSteps": 8,
       "beatAnchorEnabled": true,
-      "beatAnchorFrame": 1824
+      "beatAnchorFrame": 1792
     },
     {
       "internalPad": 9,
@@ -542,6 +542,8 @@
     "noteOffGridIndex": 2,
     "activeSection": 0,
     "bassFree": false,
+    "melodyFree": true,
+    "chordFree": false,
     "background": {
       "name": "",
       "file": "",
@@ -1297,42 +1299,454 @@
             "layer": 108,
             "chordFlags": 32,
             "velocity": 110
+          },
+          {
+            "part": 1,
+            "pad": 6,
+            "type": "on",
+            "pos": 250,
+            "layer": 330,
+            "chordFlags": 32,
+            "velocity": 127
+          },
+          {
+            "part": 1,
+            "pad": 6,
+            "type": "off",
+            "pos": 312,
+            "layer": 330,
+            "chordFlags": 32,
+            "velocity": 110
+          },
+          {
+            "part": 1,
+            "pad": 6,
+            "type": "on",
+            "pos": 500,
+            "layer": 331,
+            "chordFlags": 32,
+            "velocity": 127
+          },
+          {
+            "part": 1,
+            "pad": 6,
+            "type": "off",
+            "pos": 625,
+            "layer": 331,
+            "chordFlags": 32,
+            "velocity": 110
+          },
+          {
+            "part": 1,
+            "pad": 6,
+            "type": "on",
+            "pos": 875,
+            "layer": 332,
+            "chordFlags": 32,
+            "velocity": 127
+          },
+          {
+            "part": 1,
+            "pad": 6,
+            "type": "off",
+            "pos": 1000,
+            "layer": 332,
+            "chordFlags": 32,
+            "velocity": 110
+          },
+          {
+            "part": 1,
+            "pad": 6,
+            "type": "on",
+            "pos": 1250,
+            "layer": 333,
+            "chordFlags": 32,
+            "velocity": 127
+          },
+          {
+            "part": 1,
+            "pad": 6,
+            "type": "off",
+            "pos": 1375,
+            "layer": 333,
+            "chordFlags": 32,
+            "velocity": 110
+          },
+          {
+            "part": 1,
+            "pad": 6,
+            "type": "on",
+            "pos": 1750,
+            "layer": 334,
+            "chordFlags": 32,
+            "velocity": 127
+          },
+          {
+            "part": 1,
+            "pad": 6,
+            "type": "off",
+            "pos": 1812,
+            "layer": 334,
+            "chordFlags": 32,
+            "velocity": 110
+          },
+          {
+            "part": 1,
+            "pad": 6,
+            "type": "on",
+            "pos": 2125,
+            "layer": 335,
+            "chordFlags": 32,
+            "velocity": 127
+          },
+          {
+            "part": 1,
+            "pad": 6,
+            "type": "off",
+            "pos": 2187,
+            "layer": 335,
+            "chordFlags": 32,
+            "velocity": 110
+          },
+          {
+            "part": 1,
+            "pad": 6,
+            "type": "on",
+            "pos": 2250,
+            "layer": 336,
+            "chordFlags": 32,
+            "velocity": 127
+          },
+          {
+            "part": 1,
+            "pad": 6,
+            "type": "off",
+            "pos": 2312,
+            "layer": 336,
+            "chordFlags": 32,
+            "velocity": 110
+          },
+          {
+            "part": 1,
+            "pad": 6,
+            "type": "on",
+            "pos": 2500,
+            "layer": 337,
+            "chordFlags": 32,
+            "velocity": 127
+          },
+          {
+            "part": 1,
+            "pad": 6,
+            "type": "off",
+            "pos": 2562,
+            "layer": 337,
+            "chordFlags": 32,
+            "velocity": 110
+          },
+          {
+            "part": 1,
+            "pad": 6,
+            "type": "on",
+            "pos": 2875,
+            "layer": 338,
+            "chordFlags": 32,
+            "velocity": 127
+          },
+          {
+            "part": 1,
+            "pad": 6,
+            "type": "off",
+            "pos": 3000,
+            "layer": 338,
+            "chordFlags": 32,
+            "velocity": 110
+          },
+          {
+            "part": 1,
+            "pad": 6,
+            "type": "on",
+            "pos": 3250,
+            "layer": 339,
+            "chordFlags": 32,
+            "velocity": 127
+          },
+          {
+            "part": 1,
+            "pad": 6,
+            "type": "off",
+            "pos": 3375,
+            "layer": 339,
+            "chordFlags": 32,
+            "velocity": 110
+          },
+          {
+            "part": 1,
+            "pad": 6,
+            "type": "on",
+            "pos": 3750,
+            "layer": 340,
+            "chordFlags": 32,
+            "velocity": 127
+          },
+          {
+            "part": 1,
+            "pad": 6,
+            "type": "off",
+            "pos": 3812,
+            "layer": 340,
+            "chordFlags": 32,
+            "velocity": 110
+          },
+          {
+            "part": 2,
+            "pad": 8,
+            "type": "on",
+            "pos": 250,
+            "layer": 376,
+            "chordFlags": 32,
+            "velocity": 127
+          },
+          {
+            "part": 2,
+            "pad": 8,
+            "type": "off",
+            "pos": 375,
+            "layer": 376,
+            "chordFlags": 32,
+            "velocity": 110
+          },
+          {
+            "part": 2,
+            "pad": 8,
+            "type": "on",
+            "pos": 625,
+            "layer": 377,
+            "chordFlags": 32,
+            "velocity": 127
+          },
+          {
+            "part": 2,
+            "pad": 8,
+            "type": "off",
+            "pos": 687,
+            "layer": 377,
+            "chordFlags": 32,
+            "velocity": 110
+          },
+          {
+            "part": 2,
+            "pad": 8,
+            "type": "on",
+            "pos": 1000,
+            "layer": 378,
+            "chordFlags": 32,
+            "velocity": 127
+          },
+          {
+            "part": 2,
+            "pad": 8,
+            "type": "off",
+            "pos": 1375,
+            "layer": 378,
+            "chordFlags": 32,
+            "velocity": 110
+          },
+          {
+            "part": 2,
+            "pad": 8,
+            "type": "on",
+            "pos": 2250,
+            "layer": 379,
+            "chordFlags": 32,
+            "velocity": 127
+          },
+          {
+            "part": 2,
+            "pad": 8,
+            "type": "off",
+            "pos": 2375,
+            "layer": 379,
+            "chordFlags": 32,
+            "velocity": 110
+          },
+          {
+            "part": 2,
+            "pad": 8,
+            "type": "on",
+            "pos": 2625,
+            "layer": 380,
+            "chordFlags": 32,
+            "velocity": 127
+          },
+          {
+            "part": 2,
+            "pad": 8,
+            "type": "off",
+            "pos": 2750,
+            "layer": 380,
+            "chordFlags": 32,
+            "velocity": 110
+          },
+          {
+            "part": 2,
+            "pad": 8,
+            "type": "on",
+            "pos": 3000,
+            "layer": 381,
+            "chordFlags": 32,
+            "velocity": 127
+          },
+          {
+            "part": 2,
+            "pad": 8,
+            "type": "off",
+            "pos": 3312,
+            "layer": 381,
+            "chordFlags": 32,
+            "velocity": 110
+          },
+          {
+            "part": 2,
+            "pad": 8,
+            "type": "on",
+            "pos": 3500,
+            "layer": 382,
+            "chordFlags": 32,
+            "velocity": 127
+          },
+          {
+            "part": 2,
+            "pad": 8,
+            "type": "off",
+            "pos": 3625,
+            "layer": 382,
+            "chordFlags": 32,
+            "velocity": 110
+          },
+          {
+            "part": 2,
+            "pad": 8,
+            "type": "on",
+            "pos": 3625,
+            "layer": 383,
+            "chordFlags": 32,
+            "velocity": 127
+          },
+          {
+            "part": 2,
+            "pad": 8,
+            "type": "off",
+            "pos": 3812,
+            "layer": 383,
+            "chordFlags": 32,
+            "velocity": 110
           }
         ]
       }
     ]
   },
   "fx": {
-    "filter": 15,
-    "gater": 70,
-    "crusher": 65,
+    "filter": -20,
+    "gater": 65,
+    "crusher": 60,
     "repeat": 4,
-    "delay": 3,
+    "delay": 2,
     "target": 3
   },
   "mixer": {
-    "volume": [100, 100, 100, 100, 100, 100],
-    "mute": [false, false, false, false, false, false],
+    "volume": [
+      100,
+      100,
+      100,
+      100,
+      100,
+      100
+    ],
+    "mute": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
     "scenes": [
       {
         "valid": false,
-        "volume": [100, 100, 100, 100, 100, 100],
-        "mute": [false, false, false, false, false, false]
+        "volume": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "mute": [
+          false,
+          false,
+          false,
+          false,
+          false,
+          false
+        ]
       },
       {
         "valid": false,
-        "volume": [100, 100, 100, 100, 100, 100],
-        "mute": [false, false, false, false, false, false]
+        "volume": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "mute": [
+          false,
+          false,
+          false,
+          false,
+          false,
+          false
+        ]
       },
       {
         "valid": false,
-        "volume": [100, 100, 100, 100, 100, 100],
-        "mute": [false, false, false, false, false, false]
+        "volume": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "mute": [
+          false,
+          false,
+          false,
+          false,
+          false,
+          false
+        ]
       },
       {
         "valid": false,
-        "volume": [100, 100, 100, 100, 100, 100],
-        "mute": [false, false, false, false, false, false]
+        "volume": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "mute": [
+          false,
+          false,
+          false,
+          false,
+          false,
+          false
+        ]
       }
     ]
   },

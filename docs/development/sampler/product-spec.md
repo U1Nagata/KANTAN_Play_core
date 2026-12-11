@@ -1,7 +1,7 @@
 # KANTAN Sampler Product Specification
 
-- 最終同期日: 2026-12-09
-- 同期確認バージョン: 0.9.20
+- 最終同期日: 2026-12-11
+- 同期確認バージョン: 0.9.21
 
 この文書は、KANTAN Samplerのマニュアル、広告、Webサイト、製品紹介で使用する
 **製品仕様の正本**です。ユーザーが触れる名称、操作、対応形式、制限はこの文書を優先します。
@@ -178,13 +178,13 @@ Beat選択画面では候補を試聴できます。Patternは元のTempoで1周
 - Volume: 0～100%、5%単位。上下限で循環しない
 - `Pitch Bend`: `1 Semitone / 1 Octave`。初期値は`1 Semitone`
 - レバーを倒すと設定幅まで滑らかに変化し、中央復帰で原音へ戻る
-- PLAY中のTOUCH操作に対応
 - FREE OFFではPLAY・RECともに、次のパッド操作または録音済みの音程変更まで、選んだ音程を基準にパターンを演奏する。
 - `Set as Pattern`は現在のSectionのBass演奏記録をパターンに設定し、FREE OFFに切り替える。
 
 ### MELODY
 
-- Key / Scaleに沿った12音を演奏
+- Key / Scaleに沿った12音をモノフォニックで演奏。次の音を押すと前の音を終了する
+- FREE OFFでは選んだ音を基準に、記録したフレーズを演奏する
 - General MIDIまたは通常Sampleを音源に選択可能
 - Octave: -2 / -1 / 0 / +1 / +2
 - Volume: 0～100%、5%単位。上下限で循環しない
@@ -194,6 +194,7 @@ Beat選択画面では候補を試聴できます。Patternは元のTempoで1周
 
 ### CHORD
 
+- FREE OFFでは選んだコードをパターンのリズムで演奏する
 - 7つの度数とModifierを組み合わせて4音のClose Voicingを演奏
 - ルートPadを押した瞬間に、押されているModifierを判定
 - Modifierだけを押しても発音、Note On、Rec開始は行わない
@@ -343,14 +344,16 @@ Tempoはテンポ変更メニュー、Recは演奏記録メニューを開きま
 - Recへ追加せず、現在パートを自由演奏
 - ループ再生中も生演奏を重ねられる
 - Fn1: Loop Play / Stop。ProjectメニューでPerformance RecordingをOnにした場合は録音開始 / 停止
-- Fn2: 現在パートの記録済みシーケンスMute
-- Melody / BassのFn3: TOUCH
+- Fn2はMelodyでTOUCH、それ以外のパートでMute
+- Bass、Melody、ChordはFn3で各パートのFREEを切り替える
+- Melody・Chordの登録パターンは、FREE OFFでパッドを押すか、録音済みのNote Onに達すると演奏を開始する。入力のNote Offから4グリッドの間はパターンの発音を続ける。期限をまたいだ音は対応するパターンのNote Offで終了する。次の入力が来れば新しい音程・コードで演奏する。
+- Melody・Chordのパターン演奏中のRECは、押した位置と離した位置を記録する。FREE ONではその長さで入力音を再生する。
 - Mute中も生演奏は鳴るため、記録演奏と生演奏を切り替えられる
 - Samplerのライブ波形は発音を優先しつつ更新
 
 ### TOUCH
 
-Melody / Bassをタッチ面または本体の傾きで演奏します。
+MelodyのFn2を押している間、タッチ面または本体の傾きで演奏します。
 
 - 縦方向: Scale内の音程
 - 横方向: 音色変化。中央を原音とし、左右で効果を強める

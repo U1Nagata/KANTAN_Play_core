@@ -50,7 +50,7 @@ ${source.match(/struct midi_beat_selection_t \{[\s\S]*?\n\};/)[0]}
 ${functionBody('static void normalize_beat_pattern_events(')}
 ${functionBody('static uint8_t beat_order_for_midi_note(uint8_t note)\n{')}
 ${functionBody('static bool parse_midi_beat_file(const char* path, parsed_beat_pattern_t* pattern,\n                                uint8_t start_note, bool* used_notes, bool* has_channel_10,')}
-enum class performance_page_t : uint8_t { sample, drum, bass };
+enum class performance_page_t : uint8_t { sample, drum, bass, melody, chord };
 enum class loop_event_type_t : uint8_t { note_on, note_off };
 ${source.slice(source.indexOf('struct loop_event_t {'), source.indexOf('static_assert(sizeof(loop_event_t)'))}
 enum class beat_format_t { none, pattern };
@@ -58,14 +58,17 @@ beat_format_t beat_format = beat_format_t::pattern;
 struct { uint8_t loop_repeats = 2; } audio_beat;
 std::vector<loop_event_t> loop_events;
 struct loop_events_guard_t {};
+bool melody_free=true, chord_free=true;
+const char* performance_page_names[]={"SAMPLE","DRUM","BASS","MELODY","CHORD"};
 bool bass_free = true, loop_length_fixed = true;
+${functionBody('static bool& free_play_for(')}
 uint16_t loop_layer_seq = 50, beat_tempo_bpm_x2, beat_tempo_reference_bpm_x2;
 uint32_t loop_length_msec = 3500, beat_pattern_base_length_msec, beat_tempo_reference_base_length_msec;
 char beat_name[24];
 void clear_audio_beat() {}
 void loop_reset_recording_state() { loop_events.clear(); loop_layer_seq = 1; }
 void stop_beat_voices() {}
-void reset_bass_pattern_input() {}
+void reset_part_pattern_inputs() {}
 void auto_configure_loop_grid(uint32_t) {}
 uint32_t loop_events_revision = 0;
 void advance_loop_events_revision() { ++loop_events_revision; }
@@ -95,7 +98,7 @@ ${functionBody('static void clear_rec_data(void)\n{')}
 bool loop_service_busy = false, loop_playing = false, session_state_save_pending = false;
 int current_loop_section = 0, bass_confirm_section = -1, loop_swing_amount = 0;
 uint32_t bass_confirm_revision = 0, bass_confirm_until = 0;
-std::vector<int> loop_undo_history[3];
+std::vector<int> loop_undo_history[5];
 struct { uint32_t millis() const { return 100; } } M5;
 std::string status;
 bool sampler_menu_is_japanese() { return false; }
@@ -103,7 +106,7 @@ void show_status_message(const char* msg, int, bool) { status = msg; }
 bool loop_event_is_pitch_bend(loop_event_type_t) { return false; }
 void request_wave_draw() {}
 void request_grid_draw() {}
-void release_other_bass_notes(uint8_t) {}
+void release_other_mono_notes(performance_page_t, uint8_t) {}
 int pad_display_number(uint8_t pad) { return pad + 1; }
 int performance_notes(performance_page_t, uint8_t pad, uint8_t* note, int, int) {
   *note = 36 + pad;
@@ -113,16 +116,17 @@ uint32_t bass_grid_steps() { return 16; }
 uint32_t loop_repeat_grid_pos_ms(uint32_t i, uint32_t ms, uint32_t steps, bool, int) {
   return ms * i / steps;
 }
+${functionBody('static bool has_pattern_play(')}
 ${source.slice(source.indexOf('static constexpr uint8_t bass_root_flag'), source.indexOf(';', source.indexOf('static constexpr uint8_t bass_default_strengths')) + 1)}
 ${functionBody('static uint32_t bass_default_gate(')}
-enum class menu_action_t { none, bass_set_pattern, bass_delete_pattern };
-int bass_phrase_voice = -1;
+enum class menu_action_t { none, part_set_pattern, part_delete_pattern };
+struct { int phrase_voice = -1; uint16_t phrase_layer = 0; } part_pattern[8];
 uint8_t bass_imported_root_note = 0xff;
-uint16_t synth_sounding_layer[3][12] = {}, bass_phrase_layer = 0;
+uint16_t synth_sounding_layer[5][12] = {}, bass_phrase_layer = 0;
 void release_synth_trigger(performance_page_t, uint8_t, int) {}
-${functionBody('static bool confirm_bass_pattern(')}
-${functionBody('static void delete_bass_pattern()\n{')}
-${functionBody('static void set_bass_pattern()\n{')}
+${functionBody('static bool confirm_part_pattern(')}
+${functionBody('static void delete_part_pattern(performance_page_t part)\n{')}
+${functionBody('static void set_part_pattern(performance_page_t part)\n{')}
 void check_set_pattern() {
   constexpr auto bass = performance_page_t::bass;
   constexpr auto drum = performance_page_t::drum;
@@ -130,25 +134,25 @@ void check_set_pattern() {
   loop_length_msec = 1600;
   loop_events = {{drum, 0, on, 0, 0}, {bass, 2, on, 1550, 11}, {bass, 2, off, 40, 11}};
   bass_free = true;
-  set_bass_pattern();
+  set_part_pattern(bass);
   assert(!bass_free && loop_events.size() == 3 && loop_events[0].page == drum);
   assert(loop_events[1].midi_note == 38 && loop_events[1].pos_ms == 1550);
   assert(is_bass_pattern_event(loop_events[2]) && loop_events[2].pos_ms == 40);
-  set_bass_pattern();
-  assert(status == "No new Bass recording");
+  set_part_pattern(bass);
+  assert(status == "No new recording");
   loop_events.emplace_back(bass, 5, on, 0, 14, bass_root_flag);
   loop_events.emplace_back(bass, 5, on, 400, 15, bass_fill_flag);
-  set_bass_pattern();
+  set_part_pattern(bass);
   assert(loop_events.size() == 5 && status.find("REPLACE") != std::string::npos);
-  set_bass_pattern();
-  assert(status == "Bass pattern set" && loop_events.size() == 5);
+  set_part_pattern(bass);
+  assert(status == "Pattern set" && loop_events.size() == 5);
   assert(loop_events[1].midi_note == 41 && loop_events[2].pos_ms == 490);
   assert(loop_events[3].midi_note == 41 && loop_events[4].pos_ms == 40);
   clear_rec_data();
   assert(loop_events.size() == 5);
   loop_events = {{bass, 3, on, 0, 16, bass_root_flag}, {bass, 3, on, 300, 17, bass_fill_flag}};
   beat_format = beat_format_t::pattern;
-  set_bass_pattern();
+  set_part_pattern(bass);
   assert(loop_events.size() == 12 && loop_events[0].midi_note == 39);
   assert(loop_events[2].pos_ms == 300 && loop_events[3].pos_ms == 390);
   beat_format = beat_format_t::none;
@@ -157,9 +161,9 @@ void check_set_pattern() {
   bass_free = true;
   loop_events.emplace_back(bass, 6, on, 50, 19);
   loop_events.emplace_back(bass, 6, off, 150, 19);
-  set_bass_pattern();
+  set_part_pattern(bass);
   assert(bass_free && loop_events.size() == 14);
-  set_bass_pattern();
+  set_part_pattern(bass);
   assert(!bass_free && loop_events.size() == 2);
   assert(loop_events.front().midi_note == 42 && loop_events.back().pos_ms == 150);
   loop_events.emplace_back(drum, 1, on, 0, 0);
@@ -167,19 +171,19 @@ void check_set_pattern() {
   loop_events.emplace_back(bass, 2, off, 220, 20);
   loop_events.emplace_back(bass, 1, on, 100, 21, bass_root_flag);
   loop_events.emplace_back(bass, 1, on, 500, 22, bass_fill_flag);
-  delete_bass_pattern();
+  delete_part_pattern(bass);
   assert(status.find("DELETE") != std::string::npos && loop_events.size() == 7);
   ++current_loop_section;
-  delete_bass_pattern();
+  delete_part_pattern(bass);
   assert(status.find("DELETE") != std::string::npos && loop_events.size() == 7);
   loop_playing = true;
-  delete_bass_pattern();
-  assert(status == "Bass pattern deleted" && session_state_save_pending && !bass_free);
+  delete_part_pattern(bass);
+  assert(status == "Pattern deleted" && session_state_save_pending && !bass_free);
   assert(loop_events.size() == 5 && loop_events[0].page == drum);
   assert(loop_events[1].layer == 20 && loop_events[2].layer == 20);
   assert(loop_events[3].chord_flags == bass_root_flag && loop_events[4].chord_flags == bass_fill_flag);
-  delete_bass_pattern();
-  assert(status == "No Bass pattern" && loop_events.size() == 5);
+  delete_part_pattern(bass);
+  assert(status == "No pattern" && loop_events.size() == 5);
   loop_playing = false;
   // A tap at the end of the loop transposes both attacks until the next recorded root.
   bass_free = false;
@@ -191,15 +195,15 @@ void check_set_pattern() {
   loop_events[0].midi_note = 36;
   loop_events[1].midi_note = 38;
   loop_events[4].midi_note = 36;
-  set_bass_pattern();
-  set_bass_pattern();
+  set_part_pattern(bass);
+  set_part_pattern(bass);
   assert(loop_events.size() == 6);
   assert(loop_events[0].midi_note == 41 && loop_events[2].midi_note == 43);
   assert(loop_events[4].midi_note == 43);
   loop_events.assign(loop_event_max - 1, {drum, 0, on, 0, 0});
   loop_events.emplace_back(bass, 1, on, 150, 18);
   bass_free = true;
-  set_bass_pattern();
+  set_part_pattern(bass);
   assert(status == "Section is full" && bass_free && !is_bass_pattern_event(loop_events.back()));
 }
 void track(std::initializer_list<uint8_t> data) {
@@ -248,6 +252,43 @@ int main() {
   assert(loop_events.size() == 12);
   assert(std::count_if(loop_events.begin(), loop_events.end(), is_bass_pattern_event) == 8);
   check_set_pattern();
+  constexpr auto melody = performance_page_t::melody, chord = performance_page_t::chord;
+  constexpr auto note_on = loop_event_type_t::note_on, note_off = loop_event_type_t::note_off;
+  loop_events = {{melody, 4, note_on, 0, 1}, {melody, 4, note_off, 80, 1},
+                 {chord, 2, note_on, 100, 2, 7}, {chord, 2, note_off, 260, 2}};
+  set_part_pattern(melody);
+  assert(!melody_free && chord_free && loop_events.size() == 4);
+  set_part_pattern(chord);
+  assert(!chord_free && loop_events.size() == 4);
+  clear_rec_data();
+  assert(loop_events.size() == 4);
+  assert(loop_events[0].page == melody && loop_events[0].pad == 4 && loop_events[1].pos_ms == 80);
+  assert(loop_events[2].chord_flags == (bass_pattern_flag | 7) && loop_events[3].pos_ms == 260);
+  loop_events.emplace_back(chord, 5, note_on, 0, 8, bass_root_flag | 3);
+  set_part_pattern(chord);
+  assert(loop_events.size() == 5);
+  set_part_pattern(chord);
+  assert(loop_events.size() == 4 && loop_events[2].pad == 5 && loop_events[2].chord_flags == (bass_pattern_flag | 3));
+  delete_part_pattern(melody);
+  delete_part_pattern(chord);
+  assert(loop_events.size() == 4);
+  delete_part_pattern(chord);
+  assert(loop_events.size() == 2 && loop_events[0].page == melody);
+
+  // One tap during a rest has a visible root and a later audible fill.
+  for (auto page : {melody, chord, performance_page_t::bass}) {
+    loop_events = {{page, 1, note_on, 0, 7, bass_root_flag | 3},
+                   {page, 1, note_on, 100, 7, bass_fill_flag | linked_fill_flag | 3}};
+    assert(!is_linked_pattern_fill(loop_events[0]) && is_linked_pattern_fill(loop_events[1]));
+    beat_format = beat_format_t::none;
+    free_play_for(page) = false;
+    set_part_pattern(page);
+    assert(std::any_of(loop_events.begin(), loop_events.end(), [page](const auto& e) {
+      return e.page == page && e.pos_ms == 100 && e.type == loop_event_type_t::note_on
+          && is_part_pattern_event(e) && !is_linked_pattern_fill(e);
+    }));
+  }
+
   for (uint8_t preset = 0; preset < beat_preset_count; ++preset) {
     parsed_beat_pattern_t phrase;
     assert(parse_builtin_beat_pattern(preset, &phrase) && !phrase.bass_notes.empty());

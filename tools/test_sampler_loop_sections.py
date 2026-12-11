@@ -117,7 +117,7 @@ def main() -> None:
 
     clear = function(source, "static void clear_rec_data(")
     assert "event.page != performance_page_t::drum || event.layer != 0" in clear
-    assert "is_bass_pattern_event(event)" in clear
+    assert "is_part_pattern_event(event)" in clear
     assert "loop_events.swap(patterns);" in clear
     assert "loop_sections" not in clear
     print("PASS: Clear Rec affects only the current section and retains Pattern layer 0")

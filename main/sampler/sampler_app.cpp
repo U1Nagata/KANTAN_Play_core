@@ -1147,6 +1147,12 @@ struct loop_event_t {
 // to the source pattern. The flag travels with the events in saved Projects.
 static constexpr uint8_t bass_pattern_flag = 0x20;
 
+static bool is_part_pattern_event(const loop_event_t& event)
+{
+  return (event.page == performance_page_t::bass || event.page == performance_page_t::melody
+       || event.page == performance_page_t::chord) && (event.chord_flags & bass_pattern_flag);
+}
+
 static bool is_bass_pattern_event(const loop_event_t& event)
 {
   return event.page == performance_page_t::bass && (event.chord_flags & bass_pattern_flag);
@@ -1239,7 +1245,7 @@ static kp::registry_base_t::history_code_t external_input_history_code = 0;
 static uint32_t external_input_prev_bitmask = 0;
 static kp::registry_base_t::history_code_t opcmd_history_code = 0;
 static int touch_pad = -1;  // タッチ演奏中のPad番号 (-1=なし)
-// Fn3 Touch Play is a temporary full-screen live surface. It never enters
+// Fn2 Touch Play is a temporary full-screen live surface. It never enters
 // the loop recorder and owns no physical pad state while it is visible.
 static bool touch_play_active = false;
 static int touch_play_pad = -1;
@@ -1372,25 +1378,61 @@ static uint32_t music_loop_sync_last_pos_ms = 0;
 static uint32_t loop_capture_zero_until_msec = 0;
 static uint16_t loop_layer_seq = 1;
 static bool loop_record_enabled = true;
-static bool bass_free = true;
+static bool bass_free = true, melody_free = true, chord_free = true;
+static constexpr performance_page_t pattern_parts[] = {
+  performance_page_t::bass, performance_page_t::melody, performance_page_t::chord
+};
+static bool has_pattern_play(performance_page_t page)
+{
+  return page == performance_page_t::bass || page == performance_page_t::melody || page == performance_page_t::chord;
+}
+static bool& free_play_for(performance_page_t page)
+{
+  if (page == performance_page_t::melody) { return melody_free; }
+  if (page == performance_page_t::chord) { return chord_free; }
+  return bass_free;
+}
 static constexpr uint8_t bass_root_flag = 0x80;
 static constexpr uint8_t bass_fill_flag = 0x40;
+// This fill is the audible part of a recorded root gesture (same layer).
+static constexpr uint8_t linked_fill_flag = 0x10;
+// On a Melody/Chord root this bit indicates a recorded, paired Note Off.
+static constexpr uint8_t paired_root_flag = 0x10;
+static bool uses_pattern_gate(performance_page_t page)
+{
+  return page == performance_page_t::melody || page == performance_page_t::chord;
+}
+static bool is_linked_pattern_fill(const loop_event_t& event)
+{
+  return has_pattern_play(event.page)
+      && (event.chord_flags & (bass_fill_flag | linked_fill_flag)) == (bass_fill_flag | linked_fill_flag);
+}
 static constexpr uint8_t bass_default_hits[] = {0, 3, 6, 8, 10, 14};
 static constexpr uint8_t bass_default_strengths[] = {114, 81, 97, 109, 84, 100};
-static int8_t bass_active_root = -1;
-static int8_t bass_phrase_root = -1;
+struct pattern_play_state_t {
+  int8_t active_root = -1;
+  int8_t phrase_root = -1;
+  bool has_saved_phrase = false;
+  uint16_t root_layer = 0;
+  bool tail_active = false;
+  uint32_t tail_until = 0;
+  uint16_t held_layer[def::pad::pad_count] = {};
+  int8_t short_voice = -1;
+  uint32_t short_off = 0;
+  int8_t pending_fill = -1;
+  uint16_t pending_fill_layer = 0;
+  uint32_t fill_position = 0;
+  uint32_t last_hit_position = UINT32_MAX;
+  int8_t phrase_voice = -1;
+  uint16_t phrase_layer = 0;
+  uint8_t phrase_source = 0;
+  uint8_t chord_flags = 0;
+};
+static pattern_play_state_t part_pattern[(int)performance_page_t::max];
 static uint8_t bass_imported_root_note = 0xFF;
-static int8_t bass_short_voice = -1;
-static uint32_t bass_short_off = 0;
-static int8_t bass_pending_fill = -1;
-static uint32_t bass_fill_position = 0;
-static uint32_t bass_last_hit_position = UINT32_MAX;
-static uint8_t bass_pattern_section = UINT8_MAX;
-static int8_t bass_phrase_voice = -1;
-static uint16_t bass_phrase_layer = 0;
-static uint8_t bass_phrase_source = 0;
-static uint16_t bass_pattern_input_mask = 0;
-static void reset_bass_pattern_input();
+static uint8_t pattern_section = UINT8_MAX;
+static uint16_t pattern_input_mask = 0;
+static void reset_part_pattern_inputs();
 static uint32_t bass_grid_steps();
 static bool loop_length_fixed = false;
 static uint32_t loop_length_msec = 4000;
@@ -2187,8 +2229,8 @@ static void cancel_recording_standby(void);
 static void finish_pad_recording(void);
 static void stop_all_audio(bool reset_mixer = true);
 static void save_loop_as_bgm(void);
-static void set_bass_pattern();
-static void delete_bass_pattern();
+static void set_part_pattern(performance_page_t part);
+static void delete_part_pattern(performance_page_t part);
 static bool make_beat_from_sample_pad(uint8_t pad);
 static void correct_chop_source_range(const sample_slot_t& source,
                                       uint32_t* start, uint32_t* end);
@@ -2272,7 +2314,7 @@ static void hold_progress_bounds(int* x, int* y, int* w, int* h);
 static void service_hold_progress(uint32_t now);
 static void hold_progress_bounds(int* x, int* y, int* w, int* h);
 static void wait_ui_dirty_transfers(void);
-static void release_other_bass_notes(uint8_t selected_pad);
+static void release_other_mono_notes(performance_page_t page, uint8_t selected_pad);
 static void cancel_sample_move(void);
 static void dismiss_post_chop_prompt(bool redraw = true);
 static bool apply_post_chop_make_loop(void);
@@ -2672,9 +2714,9 @@ static const sample_slot_t& edit_sample_slot_const(void)
 
 static bool pad_highlighted(int pad) {
   return pads[pad].pressed || pads[pad].playing_shown || recording_pad == pad || edit_pad == pad
-      || (current_page == performance_page_t::bass && !bass_free && loop_playing
+      || (has_pattern_play(current_page) && !free_play_for(current_page) && loop_playing
        && (current_mode == sampler_mode_t::mode_play || current_mode == sampler_mode_t::mode_rec)
-       && bass_active_root == pad)
+       && part_pattern[(int)current_page].active_root == pad)
       || sample_move_source_pad == pad || sample_move_copy_source_pad == pad
       || sample_add_armed_pad == pad || sample_add_action_pad == pad;
 }
@@ -4658,7 +4700,7 @@ static void reflow_recorded_events_for_swing(uint8_t old_amount, uint8_t new_amo
     loop_events_guard_t guard;
     for (const auto& event : loop_events) {
       if (!loop_quantize_enabled) { break; }
-      if (event.layer == 0 || is_bass_pattern_event(event)
+      if (event.layer == 0 || is_part_pattern_event(event)
        || event.type != loop_event_type_t::note_on) { continue; }
       if (std::any_of(shifts.begin(), shifts.end(), [&event](const auto& shift) {
             return shift.layer == event.layer;
@@ -4810,7 +4852,7 @@ static void set_loop_quantize_option(uint8_t index, bool requantize_existing)
   if (requantize_existing && loop_quantize_enabled && loop_length_fixed) {
     loop_events_guard_t guard;
     for (auto& e : loop_events) {
-      if (is_bass_pattern_event(e)) { continue; }
+      if (is_part_pattern_event(e)) { continue; }
       if (e.type == loop_event_type_t::note_off) {
         uint32_t steps = loop_note_off_quantize_steps();
         uint32_t step = ((uint64_t)e.pos_ms * steps + (loop_length_msec / 2)) / loop_length_msec;
@@ -4832,7 +4874,7 @@ static void set_loop_note_off_quantize_option(uint8_t index, bool requantize_exi
     loop_events_guard_t guard;
     uint32_t steps = loop_note_off_quantize_steps();
     for (auto& e : loop_events) {
-      if (e.type != loop_event_type_t::note_off || is_bass_pattern_event(e)) { continue; }
+      if (e.type != loop_event_type_t::note_off || is_part_pattern_event(e)) { continue; }
       uint32_t step = ((uint64_t)e.pos_ms * steps + (loop_length_msec / 2)) / loop_length_msec;
       step %= steps;
       e.pos_ms = ((uint64_t)step * loop_length_msec) / steps;
@@ -5197,11 +5239,11 @@ static void draw_loop_timeline_event_to_canvas(const loop_event_t& event, uint32
     queue_loop_timeline_dirty_span(x, 3);
     return;
   }
-  if (event.pad >= def::pad::pad_count) { return; }
+  if (event.pad >= def::pad::pad_count || is_linked_pattern_fill(event)) { return; }
   const int y = loop_timeline_lane_y(event.pad, lane_h);
   const bool muted = loop_is_muted(event.page, event.pad);
   uint32_t color = muted ? 0x606068u : pad_colors(event.pad).bg_hi;
-  if (is_bass_pattern_event(event)) {
+  if (is_part_pattern_event(event)) {
     color = muted ? 0x4A5362u : 0x526C91u;
   }
   if (event.page == performance_page_t::drum
@@ -5228,7 +5270,7 @@ static bool append_loop_timeline_event(const loop_event_t& event)
   const bool timeline_visible = current_mode == sampler_mode_t::mode_rec
     || (current_mode == sampler_mode_t::mode_play && loop_playing);
   if (!timeline_visible || loop_length_msec == 0
-   || is_bass_pattern_event(event)) { return false; }
+   || is_part_pattern_event(event)) { return false; }
   draw_loop_timeline_event_to_canvas(event, loop_length_msec);
   return true;
 }
@@ -5385,16 +5427,16 @@ static void draw_loop_timeline(bool cursor_only = false, bool page_switch = fals
       c.drawFastHLine(plot_left, y, plot_w, 0x303038u);
     }
   }
-  const bool bass_timeline = current_page == performance_page_t::bass;
-  if (bass_timeline) {
+  const bool pattern_timeline = has_pattern_play(current_page);
+  if (pattern_timeline) {
     // Draw the source pattern first so recorded notes stay visible on top,
     // regardless of event order in a saved Project.
     for (const auto& event : loop_events) {
-      if (is_bass_pattern_event(event)) { draw_loop_timeline_event_to_canvas(event, length_ms); }
+      if (event.page == current_page && is_part_pattern_event(event)) { draw_loop_timeline_event_to_canvas(event, length_ms); }
     }
   }
   for (const auto& event : loop_events) {
-    if (event.page != current_page || (bass_timeline && is_bass_pattern_event(event))) { continue; }
+    if (event.page != current_page || (pattern_timeline && is_part_pattern_event(event))) { continue; }
     draw_loop_timeline_event_to_canvas(event, length_ms);
   }
   // Keep stopped-state length text out of the cached piano roll.  It is drawn
@@ -5793,15 +5835,15 @@ static const char* fn_information_text(void)
       return loop_playing ? "STOP LOOP" : "PLAY LOOP";
     }
     if (fn == 1) {
-      return "MUTE SEQUENCE";
+      return current_mode == sampler_mode_t::mode_play && current_page == performance_page_t::melody ? "TOUCH PLAY" : "MUTE SEQUENCE";
     }
     if (fn == 2 && current_mode == sampler_mode_t::mode_sound
      && current_page == performance_page_t::sample) {
       return "DELETE SAMPLE";
     }
     if (fn == 2 && current_mode == sampler_mode_t::mode_play
-     && (current_page == performance_page_t::melody || current_page == performance_page_t::bass)) {
-      return "TOUCH PLAY";
+     && has_pattern_play(current_page)) {
+      return "FREE ON / OFF";
     }
     return nullptr;
   }
@@ -6306,12 +6348,12 @@ static bool loop_timeline_visible()
   if (current_mode == sampler_mode_t::mode_rec) { return true; }
   if (current_mode != sampler_mode_t::mode_play) { return false; }
   if (loop_playing) { return true; }
-  if (current_page != performance_page_t::bass || !loop_length_fixed) { return false; }
+  if (!has_pattern_play(current_page) || !loop_length_fixed) { return false; }
 
   loop_events_guard_t guard;
   const auto& events = loop_events;
   return std::any_of(events.begin(), events.end(), [](const auto& event) {
-    return event.type == loop_event_type_t::note_on && is_bass_pattern_event(event);
+    return event.page == current_page && event.type == loop_event_type_t::note_on && is_part_pattern_event(event);
   });
 }
 
@@ -7814,6 +7856,7 @@ static void draw_fn_content(m5gfx::LovyanGFX& d, int fn, int origin_x = 0, int o
     active = true;
   }
   if (fn == 1
+   && !(current_page == performance_page_t::melody && current_mode == sampler_mode_t::mode_play)
    && (current_page == performance_page_t::melody
     || current_page == performance_page_t::bass
     || current_page == performance_page_t::chord
@@ -7909,21 +7952,21 @@ static void draw_fn_content(m5gfx::LovyanGFX& d, int fn, int origin_x = 0, int o
         draw_icon(d, loop_playing ? icon_t::stop : icon_t::play, cx, cy, s,
                   active ? 0xFFFFFFu : loop_playing ? 0xFF7070u : 0x70E080u, bg);
       }
-    } else if (fn == 1) {
-      draw_icon(d, icon_t::mute, cx, cy, s, color, bg);
-    } else if (current_page == performance_page_t::bass) {
-      d.setFont(&fonts::efontJA_16_b);
-      d.setTextSize(1);
-      d.setTextDatum(m5gfx::textdatum_t::middle_center);
-      d.setTextColor(bass_free ? 0xE8D8FFu : 0xA098B0u, bg);
-      d.drawString("FREE", cx, cy - 8);
-      d.drawString(bass_free ? "ON" : "OFF", cx, cy + 8);
-    } else if (current_page == performance_page_t::melody) {
+    } else if (fn == 1 && current_page == performance_page_t::melody) {
       d.setFont(&fonts::efontJA_16_b);
       d.setTextSize(1);
       d.setTextDatum(m5gfx::textdatum_t::middle_center);
       d.setTextColor(active ? 0xFFFFFFu : 0xB080FFu, bg);
       d.drawString("TOUCH", cx, cy);
+    } else if (fn == 1) {
+      draw_icon(d, icon_t::mute, cx, cy, s, color, bg);
+    } else if (has_pattern_play(current_page)) {
+      d.setFont(&fonts::efontJA_16_b);
+      d.setTextSize(1);
+      d.setTextDatum(m5gfx::textdatum_t::middle_center);
+      d.setTextColor(free_play_for(current_page) ? 0xE8D8FFu : 0xA098B0u, bg);
+      d.drawString("FREE", cx, cy - 8);
+      d.drawString(free_play_for(current_page) ? "ON" : "OFF", cx, cy + 8);
     }
     break; }
   case sampler_mode_t::mode_fx: {
@@ -8412,8 +8455,8 @@ enum class menu_action_t : uint8_t {
   loop_section_add_blank,
   loop_section_delete,
   loop_save_as_bgm,
-  bass_set_pattern,
-  bass_delete_pattern,
+  part_set_pattern,
+  part_delete_pattern,
   loop_stop,
   input_learn,
   input_assign_list,
@@ -8552,6 +8595,8 @@ static constexpr const sampler_menu_item_t menu_synth_melody_items[] = {
   { "Volume",       menu_item_kind_t::value,  menu_page_t::root, menu_value_t::melody_volume, menu_action_t::none },
   { "Octave",       menu_item_kind_t::value,  menu_page_t::root, menu_value_t::melody_octave, menu_action_t::none },
   { "Pitch Bend",   menu_item_kind_t::value,  menu_page_t::root, menu_value_t::melody_pitch_bend_range, menu_action_t::none },
+  { "Set as Pattern", menu_item_kind_t::action, menu_page_t::root, menu_value_t::none, menu_action_t::part_set_pattern },
+  { "Delete Pattern", menu_item_kind_t::action, menu_page_t::root, menu_value_t::none, menu_action_t::part_delete_pattern },
 };
 
 static constexpr const sampler_menu_item_t menu_synth_melody_sound_items[] = {
@@ -8581,8 +8626,8 @@ static constexpr const sampler_menu_item_t menu_synth_bass_items[] = {
   { "Volume",       menu_item_kind_t::value,  menu_page_t::root, menu_value_t::bass_volume, menu_action_t::none },
   { "Octave",       menu_item_kind_t::value,  menu_page_t::root, menu_value_t::bass_octave, menu_action_t::none },
   { "Pitch Bend",   menu_item_kind_t::value,  menu_page_t::root, menu_value_t::bass_pitch_bend_range, menu_action_t::none },
-  { "Set as Pattern", menu_item_kind_t::action, menu_page_t::root, menu_value_t::none, menu_action_t::bass_set_pattern },
-  { "Delete Pattern", menu_item_kind_t::action, menu_page_t::root, menu_value_t::none, menu_action_t::bass_delete_pattern },
+  { "Set as Pattern", menu_item_kind_t::action, menu_page_t::root, menu_value_t::none, menu_action_t::part_set_pattern },
+  { "Delete Pattern", menu_item_kind_t::action, menu_page_t::root, menu_value_t::none, menu_action_t::part_delete_pattern },
 };
 
 static constexpr const sampler_menu_item_t menu_synth_bass_sound_items[] = {
@@ -8611,6 +8656,8 @@ static constexpr const sampler_menu_item_t menu_synth_chord_items[] = {
   { "Sound Source", menu_item_kind_t::submenu, menu_page_t::synth_chord_sound, menu_value_t::none, menu_action_t::none },
   { "Volume",       menu_item_kind_t::value,  menu_page_t::root, menu_value_t::chord_volume, menu_action_t::none },
   { "Octave",       menu_item_kind_t::value,  menu_page_t::root, menu_value_t::chord_octave, menu_action_t::none },
+  { "Set as Pattern", menu_item_kind_t::action, menu_page_t::root, menu_value_t::none, menu_action_t::part_set_pattern },
+  { "Delete Pattern", menu_item_kind_t::action, menu_page_t::root, menu_value_t::none, menu_action_t::part_delete_pattern },
 };
 
 static constexpr const sampler_menu_item_t menu_synth_chord_sound_items[] = {
@@ -15536,7 +15583,7 @@ static void start_new_project(void)
   // Project content is independent from device preferences. Keep Wi-Fi,
   // external input, assignments, brightness and folder choices untouched.
   stop_all_audio(false);
-  bass_free = true;
+  bass_free = melody_free = chord_free = true;
   clear_kit(false);
   reset_sampler_preferences();
   // A blank Project still opens with the beginner-facing default Beat kit. Keep the
@@ -15876,11 +15923,11 @@ static void menu_execute_action(menu_action_t action)
   case menu_action_t::loop_save_as_bgm:
     save_loop_as_bgm();
     return;
-  case menu_action_t::bass_set_pattern:
-    set_bass_pattern();
+  case menu_action_t::part_set_pattern:
+    set_part_pattern(synth_target_for_menu_page(menu_page));
     break;
-  case menu_action_t::bass_delete_pattern:
-    delete_bass_pattern();
+  case menu_action_t::part_delete_pattern:
+    delete_part_pattern(synth_target_for_menu_page(menu_page));
     break;
   case menu_action_t::loop_stop:
     stop_all_audio();
@@ -17563,7 +17610,7 @@ static void loop_remove_page_pad_events(performance_page_t page, int pad)
     loop_events_guard_t guard;
     loop_events.erase(std::remove_if(loop_events.begin(), loop_events.end(),
       [page, pad](const loop_event_t& e) {
-        return e.page == page && !is_bass_pattern_event(e)
+        return e.page == page && !is_part_pattern_event(e)
             && !loop_event_is_pitch_bend(e.type) && e.pad == (uint8_t)pad;
       }), loop_events.end());
   }
@@ -17706,7 +17753,7 @@ static void clear_rec_data(void)
     loop_events_guard_t guard;
     patterns.reserve(loop_events.size());
     for (const auto& event : loop_events) {
-      if (is_bass_pattern_event(event)) {
+      if (is_part_pattern_event(event)) {
         has_bass_pattern = true;
       } else if (!pattern_beat || event.page != performance_page_t::drum || event.layer != 0) {
         continue;
@@ -23671,7 +23718,10 @@ static void trigger_synth_pad(performance_page_t page, uint8_t pad, int chord_fl
     trigger_beat_pad(pad, live_performance, velocity);
     return;
   }
-  if (page == performance_page_t::bass) { release_other_bass_notes(pad); }
+  // A short pattern gate belongs to the preceding attack, including when
+  // the player retriggers the same pad before its timer expires.
+  part_pattern[(int)page].short_voice = -1;
+  if (page == performance_page_t::bass || page == performance_page_t::melody) { release_other_mono_notes(page, pad); }
   if (page == performance_page_t::chord && live_performance) { stop_active_chord_voices(); }
   release_synth_trigger(page, pad);
   synth_sounding_layer[(uint8_t)page][pad] = 0;
@@ -24428,7 +24478,7 @@ static void handle_touch_play(int x, int y, bool pressed)
     touch_play_pad = -1;
     touch_play_target_pad = -1;
     // Returning from direct screen control must stay silent until the user
-    // makes another deliberate movement. Keep the original Fn3 baseline so
+    // makes another deliberate movement. Keep the original Fn2 baseline so
     // the full +/-90-degree pitch range does not jump.
     touch_play_rearm_motion(M5.millis(), true);
     return;
@@ -24487,7 +24537,7 @@ static void set_touch_play_active(bool active)
     touch_play_motion_sequence = 0;
     touch_play_rearm_motion(now, false);
     // Suspend normal partial UI updates; the full touch surface owns the LCD
-    // until Fn3 is released, avoiding waveform redraws over the live panel.
+    // until Fn2 is released, avoiding waveform redraws over the live panel.
     ui_surface_exclusive = true;
     // Discard a waveform/timeline transfer that may already be in progress.
     // Its remaining strips would otherwise overwrite this surface later.
@@ -24544,10 +24594,10 @@ static void release_other_chord_roots(uint8_t selected_pad)
   }
 }
 
-static void release_other_bass_notes(uint8_t selected_pad)
+static void release_other_mono_notes(performance_page_t page, uint8_t selected_pad)
 {
   for (uint8_t pad = 0; pad < def::pad::pad_count; ++pad) {
-    if (pad != selected_pad) { release_synth_trigger(performance_page_t::bass, pad); }
+    if (pad != selected_pad) { release_synth_trigger(page, pad); }
   }
 }
 
@@ -24896,6 +24946,10 @@ static void push_loop_event(performance_page_t page, uint8_t pad,
   bool layer_removed = false;
   {
     loop_events_guard_t guard;
+    if (is_linked_pattern_fill(event) && !std::any_of(loop_events.begin(), loop_events.end(),
+        [page, layer](const loop_event_t& root) {
+          return root.page == page && root.layer == layer && (root.chord_flags & bass_root_flag);
+        })) { return; } // The originating tap was undone or could not be recorded.
     if (type == loop_event_type_t::note_off && layer != 0) {
       const auto note_on = std::find_if(loop_events.begin(), loop_events.end(),
         [page, pad, layer](const loop_event_t& candidate) {
@@ -24903,6 +24957,12 @@ static void push_loop_event(performance_page_t page, uint8_t pad,
               && candidate.layer == layer && candidate.type == loop_event_type_t::note_on;
         });
       if (note_on == loop_events.end()) { return; }
+      if (uses_pattern_gate(page) && (note_on->chord_flags & bass_root_flag)) {
+        note_on->chord_flags |= paired_root_flag;
+        event.chord_flags = note_on->chord_flags;
+        // The snapshot must pick up the paired gate on the existing Note On.
+        loop_playback_revision = loop_events_revision - 1;
+      }
       // Only this new release can collapse onto its On. The previous full
       // normalization scanned every On for every Off while interrupts were
       // disabled, then forced a complete playback-index rebuild on each tap.
@@ -24913,7 +24973,7 @@ static void push_loop_event(performance_page_t page, uint8_t pad,
       }
     }
     const size_t required = type == loop_event_type_t::note_on
-                         && page != performance_page_t::drum ? 2u : 1u;
+                         && page != performance_page_t::drum && !is_linked_pattern_fill(event) ? 2u : 1u;
     accepted = reserve_loop_event_room_unlocked(
       required, type == loop_event_type_t::note_off ? layer : 0, &layer_removed);
     // Position is final before publishing, so releases can append too.
@@ -24929,7 +24989,8 @@ static void push_loop_event(performance_page_t page, uint8_t pad,
     }
     return;
   }
-  if ((type == loop_event_type_t::note_on || loop_event_is_pitch_bend(type)) && layer != 0) {
+  if ((type == loop_event_type_t::note_on || loop_event_is_pitch_bend(type)) && layer != 0
+   && !is_linked_pattern_fill(event)) {
     auto& history = loop_undo_history[(uint8_t)page];
     if (history.empty() || history.back() != layer) { history.push_back(layer); }
   }
@@ -25006,12 +25067,53 @@ static void reset_loop_sections_to_one(void)
   loop_section_delete_confirm_until_msec = 0;
 }
 
+static void start_pattern_tail(pattern_play_state_t& pattern, uint32_t now)
+{
+  pattern.tail_active = true;
+  pattern.tail_until = now + 4u * loop_quantize_step_ms(loop_length_msec);
+}
+
+static void finish_pattern_pad(performance_page_t page, uint8_t pad, uint32_t position, uint32_t now)
+{
+  auto& pattern = part_pattern[(int)page];
+  const uint16_t layer = pattern.held_layer[pad];
+  pattern.held_layer[pad] = 0;
+  if (pattern.active_root == pad && pattern.root_layer == layer && pattern.has_saved_phrase) {
+    start_pattern_tail(pattern, now);
+  }
+  if (!layer || !loop_playing || !loop_length_msec) { return; }
+  uint32_t at = quantize_loop_note_off_pos_ms(position, loop_length_msec);
+  {
+    loop_events_guard_t guard;
+    at = separate_overlapping_note_off(layer, at, now - pads[pad].press_msec, loop_length_msec);
+  }
+  push_loop_event(page, pad, loop_event_type_t::note_off, at, layer, bass_root_flag);
+}
+
+static void close_pattern_pads(uint32_t position, uint32_t now)
+{
+  if (!uses_pattern_gate(current_page)) { return; }
+  for (uint8_t pad = 0; pad < def::pad::pad_count; ++pad) {
+    if (pattern_input_mask & (1u << pad)) {
+      finish_pattern_pad(current_page, pad, position, now);
+      pattern_input_mask &= ~(1u << pad);
+    }
+  }
+}
+
+static void close_pattern_pads_now()
+{
+  const uint32_t now = M5.millis();
+  close_pattern_pads(loop_pos_ms(now), now);
+}
+
 // Close the old section's recorded gates at its cycle end before changing the
 // recording destination. The physical voices remain marked live and are
 // released by their eventual button-up edge without writing into the new
 // section.
 static void close_active_recording_layers_for_loop_section(void)
 {
+  close_pattern_pads(0, M5.millis());
   for (uint8_t pad = 0; pad < def::pad::pad_count; ++pad) {
     const uint16_t layer = loop_active_layer[pad];
     if (layer != 0) {
@@ -25141,7 +25243,7 @@ static bool add_loop_section(loop_section_add_mode_t mode)
     } else {
       for (const auto& event : source.events) {
         if ((event.page == performance_page_t::drum && event.layer == 0)
-         || is_bass_pattern_event(event)) {
+         || is_part_pattern_event(event)) {
           added.events.push_back(event);
         }
       }
@@ -25353,31 +25455,45 @@ static void loop_handle_top_button(void)
   request_all_fn_draw();
 }
 
-static void reset_bass_pattern_input()
+static void reset_part_pattern_inputs()
 {
-  bass_active_root = bass_pending_fill = bass_short_voice = bass_phrase_voice = -1;
-  bass_last_hit_position = UINT32_MAX;
-  bass_pattern_section = UINT8_MAX;
+  for (auto page : pattern_parts) {
+    auto& pattern = part_pattern[(int)page];
+    if (pattern.short_voice >= 0) { release_synth_trigger(page, pattern.short_voice, 4); }
+    if (pattern.phrase_voice >= 0) { release_synth_trigger(page, pattern.phrase_voice, 4); }
+    const int8_t phrase_root = pattern.phrase_root;
+    const bool saved = pattern.has_saved_phrase;
+    pattern = {};
+    pattern.has_saved_phrase = saved;
+    pattern.phrase_root = phrase_root;
+  }
+  pattern_section = UINT8_MAX;
 }
 
-static void select_bass_root(uint8_t pad)
+static void select_pattern_root(performance_page_t page, uint8_t pad, uint8_t flags, uint16_t layer = 0)
 {
-  const int old = bass_active_root;
-  bass_active_root = pad;
-  if (current_page == performance_page_t::bass && old != pad) {
+  auto& pattern = part_pattern[(int)page];
+  pattern.root_layer = layer;
+  pattern.tail_active = false;
+  pattern.chord_flags = flags & 0x0F;
+  const int old = pattern.active_root;
+  pattern.active_root = pad;
+  if (current_page == page && old != pad) {
     if (old >= 0) { request_pad_state_draw(old); }
     request_pad_state_draw(pad);
   }
 }
 
-static void bass_play_short(uint8_t pad, uint8_t velocity, uint32_t gate_ms)
+static void pattern_play_short(performance_page_t page, uint8_t pad, uint8_t velocity, uint32_t gate_ms)
 {
-  if (performance_page_part_muted(performance_page_t::bass)
-   || loop_is_muted(performance_page_t::bass, pad)) { return; }
-  trigger_synth_pad(performance_page_t::bass, pad, -1, false, velocity);
-  bass_phrase_voice = -1;
-  bass_short_voice = pad;
-  bass_short_off = M5.millis() + gate_ms;
+  auto& pattern = part_pattern[(int)page];
+  if (performance_page_part_muted(page)
+   || loop_is_muted(page, pad)) { return; }
+  if (page == performance_page_t::chord) { release_other_chord_roots(pad); }
+  trigger_synth_pad(page, pad, pattern.chord_flags, false, velocity);
+  pattern.phrase_voice = -1;
+  pattern.short_voice = pad;
+  pattern.short_off = M5.millis() + gate_ms;
 }
 
 static void trigger_loop_event(const loop_event_t& event, bool live_input = false,
@@ -25394,48 +25510,74 @@ static void trigger_loop_event(const loop_event_t& event, bool live_input = fals
   int pad = event.pad;
   if (pad < 0 || pad >= (int)def::pad::pad_count) { return; }
   uint8_t midi_note = event.midi_note;
-  if (event.page == performance_page_t::bass && !live_input) {
-    if (event.chord_flags & bass_root_flag) {
-      if (!bass_free && event.type == loop_event_type_t::note_on) {
-        select_bass_root(pad);
+  uint8_t chord_flags = event.chord_flags;
+  bool play_recorded_tap = false;
+  if (has_pattern_play(event.page) && !live_input) {
+    auto& pattern = part_pattern[(int)event.page];
+    const bool free = free_play_for(event.page);
+    const bool root_event = event.chord_flags & bass_root_flag;
+    const bool gated = uses_pattern_gate(event.page);
+    const bool played_note = gated && pattern.has_saved_phrase
+      && !(event.chord_flags & (bass_pattern_flag | bass_fill_flag));
+    if (!free && (root_event || played_note)) {
+      if (event.type == loop_event_type_t::note_on) {
+        select_pattern_root(event.page, pad, chord_flags, event.layer);
+        // Older projects recorded only taps. Treat a missing release as a tap.
+        if (gated && pattern.has_saved_phrase && root_event && !(chord_flags & paired_root_flag)
+         && pattern.held_layer[pad] != event.layer) {
+          start_pattern_tail(pattern, M5.millis());
+        }
+      } else if (gated && pattern.has_saved_phrase && pattern.active_root == pad
+              && pattern.root_layer == event.layer) {
+        start_pattern_tail(pattern, M5.millis());
       }
       return;
     }
+    if (root_event) {
+      play_recorded_tap = event.type == loop_event_type_t::note_on
+                       && !(gated && (chord_flags & paired_root_flag));
+      chord_flags &= 0x0F;
+    }
     if (event.chord_flags & bass_fill_flag) {
-      if (!bass_free && event.type == loop_event_type_t::note_on) {
-        const int root = bass_active_root;
-        bass_play_short(root >= 0 ? (uint8_t)root : (uint8_t)pad, event.velocity, 90);
-        bass_last_hit_position = event.pos_ms;
+      if (!free && event.type == loop_event_type_t::note_on
+       && (!gated || !pattern.has_saved_phrase || pattern.active_root >= 0)) {
+        const int root = pattern.active_root;
+        pattern_play_short(event.page, root >= 0 ? (uint8_t)root : (uint8_t)pad, event.velocity, 90);
+        pattern.last_hit_position = event.pos_ms;
       }
       return;
     }
     const bool imported_pattern = is_bass_pattern_event(event);
-    if (imported_pattern && bass_free) { return; }
-    if (!bass_free) {
-      if (!imported_pattern && bass_imported_root_note < 128) { return; }
+    if (is_part_pattern_event(event) && free) { return; }
+    if (!free) {
+      if (!is_part_pattern_event(event) && pattern.has_saved_phrase) { return; }
       if (event.type == loop_event_type_t::note_off) {
-        if (bass_phrase_voice < 0 || bass_phrase_source != event.pad
-         || bass_phrase_layer != event.layer) { return; }
-        pad = bass_phrase_voice;
-        bass_phrase_voice = -1;
+        if (pattern.phrase_voice < 0 || pattern.phrase_source != event.pad
+         || pattern.phrase_layer != event.layer) { return; }
+        pad = pattern.phrase_voice;
+        pattern.phrase_voice = -1;
       } else if (!loop_is_muted(event.page, event.pad)) {
-        const int root = bass_active_root;
+        const int root = pattern.active_root;
+        if (gated && pattern.has_saved_phrase && root < 0) { return; }
         if (imported_pattern && root >= 0) {
           uint8_t selected_note = 0;
           if (performance_notes(performance_page_t::bass, root, &selected_note, 1, -1)) {
             midi_note = std::clamp<int>(event.midi_note + selected_note - bass_imported_root_note,
                                         0, 127);
           }
-        } else if (root >= 0 && bass_phrase_root >= 0) {
+        } else if (event.page == performance_page_t::chord && root >= 0) {
+          pad = root;
+          chord_flags = pattern.chord_flags;
+        } else if (root >= 0 && pattern.phrase_root >= 0) {
           const int order = pad_display_number(event.pad) + pad_display_number(root)
-                          - pad_display_number(bass_phrase_root) - 1;
+                          - pad_display_number(pattern.phrase_root) - 1;
           pad = display_order_to_pad((uint8_t)std::clamp(order, 0, (int)def::pad::pad_count - 1));
         }
-        bass_phrase_voice = pad;
-        bass_phrase_source = event.pad;
-        bass_phrase_layer = event.layer;
-        bass_short_voice = -1;
-        bass_last_hit_position = event.pos_ms;
+        pattern.phrase_voice = pad;
+        pattern.phrase_source = event.pad;
+        pattern.phrase_layer = event.layer;
+        pattern.short_voice = -1;
+        pattern.last_hit_position = event.pos_ms;
       } else {
         return;
       }
@@ -25479,9 +25621,14 @@ static void trigger_loop_event(const loop_event_t& event, bool live_input = fals
       if (event.page == performance_page_t::chord) {
         release_other_chord_roots((uint8_t)pad);
       }
-      trigger_synth_pad(event.page, (uint8_t)pad, event.chord_flags, live_input,
+      trigger_synth_pad(event.page, (uint8_t)pad, chord_flags, live_input,
                         event.velocity, midi_note);
       synth_sounding_layer[(uint8_t)event.page][pad] = event.layer;
+      if (play_recorded_tap) {
+        auto& pattern = part_pattern[(int)event.page];
+        pattern.short_voice = pad;
+        pattern.short_off = M5.millis() + 90;
+      }
     }
     return;
   }
@@ -25538,7 +25685,8 @@ static void trigger_loop_event(const loop_event_t& event, bool live_input = fals
 
 static void loop_toggle_play(void)
 {
-  reset_bass_pattern_input();
+  close_pattern_pads_now();
+  reset_part_pattern_inputs();
   uint32_t now = M5.millis();
   if (loop_playing) {
     finish_performance_recording();
@@ -25817,7 +25965,8 @@ static bool apply_post_chop_make_loop(void)
 
 static void stop_all_audio(bool reset_mixer)
 {
-  reset_bass_pattern_input();
+  close_pattern_pads_now();
+  reset_part_pattern_inputs();
   const bool was_loop_playing = loop_playing;
   sampler_music_player_t::stop();
   if (was_loop_playing) { finish_performance_recording(); }
@@ -26095,10 +26244,10 @@ static void loop_record_synth_pad(performance_page_t page, int pad,
   bool defer_note_on = false;
   uint32_t pos = loop_record_note_on_pos_ms(raw_pos, true, &defer_note_on);
   const bool missed_deferred_grid = defer_note_on && !loop_deferred_grid_is_still_ahead(pos);
-  if (chord_root) {
+  if (chord_root || page == performance_page_t::melody) {
     for (uint8_t other = 0; other < def::pad::pad_count; ++other) {
       if (other == (uint8_t)pad
-       || chord_degree_for_order(pad_display_number(other) - 1) == 0) { continue; }
+       || (chord_root && chord_degree_for_order(pad_display_number(other) - 1) == 0)) { continue; }
       uint16_t old_layer = synth_loop_active_layer[(uint8_t)page][other];
       if (old_layer == 0) { continue; }
       synth_loop_active_layer[(uint8_t)page][other] = 0;
@@ -27254,46 +27403,72 @@ static void performance_pad_press(int pad, uint8_t velocity = beat_velocity_defa
     request_pad_draw(pad);
     return;
   }
-  if (current_page == performance_page_t::bass && !bass_free && loop_grid_transport_active()) {
-    const uint32_t position = loop_pos_ms(performance_event_time());
-    bass_pattern_input_mask |= 1u << pad;
+  bool started_pattern_loop = false;
+  if (!loop_playing && loop_length_fixed && current_mode == sampler_mode_t::mode_rec
+   && uses_pattern_gate(current_page) && !free_play_for(current_page)) {
+    refresh_loop_playback_events();
+    if (part_pattern[(int)current_page].has_saved_phrase) {
+      loop_toggle_play();
+      started_pattern_loop = loop_playing;
+    }
+  }
+  if (has_pattern_play(current_page) && !free_play_for(current_page) && loop_grid_transport_active()) {
+    auto& pattern = part_pattern[(int)current_page];
+    const uint8_t flags = current_page == performance_page_t::chord ? chord_flags_from_pressed() : 0;
+    const uint32_t position = started_pattern_loop ? 0 : loop_pos_ms(performance_event_time());
+    pattern_input_mask |= 1u << pad;
     const bool recording = current_mode == sampler_mode_t::mode_rec && loop_record_enabled;
-    if (!recording) { select_bass_root(pad); }
+    if (!recording) { select_pattern_root(current_page, pad, flags); }
     const uint32_t steps = bass_grid_steps();
     const uint32_t index = (uint32_t)((uint64_t)position * steps / loop_length_msec);
     const uint32_t grid_here = loop_repeat_grid_pos_ms(index, loop_length_msec, steps, false, loop_swing_amount);
-    bass_fill_position = grid_here > position ? grid_here
+    pattern.fill_position = grid_here > position ? grid_here
       : loop_repeat_grid_pos_ms(index + 1u, loop_length_msec, steps, false, loop_swing_amount);
+    uint16_t gesture_layer = 0;
     if (recording) {
       bool defer = false;
       const uint32_t at = loop_record_note_on_pos_ms(position, true, &defer);
       // Future grid points are armed by playback; positions already crossed
       // need their live copy now.
-      if (!defer || !loop_deferred_grid_is_still_ahead(at)) { select_bass_root(pad); }
+      const bool play_now = !defer || !loop_deferred_grid_is_still_ahead(at);
       if (defer && loop_forward_distance_ms(position, at, loop_length_msec)
-                 > loop_forward_distance_ms(position, bass_fill_position, loop_length_msec)) {
-        bass_fill_position = at;
+                 > loop_forward_distance_ms(position, pattern.fill_position, loop_length_msec)) {
+        pattern.fill_position = at;
       }
       bool replaced = false;
       {
         loop_events_guard_t guard;
         for (auto& event : loop_events) {
-          if (event.page != performance_page_t::bass || event.pos_ms != at
-           || !(event.chord_flags & bass_root_flag)) { continue; }
+          if (event.page != current_page || event.pos_ms != at
+           || event.type != loop_event_type_t::note_on || !(event.chord_flags & bass_root_flag)) { continue; }
+          if (event.pad != pad) { pattern.held_layer[event.pad] = 0; }
           event.pad = pad;
+          event.chord_flags = bass_root_flag | flags;
+          gesture_layer = event.layer;
           replaced = true;
           break;
+        }
+        if (replaced) {
+          loop_events.erase(std::remove_if(loop_events.begin(), loop_events.end(), [&](const loop_event_t& e) {
+            return e.page == current_page && e.layer == gesture_layer
+                && (is_linked_pattern_fill(e) || e.type == loop_event_type_t::note_off);
+          }), loop_events.end());
         }
       }
       if (replaced) {
         advance_loop_events_revision();
         invalidate_loop_timeline_cache();
       } else {
-        push_loop_event(performance_page_t::bass, pad, loop_event_type_t::note_on,
-                        at, loop_layer_seq++, bass_root_flag, velocity);
+        if (!loop_layer_seq) { ++loop_layer_seq; }
+        gesture_layer = loop_layer_seq++;
+        push_loop_event(current_page, pad, loop_event_type_t::note_on,
+                        at, gesture_layer, bass_root_flag | flags, velocity);
       }
+      if (uses_pattern_gate(current_page)) { pattern.held_layer[pad] = gesture_layer; }
+      if (play_now) { select_pattern_root(current_page, pad, flags, gesture_layer); }
     }
-    bass_pending_fill = pad;
+    pattern.pending_fill_layer = gesture_layer;
+    pattern.pending_fill = pad;
     return;
   }
   if (current_mode == sampler_mode_t::mode_rec) {
@@ -27699,8 +27874,12 @@ static void pad_release(int pad) {
   if (!pads[pad].pressed) { return; }
   pads[pad].pressed = false;
   mark_sound_priority(60);
-  if (bass_pattern_input_mask & (1u << pad)) {
-    bass_pattern_input_mask &= ~(1u << pad);
+  if (pattern_input_mask & (1u << pad)) {
+    pattern_input_mask &= ~(1u << pad);
+    if (uses_pattern_gate(current_page)) {
+      const uint32_t now = performance_event_time();
+      finish_pattern_pad(current_page, pad, loop_pos_ms(now), now);
+    }
     request_pad_state_draw(pad);
     return;
   }
@@ -28329,6 +28508,7 @@ static void set_performance_page(performance_page_t page)
    && current_mode != sampler_mode_t::mode_play) {
     set_mode(sampler_mode_t::mode_play);
   }
+  close_pattern_pads_now();
   const performance_page_t previous_page = current_page;
   stop_shared_sample_page_preview(previous_page);
   // Recorded events remain audible across pages, but Undo is deliberately a
@@ -28468,6 +28648,7 @@ static void set_mode(sampler_mode_t mode) {
     mode = sampler_mode_t::mode_play;
   }
   if (mode == current_mode) { return; }
+  close_pattern_pads_now();
   if (recording_via_fn1) { finish_pad_recording(); }
   apply_pending_synth_sound_swing();
   if (post_chop_prompt_active) { dismiss_post_chop_prompt(false); }
@@ -29033,8 +29214,12 @@ static void refresh_loop_playback_events(void)
   const uint32_t revision = loop_events_revision;
   if (loop_playback_revision == revision) { return; }
   size_t playback_event_count = 0;
-  uint32_t first_bass_note = UINT32_MAX;
-  bass_phrase_root = -1;
+  uint32_t first_note[(int)performance_page_t::max];
+  std::fill_n(first_note, std::size(first_note), UINT32_MAX);
+  for (auto page : pattern_parts) {
+    part_pattern[(int)page].phrase_root = -1;
+    part_pattern[(int)page].has_saved_phrase = false;
+  }
   bass_imported_root_note = 0xFF;
   uint32_t first_imported_note = UINT32_MAX;
   {
@@ -29052,10 +29237,18 @@ static void refresh_loop_playback_events(void)
         first_imported_note = event.pos_ms;
         bass_imported_root_note = event.midi_note;
       }
-      if (event.page == performance_page_t::bass && event.type == loop_event_type_t::note_on
-       && !(event.chord_flags & (bass_root_flag | bass_fill_flag)) && event.pos_ms < first_bass_note) {
-        first_bass_note = event.pos_ms;
-        bass_phrase_root = event.pad;
+      if (has_pattern_play(event.page) && event.type == loop_event_type_t::note_on
+       && !(event.chord_flags & (bass_root_flag | bass_fill_flag))) {
+        auto& pattern = part_pattern[(int)event.page];
+        const bool saved = is_part_pattern_event(event);
+        if (!saved && pattern.has_saved_phrase) { continue; }
+        if (saved && !pattern.has_saved_phrase) {
+          pattern.has_saved_phrase = true;
+          first_note[(int)event.page] = UINT32_MAX;
+        }
+        if (event.pos_ms >= first_note[(int)event.page]) { continue; }
+        first_note[(int)event.page] = event.pos_ms;
+        part_pattern[(int)event.page].phrase_root = event.pad;
       }
     }
   }
@@ -29081,8 +29274,12 @@ static void dispatch_due_loop_events(uint32_t prev_pos, uint32_t pos)
     auto dispatch_index = [&](size_t index) {
       if (index >= loop_playback_event_count) { return; }
       const auto& event = loop_playback_events[index];
-      const uint8_t dispatch_priority = event.page == performance_page_t::bass
-        && (event.chord_flags & bass_root_flag) ? 0 : loop_event_dispatch_priority(event.type);
+      const bool root_control = (event.chord_flags & bass_root_flag)
+        || (uses_pattern_gate(event.page) && part_pattern[(int)event.page].has_saved_phrase
+            && !(event.chord_flags & (bass_pattern_flag | bass_fill_flag))
+            && !loop_event_is_pitch_bend(event.type));
+      const uint8_t dispatch_priority = has_pattern_play(event.page) && root_control && !free_play_for(event.page)
+        ? 0 : loop_event_dispatch_priority(event.type);
       if (dispatch_priority == priority
        && loop_event_crossed(prev_pos, pos, loop_event_playback_pos(event))) {
         dispatched = true;
@@ -29228,14 +29425,27 @@ static uint32_t bass_default_gate(uint32_t bar, uint8_t hit)
   return std::max<uint32_t>(25u, bar / (hit == 0 || hit == 3 ? 7u : 16u));
 }
 
-static void service_bass_pattern(uint32_t now, uint32_t previous, uint32_t position)
+static void expire_pattern_tail(performance_page_t page, uint32_t now)
 {
-  if (bass_short_voice >= 0 && (int32_t)(now - bass_short_off) >= 0) {
-    release_synth_trigger(performance_page_t::bass, (uint8_t)bass_short_voice, 4);
-    bass_short_voice = -1;
+  auto& pattern = part_pattern[(int)page];
+  if (!pattern.tail_active || (int32_t)(now - pattern.tail_until) < 0) { return; }
+  pattern.tail_active = false;
+  const int old = pattern.active_root;
+  // Close the attack window. Playing voices keep their own scheduled release.
+  pattern.active_root = pattern.pending_fill = -1;
+  if (old >= 0 && page == current_page) { request_pad_state_draw(old); }
+}
+
+static void service_part_pattern(performance_page_t page, uint32_t now, uint32_t previous, uint32_t position)
+{
+  auto& pattern = part_pattern[(int)page];
+  if (pattern.short_voice >= 0 && (int32_t)(now - pattern.short_off) >= 0) {
+    release_synth_trigger(page, (uint8_t)pattern.short_voice, 4);
+    pattern.short_voice = -1;
   }
-  if (bass_free || !loop_length_msec || previous == position) return;
-  if (bass_imported_root_note >= 128 && bass_phrase_root < 0 && beat_format != beat_format_t::none) {
+  if (free_play_for(page) || !loop_length_msec || previous == position) return;
+  if (pattern.phrase_root < 0 && (page == performance_page_t::bass
+      ? bass_imported_root_note >= 128 && beat_format != beat_format_t::none : pattern.active_root >= 0)) {
     const uint32_t steps = bass_grid_steps();
     const uint32_t bars = steps / 16u;
     const uint32_t bar = loop_length_msec / bars;
@@ -29245,25 +29455,26 @@ static void service_bass_pattern(uint32_t now, uint32_t previous, uint32_t posit
       for (uint8_t hit = 0; hit < std::size(bass_default_hits); ++hit) {
         const uint32_t at = loop_repeat_grid_pos_ms(i * 16u + bass_default_hits[hit],
           loop_length_msec, steps, false, loop_swing_amount);
-        if (bass_last_hit_position == at || !loop_event_crossed(previous, position, at)) continue;
-        const int root = bass_active_root;
-        bass_play_short(root >= 0 ? (uint8_t)root : display_order_to_pad(0),
+        if (pattern.last_hit_position == at || !loop_event_crossed(previous, position, at)) continue;
+        const int root = pattern.active_root;
+        pattern_play_short(page, root >= 0 ? (uint8_t)root : display_order_to_pad(0),
                         bass_default_strengths[hit], bass_default_gate(bar, hit));
-        bass_last_hit_position = at;
+        pattern.last_hit_position = at;
       }
       if (i == last) break;
     }
   }
-  if (bass_pending_fill < 0 || !loop_event_crossed(previous, position, bass_fill_position)) return;
-  const auto pad = (uint8_t)(bass_active_root >= 0 ? bass_active_root : bass_pending_fill);
-  bass_pending_fill = -1;
-  if (bass_last_hit_position == bass_fill_position
-   || bass_short_voice >= 0 || bass_phrase_voice >= 0) { return; }
-  bass_play_short(pad, 85, 90);
-  if (current_mode == sampler_mode_t::mode_rec && loop_record_enabled
-   && !performance_page_part_muted(performance_page_t::bass)) {
-    push_loop_event(performance_page_t::bass, pad, loop_event_type_t::note_on,
-                    bass_fill_position, loop_layer_seq++, bass_fill_flag, 85);
+  if (pattern.pending_fill < 0 || !loop_event_crossed(previous, position, pattern.fill_position)) return;
+  const auto pad = (uint8_t)(pattern.active_root >= 0 ? pattern.active_root : pattern.pending_fill);
+  const uint16_t gesture_layer = pattern.pending_fill_layer;
+  pattern.pending_fill = -1;
+  if (pattern.last_hit_position == pattern.fill_position
+   || pattern.short_voice >= 0 || pattern.phrase_voice >= 0) { return; }
+  pattern_play_short(page, pad, 85, 90);
+  if (gesture_layer && current_mode == sampler_mode_t::mode_rec && loop_record_enabled
+   && !performance_page_part_muted(page)) {
+    push_loop_event(page, pad, loop_event_type_t::note_on, pattern.fill_position, gesture_layer,
+                    bass_fill_flag | linked_fill_flag | pattern.chord_flags, 85);
   }
 }
 
@@ -29296,13 +29507,11 @@ static void service_loop(uint32_t now)
   // playback snapshot. The old page is closed at the boundary and the new
   // page's 0ms events are then seen exactly once by the normal wrap scan.
   if (loop_wrapped) { commit_pending_loop_section_at_boundary(); }
-  if (bass_pattern_section != current_loop_section) {
-    if (bass_pattern_section != UINT8_MAX) {
-      if (bass_short_voice >= 0) release_synth_trigger(performance_page_t::bass, (uint8_t)bass_short_voice, 4);
-      if (bass_phrase_voice >= 0) release_synth_trigger(performance_page_t::bass, (uint8_t)bass_phrase_voice, 4);
-      reset_bass_pattern_input();
+  if (pattern_section != current_loop_section) {
+    if (pattern_section != UINT8_MAX) {
+      reset_part_pattern_inputs();
     }
-    bass_pattern_section = current_loop_section;
+    pattern_section = current_loop_section;
   }
   refresh_loop_playback_events();
   service_soft_snap_live(now, loop_prev_pos_ms, pos);
@@ -29311,11 +29520,15 @@ static void service_loop(uint32_t now)
     resync_audio_beat_at_cycle_head(pos);
   }
   bool repeating = service_loop_repeat(now, pos);
-  bass_last_hit_position = UINT32_MAX;
+  for (auto page : pattern_parts) {
+    auto& pattern = part_pattern[(int)page];
+    pattern.last_hit_position = UINT32_MAX;
+    expire_pattern_tail(page, now);
+  }
   if (!repeating) {
     dispatch_due_loop_events(loop_prev_pos_ms, pos);
   }
-  service_bass_pattern(now, loop_prev_pos_ms, pos);
+  for (auto page : pattern_parts) { service_part_pattern(page, now, loop_prev_pos_ms, pos); }
   for (int i = 0; !repeating && i < (int)def::pad::pad_count; ++i) {
     if (loop_deferred_live_pad[i]
      && (loop_event_crossed(loop_prev_pos_ms, pos, loop_deferred_live_pos_ms[i])
@@ -29596,7 +29809,7 @@ static void process_encoder_delta(uint8_t encoder, int8_t delta)
 
   // Touch Play owns the performance surface. Discard the page/edit encoder
   // deltas here as well as their button pushes below, so a queued jog turn
-  // cannot change pages after the player lifts Fn3.
+  // cannot change pages after the player lifts Fn2.
   if (touch_play_active) { return; }
 
   if (encoder != 1 && encoder != 2) { return; }
@@ -29848,22 +30061,24 @@ static void handle_fn_button(int fn, bool press)
     return;
   }
   if (current_mode == sampler_mode_t::mode_play && fn == 2
-   && current_page == performance_page_t::bass) {
+   && has_pattern_play(current_page)) {
     if (press) {
-      release_other_bass_notes(UINT8_MAX);
-      reset_bass_pattern_input();
-      bass_free = !bass_free;
+      release_other_mono_notes(current_page, UINT8_MAX);
+      close_pattern_pads_now();
+      part_pattern[(int)current_page] = {};
+      bool& free = free_play_for(current_page);
+      free = !free;
       advance_loop_events_revision();
       if (loop_playing) { session_state_save_pending = true; }
       else { save_resume_kit(); }
-      show_status_message(bass_free ? "FREE ON" : "FREE OFF", 1000, false);
+      show_status_message(free ? "FREE ON" : "FREE OFF", 1000, false);
       request_grid_draw();
       request_wave_draw();
     }
     request_fn_draw(fn);
     return;
   }
-  if (current_mode == sampler_mode_t::mode_play && fn == 2
+  if (current_mode == sampler_mode_t::mode_play && fn == 1
    && current_page == performance_page_t::melody) {
     set_touch_play_active(press);
     return;
@@ -30071,15 +30286,15 @@ static void process_bitmask(uint32_t bitmask, uint32_t event_msec) {
   if (learn_capture_target(pressed_edge)) { return; }
 
   if (touch_play_active) {
-    // Touch Play owns the performance surface. Only the Fn3 release that
+    // Touch Play owns the performance surface. Only the Fn2 release that
     // opened it is meaningful; physical pads and mode buttons stay inert.
     // Enc1 remains the global volume/stop control, and the lever keeps the
     // Melody/Bass semitone bend available while the touch surface is held.
     for (int btn = 0; btn < 15; ++btn) {
       const uint32_t mask = 1u << btn;
       if ((pressed_edge | released_edge) & mask) {
-        if (button_to_pad(btn) == -1 && button_to_fn(btn) == 2) {
-          handle_fn_button(2, (pressed_edge & mask) != 0);
+        if (button_to_pad(btn) == -1 && button_to_fn(btn) == 1) {
+          handle_fn_button(1, (pressed_edge & mask) != 0);
         }
       }
     }
@@ -31639,7 +31854,7 @@ static bool load_builtin_beat_pattern(uint8_t preset, size_t retained_events)
                    * std::max<uint8_t>(1, audio_beat.loop_repeats);
   loop_length_fixed = true;
   loop_record_enabled = true;
-  reset_bass_pattern_input();
+  reset_part_pattern_inputs();
   bass_free = false;
   loop_layer_seq = next_layer;
   {
@@ -32882,7 +33097,7 @@ static bool load_midi_beat_file(const char* path, const char* display_name,
   loop_length_msec = beat_pattern_base_length_msec
                    * std::max<uint8_t>(1, audio_beat.loop_repeats);
   loop_length_fixed = true;
-  reset_bass_pattern_input();
+  reset_part_pattern_inputs();
   if (!pattern.bass_notes.empty()) { bass_free = false; }
   loop_layer_seq = next_layer;
   {
@@ -33195,7 +33410,7 @@ static bool load_factory_document(bool samples_only)
 
 static bool load_factory_start_project(void)
 {
-  reset_bass_pattern_input();
+  reset_part_pattern_inputs();
   reset_sampler_preferences();
   current_project_path[0] = 0;
   current_page = performance_page_t::sample;
@@ -33726,43 +33941,48 @@ static bool next_loop_bgm_path(char* path, size_t path_len)
   return false;
 }
 
-static bool confirm_bass_pattern(menu_action_t action, uint8_t section, uint32_t revision)
+static bool confirm_part_pattern(performance_page_t part, menu_action_t action, uint8_t section, uint32_t revision)
 {
   static menu_action_t pending = menu_action_t::none;
-  if (pending == action && bass_confirm_section == section && bass_confirm_revision == revision
+  static auto pending_part = performance_page_t::bass;
+  if (pending_part == part && pending == action && bass_confirm_section == section && bass_confirm_revision == revision
    && (int32_t)(M5.millis() - bass_confirm_until) < 0) { return true; }
 
+  pending_part = part;
   pending = action;
   bass_confirm_section = section;
   bass_confirm_revision = revision;
   bass_confirm_until = M5.millis() + 3200;
-  const bool deleting = action == menu_action_t::bass_delete_pattern;
+  const bool deleting = action == menu_action_t::part_delete_pattern;
   const char* prompt = sampler_menu_is_japanese()
-    ? (deleting ? "S%u パターン削除? 再度OK" : "S%u ベースパターン置換? 再度OK")
-    : (deleting ? "S%u DELETE BASS? OK AGAIN" : "S%u REPLACE BASS? OK AGAIN");
+    ? (deleting ? "S%u %s 削除? 再度OK" : "S%u %s 置換? 再度OK")
+    : (deleting ? "S%u DELETE %s? OK AGAIN" : "S%u REPLACE %s? OK AGAIN");
   char text[80];
-  snprintf(text, sizeof(text), prompt, section + 1u);
+  snprintf(text, sizeof(text), prompt, section + 1u, performance_page_names[(int)part]);
   show_status_message(text, 3200, true);
   return false;
 }
 
-static void delete_bass_pattern()
+static void delete_part_pattern(performance_page_t part)
 {
   uint8_t section;
   uint32_t revision;
   bool has_pattern;
+  const auto belongs = [part](const loop_event_t& event) {
+    return event.page == part && is_part_pattern_event(event);
+  };
   {
     loop_events_guard_t guard;
     section = current_loop_section;
     revision = loop_events_revision;
-    has_pattern = std::any_of(loop_events.begin(), loop_events.end(), is_bass_pattern_event);
+    has_pattern = std::any_of(loop_events.begin(), loop_events.end(), belongs);
   }
   if (!has_pattern) {
     bass_confirm_section = -1;
-    show_status_message(sampler_menu_is_japanese() ? "ベースパターンなし" : "No Bass pattern", 2000, true);
+    show_status_message(sampler_menu_is_japanese() ? "パターンなし" : "No pattern", 2000, true);
     return;
   }
-  if (!confirm_bass_pattern(menu_action_t::bass_delete_pattern, section, revision)) { return; }
+  if (!confirm_part_pattern(part, menu_action_t::part_delete_pattern, section, revision)) { return; }
 
 #if !defined(M5UNIFIED_PC_BUILD)
   bool expected = false;
@@ -33776,18 +33996,19 @@ static void delete_bass_pattern()
   {
     loop_events_guard_t guard;
     if (section == current_loop_section && revision == loop_events_revision) {
-      loop_events.erase(std::remove_if(loop_events.begin(), loop_events.end(), is_bass_pattern_event),
+      loop_events.erase(std::remove_if(loop_events.begin(), loop_events.end(), belongs),
                         loop_events.end());
       invalidate_loop_timeline_cache();
       deleted = true;
     }
   }
-  if (deleted && bass_phrase_voice >= 0 && bass_imported_root_note < 128) {
-    const auto pad = (uint8_t)bass_phrase_voice;
-    if (synth_sounding_layer[(uint8_t)performance_page_t::bass][pad] == bass_phrase_layer) {
-      release_synth_trigger(performance_page_t::bass, pad, 4);
+  auto& pattern = part_pattern[(int)part];
+  if (deleted && pattern.phrase_voice >= 0) {
+    const auto pad = (uint8_t)pattern.phrase_voice;
+    if (synth_sounding_layer[(uint8_t)part][pad] == pattern.phrase_layer) {
+      release_synth_trigger(part, pad, 4);
     }
-    bass_phrase_voice = -1;
+    pattern.phrase_voice = -1;
   }
 #if !defined(M5UNIFIED_PC_BUILD)
   __atomic_store_n(&loop_service_busy, false, __ATOMIC_RELEASE);
@@ -33801,12 +34022,11 @@ static void delete_bass_pattern()
   request_grid_draw();
   if (loop_playing) { session_state_save_pending = true; }
   else { save_resume_kit(); }
-  show_status_message(sampler_menu_is_japanese() ? "パターンを削除しました" : "Bass pattern deleted", 2000, true);
+  show_status_message(sampler_menu_is_japanese() ? "パターンを削除しました" : "Pattern deleted", 2000, true);
 }
 
-static void set_bass_pattern()
+static void set_part_pattern(performance_page_t part)
 {
-  constexpr auto bass = performance_page_t::bass;
   const auto message = [](const char* en, const char* ja) {
     show_status_message(sampler_menu_is_japanese() ? ja : en, 2000, true);
   };
@@ -33820,7 +34040,7 @@ static void set_bass_pattern()
   source.reserve(loop_event_max);
   const uint32_t revision = loop_events_revision;
   const uint8_t section = current_loop_section;
-  const bool free_play = bass_free;
+  const bool free_play = free_play_for(part);
   {
     loop_events_guard_t guard;
     source.assign(loop_events.begin(), loop_events.end());
@@ -33832,7 +34052,7 @@ static void set_bass_pattern()
   const loop_event_t* first_recorded = nullptr;
   bool has_controls = false;
   for (const auto& event : source) {
-    if (event.page != bass || loop_event_is_pitch_bend(event.type)) {
+    if (event.page != part || loop_event_is_pitch_bend(event.type)) {
       replacement.push_back(event);
       continue;
     }
@@ -33840,29 +34060,29 @@ static void set_bass_pattern()
     if (event.chord_flags & (bass_root_flag | bass_fill_flag)) {
       has_controls = true;
     } else {
-      auto& first = is_bass_pattern_event(event) ? first_pattern : first_recorded;
+      auto& first = is_part_pattern_event(event) ? first_pattern : first_recorded;
       if (!first || event.pos_ms < first->pos_ms) { first = &event; }
     }
   }
   if (free_play ? !first_recorded : (!has_controls && (!first_recorded || first_pattern))) {
-    message("No new Bass recording", "新しいベース演奏なし");
+    message("No new recording", "新しい演奏記録なし");
     return;
   }
-  if (first_pattern && !confirm_bass_pattern(menu_action_t::bass_set_pattern, section, revision)) {
+  if (first_pattern && !confirm_part_pattern(part, menu_action_t::part_set_pattern, section, revision)) {
     return;
   }
   for (const auto& event : source) {
-    if (event.page != bass || event.type != loop_event_type_t::note_on) { continue; }
+    if (event.page != part || event.type != loop_event_type_t::note_on) { continue; }
     if (event.chord_flags & (bass_root_flag | bass_fill_flag)) {
       if (!free_play) { phrase.push_back(event); }
-    } else if (is_bass_pattern_event(event) == (!free_play && first_pattern != nullptr)) {
+    } else if (is_part_pattern_event(event) == (!free_play && first_pattern != nullptr)) {
       phrase.push_back(event);
     }
   }
 
   // Materialize the automatic groove only if there is no recorded note phrase.
   const bool automatic = !free_play && !first_recorded && !first_pattern
-                      && beat_format != beat_format_t::none;
+                      && (part != performance_page_t::bass || beat_format != beat_format_t::none);
   if (automatic) {
     const uint32_t steps = bass_grid_steps();
     for (uint32_t bar = 0; bar < steps; bar += 16) {
@@ -33873,7 +34093,7 @@ static void set_bass_pattern()
         if (std::any_of(phrase.begin(), phrase.end(), [at](const auto& e) {
           return e.pos_ms == at && (e.chord_flags & bass_fill_flag);
         })) { continue; }
-        phrase.emplace_back(bass, display_order_to_pad(0), loop_event_type_t::note_on,
+        phrase.emplace_back(part, display_order_to_pad(0), loop_event_type_t::note_on,
                             at, hit, 0, bass_default_strengths[hit]);
       }
     }
@@ -33883,16 +34103,19 @@ static void set_bass_pattern()
     return (a.chord_flags & bass_root_flag) > (b.chord_flags & bass_root_flag);
   });
 
-  struct note_t { uint32_t at, gate; uint8_t pad, pitch, velocity; };
+  struct note_t { uint32_t at, gate; uint8_t pad, pitch, velocity, chord_flags; };
   std::vector<note_t> notes;
   int root = -1;
+  uint8_t root_flags = 0;
   // A recorded root remains latched across the end of a repeating Section.
   for (const auto& event : phrase) {
-    if (event.chord_flags & bass_root_flag) { root = event.pad; }
+    if (event.chord_flags & bass_root_flag) { root = event.pad; root_flags = event.chord_flags & 0x0f; }
   }
   for (const auto& event : phrase) {
-    if (event.chord_flags & bass_root_flag) { root = event.pad; continue; }
+    if (event.chord_flags & bass_root_flag) { root = event.pad; root_flags = event.chord_flags & 0x0f; continue; }
     const bool fill = event.chord_flags & bass_fill_flag;
+    uint8_t flags = event.chord_flags & 0x0f;
+    if (root >= 0 && !free_play && part == performance_page_t::chord) { flags = root_flags; }
     uint8_t pad = event.pad;
     uint8_t pitch = event.midi_note;
     uint32_t gate = length;
@@ -33901,20 +34124,22 @@ static void set_bass_pattern()
       gate = fill ? 90u : bass_default_gate(length / (bass_grid_steps() / 16u), event.layer);
     } else {
       if (!free_play && root >= 0) {
-        if (first_pattern) {
+        if (part == performance_page_t::chord) {
+          pad = root;
+        } else if (first_pattern && part == performance_page_t::bass) {
           uint8_t root_note = 0;
-          performance_notes(bass, root, &root_note, 1, -1);
+          performance_notes(part, root, &root_note, 1, -1);
           pitch = std::clamp<int>(pitch + root_note - first_pattern->midi_note, 0, 127);
-        } else if (first_recorded) {
+        } else if (first_pattern || first_recorded) {
           const int order = pad_display_number(pad) + pad_display_number(root)
-                          - pad_display_number(first_recorded->pad) - 1;
+                          - pad_display_number((first_pattern ? first_pattern : first_recorded)->pad) - 1;
           pad = display_order_to_pad((uint8_t)std::clamp(order, 0, 11));
         }
       }
       for (const auto& off : source) {
-        if (off.page == bass && off.type == loop_event_type_t::note_off
+        if (off.page == part && off.type == loop_event_type_t::note_off
          && off.layer == event.layer && off.pad == event.pad
-         && is_bass_pattern_event(off) == is_bass_pattern_event(event)) {
+         && is_part_pattern_event(off) == is_part_pattern_event(event)) {
           const uint32_t delta = (off.pos_ms + length - event.pos_ms) % length;
           if (delta) { gate = std::min(gate, delta); }
         }
@@ -33922,11 +34147,11 @@ static void set_bass_pattern()
     }
     // Pad-triggered Bass plays at full velocity; MIDI patterns carry dynamics.
     const uint8_t velocity = pitch < 128 ? event.velocity : 127;
-    if (pitch >= 128 && !performance_notes(bass, pad, &pitch, 1, -1)) { continue; }
+    if (part == performance_page_t::bass && pitch >= 128 && !performance_notes(part, pad, &pitch, 1, -1)) { continue; }
     if (!notes.empty() && notes.back().at == event.pos_ms) { notes.pop_back(); }
-    notes.push_back({event.pos_ms, gate, pad, pitch, velocity});
+    notes.push_back({event.pos_ms, gate, pad, pitch, velocity, flags});
   }
-  if (notes.empty()) { message("No Bass notes", "ベースノートなし"); return; }
+  if (notes.empty()) { message("No notes", "ノートなし"); return; }
   if (replacement.size() + notes.size() * 2 > loop_event_max) {
     message("Section is full", "セクションの容量不足");
     return;
@@ -33937,10 +34162,10 @@ static void set_bass_pattern()
     const uint32_t next = i + 1 < notes.size() ? notes[i + 1].at : notes.front().at + length;
     const uint32_t gate = std::min(n.gate, next - n.at);
     if (!next_layer) { ++next_layer; }
-    replacement.emplace_back(bass, n.pad, loop_event_type_t::note_on, n.at,
-                             next_layer, bass_pattern_flag, n.velocity);
+    replacement.emplace_back(part, n.pad, loop_event_type_t::note_on, n.at,
+                             next_layer, bass_pattern_flag | n.chord_flags, n.velocity);
     replacement.back().midi_note = n.pitch;
-    replacement.emplace_back(bass, n.pad, loop_event_type_t::note_off,
+    replacement.emplace_back(part, n.pad, loop_event_type_t::note_off,
                              (n.at + std::min(gate, length - 1)) % length,
                              next_layer++, bass_pattern_flag);
   }
@@ -33956,19 +34181,19 @@ static void set_bass_pattern()
   }
 #endif
   const bool valid = section == current_loop_section && revision == loop_events_revision
-                  && length == loop_length_msec && free_play == bass_free;
+                  && length == loop_length_msec && free_play == free_play_for(part);
   if (valid) {
     bass_confirm_section = -1;
-    release_other_bass_notes(UINT8_MAX);
-    reset_bass_pattern_input();
+    release_other_mono_notes(part, UINT8_MAX);
+    part_pattern[(int)part] = {};
     {
       loop_events_guard_t guard;
       loop_events.swap(replacement);
       loop_layer_seq = next_layer;
-      bass_free = false;
+      free_play_for(part) = false;
       advance_loop_events_revision();
     }
-    loop_undo_history[(uint8_t)bass].clear();
+    loop_undo_history[(uint8_t)part].clear();
     invalidate_loop_timeline_cache();
   }
 #if !defined(M5UNIFIED_PC_BUILD)
@@ -33979,7 +34204,7 @@ static void set_bass_pattern()
   request_grid_draw();
   if (loop_playing) { session_state_save_pending = true; }
   else { save_resume_kit(); }
-  message("Bass pattern set", "ベースパターンを設定");
+  message("Pattern set", "パターンを設定");
 }
 
 static void save_loop_as_bgm(void)
@@ -34460,6 +34685,8 @@ static bool save_kit_to_storage(kp::storage_base_t& storage, const char* path)
   loop["noteOffGridIndex"] = loop_note_off_quantize_option_index;
   loop["activeSection"] = current_loop_section;
   loop["bassFree"] = bass_free;
+  loop["melodyFree"] = melody_free;
+  loop["chordFree"] = chord_free;
   JsonObject audio_beat_data = loop["background"].to<JsonObject>();
   audio_beat_data["name"] = audio_beat.name;
   std::string audio_beat_file = audio_beat.file_path;
@@ -35260,8 +35487,10 @@ static bool apply_kit_document(JsonDocument& doc, kp::storage_base_t& storage,
   }
 
   JsonObject loop = doc["loop"].as<JsonObject>();
-  reset_bass_pattern_input();
+  reset_part_pattern_inputs();
   bass_free = loop["bassFree"] | true;
+  melody_free = loop["melodyFree"] | true;
+  chord_free = loop["chordFree"] | true;
   JsonObject audio_beat_data = loop["background"].as<JsonObject>();
   const char* audio_beat_file = audio_beat_data["file"] | "";
   const bool explicit_audio_beat = !strcmp(beat_format_name, "audio");
