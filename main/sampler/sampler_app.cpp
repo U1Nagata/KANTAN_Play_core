@@ -3576,6 +3576,11 @@ static inline int16_t apply_sample_wave_display_gain(int16_t value, uint16_t vol
   return (int16_t)scaled;
 }
 
+static inline int sample_wave_y(int16_t amplitude, int height)
+{
+  return height / 2 - (int)amplitude * (height / 2 - 3) / 32768;
+}
+
 static uint32_t loop_display_length_ms(uint32_t now)
 {
   if (loop_playing && loop_record_enabled && !loop_length_fixed) {
@@ -6382,8 +6387,8 @@ static bool draw_edit_detail_wave(M5Canvas& canvas, const sample_slot_t& slot)
   for (int x = 0; x < w; ++x) {
     const int source_x = slot.reverse ? w - 1 - x : x;
     const int bin = source_x * bins / w;
-    const int top = h / 2 - (int)highs[bin] * (h / 2 - 16) / 32768;
-    const int bottom = h / 2 - (int)lows[bin] * (h / 2 - 16) / 32768;
+    const int top = sample_wave_y(apply_sample_wave_display_gain(highs[bin], slot.volume_q8), h);
+    const int bottom = sample_wave_y(apply_sample_wave_display_gain(lows[bin], slot.volume_q8), h);
     canvas.drawFastVLine(x, top, std::max(1, bottom - top),
       source_x >= first_x && source_x <= last_x ? 0xE8C040u : 0x686872u);
   }
@@ -6447,7 +6452,7 @@ static bool draw_edit_detail_wave(M5Canvas& canvas, const sample_slot_t& slot)
   canvas.setFont(&fonts::efontJA_16_b);
   canvas.setTextSize(1);
   canvas.setTextDatum(m5gfx::textdatum_t::middle_center);
-  canvas.setTextColor(0xFFFFFFu);
+  canvas.setTextColor(0xFFFFFFu, 0x080810u);
   const bool stop_notice = edit_notice == edit_notice_t::stop_loop_to_edit_sample
                         && (int32_t)(edit_notice_until_msec - M5.millis()) > 0;
   canvas.drawString(stop_notice ? "STOP LOOP TO EDIT SAMPLE" : title, w / 2, 9);
@@ -6523,8 +6528,8 @@ static void draw_wave(void) {
         int16_t mn = INT16_MAX;
         int16_t mx = INT16_MIN;
         sample_wave_display_envelope(slot, a, b, &mn, &mx);
-        int y0 = (h / 2) - ((int)mx * (h / 2 - 3)) / 32768;
-        int y1 = (h / 2) - ((int)mn * (h / 2 - 3)) / 32768;
+        int y0 = sample_wave_y(mx, h);
+        int y1 = sample_wave_y(mn, h);
         if (y1 <= y0) { y1 = y0 + 1; }
         c.drawFastVLine(x, y0, y1 - y0, 0xD0B050u);
       }
@@ -6990,8 +6995,8 @@ static void draw_wave(void) {
         int16_t mn = INT16_MAX;
         int16_t mx = INT16_MIN;
         sample_wave_display_envelope(slot, a, b, &mn, &mx);
-        int y0 = (h / 2) - ((int)mx * (h / 2 - 3)) / 32768;
-        int y1 = (h / 2) - ((int)mn * (h / 2 - 3)) / 32768;
+        int y0 = sample_wave_y(mx, h);
+        int y1 = sample_wave_y(mn, h);
         if (y1 <= y0) { y1 = y0 + 1; }
         c.drawFastVLine(x, y0, y1 - y0, 0xD0B050u);
       }
