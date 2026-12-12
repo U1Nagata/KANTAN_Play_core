@@ -1,7 +1,7 @@
 # KANTAN Sampler Product Specification
 
 - 最終同期日: 2026-12-12
-- 同期確認バージョン: 0.9.22
+- 同期確認バージョン: 0.9.23
 
 この文書は、KANTAN Samplerのマニュアル、広告、Webサイト、製品紹介で使用する
 **製品仕様の正本**です。ユーザーが触れる名称、操作、対応形式、制限はこの文書を優先します。
@@ -291,7 +291,7 @@ P3の`Time`から`Beat Point`と`Beat Sync`を設定します。WAVのACIDと固
 - 音程変化、音色変化、減衰が大きい素材は無理にLoopしない
 
 Chop Sliceは拍頭AnchorとChoke処理を持つリズム素材のため、Synth音源には割り当てません。
-通常のStart / End、Pitch、Reverse、再Chopを無効にし、タイミング情報を保護します。`Time`の`Slice Start / End`では、元波形を共有する隣のSliceと連動して境界を編集できます。
+通常のStart / End、Pitch、Reverse、再Chopを無効にし、タイミング情報を保護します。`Time`の`Slice Start / End`では、編集中のSliceを拡大し、前後の音をグレーで表示します。ダイヤルで境界を動かすと隣のSliceも連動し、境界が画面端に近づくと同じ倍率でスクロールします。Fn1で編集中のSliceを試聴し、OKで連動した編集を保存できます。
 
 ### Chop
 
@@ -348,6 +348,7 @@ Tempoはテンポ変更メニュー、Recは演奏記録メニューを開きま
 - Bass、Melody、ChordはFn3で各パートのFREEを切り替える
 - Bass・Melody・Chordは現在のSectionにそのパートのパターンがない場合、FREE ON固定。Fn3を押すと「パターンなし」と表示する。パターンを設定・取り込みしたパートはFREE OFF、削除したパートはFREE ONに切り替わる。登録済みならFn3で自由に切り替えられ、選択はプロジェクトに保存される。
 - Melody・Chordの登録パターンは、FREE OFFでパッドを押すか、録音済みのNote Onに達すると演奏を開始する。入力のNote Offから4グリッドの間はパターンの発音を続ける。期限をまたいだ音は対応するパターンのNote Offで終了する。次の入力が来れば新しい音程・コードで演奏する。
+- Bass・Melody・ChordのFREE OFFでは、パターン音の途中の打鍵・録音済みNote Onでその音を打ち直す。元のパターンのNote Offで最後に打ち直した音を止める。パターンと同じ位置の録音済みNote Onは音程を指定し、発音は1回。
 - Melody・Chordのパターン演奏中のRECは、押した位置と離した位置を記録する。FREE ONではその長さで入力音を再生する。
 - Mute中も生演奏は鳴るため、記録演奏と生演奏を切り替えられる
 - Samplerのライブ波形は発音を優先しつつ更新
