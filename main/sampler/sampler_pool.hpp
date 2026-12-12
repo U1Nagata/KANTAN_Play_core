@@ -25,9 +25,13 @@ struct sample_asset_t {
   uint32_t frames = 0;
   uint16_t references = 0;
   uint16_t chop_session_id = 0;
+  // Disposable playback data. File exports and editor coordinates use pcm.
+  int16_t* stretched = nullptr;
+  uint32_t stretched_frames = 0;
+  uint32_t stretch_position = 0;
 
   bool isValid(void) const { return pcm != nullptr && frames != 0; }
-  size_t bytes(void) const { return (size_t)frames * sizeof(int16_t); }
+  size_t bytes(void) const { return ((size_t)frames + stretched_frames) * sizeof(int16_t); }
 };
 
 // PSRAM上のサンプルプール管理
@@ -114,13 +118,16 @@ struct sample_slot_t {
     return chop_group_id != 0 && chop_slice_count != 0 && chop_native_loop_msec != 0;
   }
   bool beatSyncAvailable(void) const { return source_bpm_x100 != 0 && !isChopSlice(); }
-  uint16_t samplerPlaybackPitchQ8(uint32_t transport_bpm_x100 = 0) const {
+  uint16_t playbackTempoQ8(uint32_t transport_bpm_x100) const {
     uint32_t tempo = isChopSlice() ? chop_tempo_q8 : 256u;
     if (beat_sync_enabled && beatSyncAvailable() && transport_bpm_x100) {
       tempo = (transport_bpm_x100 * 256u + source_bpm_x100 / 2u) / source_bpm_x100;
       tempo = tempo < 128u ? 128u : tempo > 512u ? 512u : tempo;
     }
-    const uint32_t combined = ((uint32_t)pitch_q8 * tempo + 128u) >> 8;
+    return tempo;
+  }
+  uint16_t samplerPlaybackPitchQ8(uint32_t transport_bpm_x100 = 0) const {
+    const uint32_t combined = ((uint32_t)pitch_q8 * playbackTempoQ8(transport_bpm_x100) + 128u) >> 8;
     return (uint16_t)(combined < 32u ? 32u : combined > 2048u ? 2048u : combined);
   }
 };

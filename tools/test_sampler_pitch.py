@@ -44,6 +44,15 @@ int main() {
   assert(note_pitch_q16(512, 60, 60) == 131072);
   // Sample Edit Pitch must move one semitone in either direction, including
   // from values saved by the old 5%-step editor.
+  using sampler_ns::sampler_pitch::edit_pitch_semitones;
+  for (int steps = -12; steps <= 12; ++steps) {
+    const auto ratio = step_edit_pitch_q8(256, steps);
+    assert(ratio == std::lround(256 * std::exp2(steps / 12.0)));
+    assert(edit_pitch_semitones(ratio) == steps);
+  }
+  assert(edit_pitch_semitones(263) == 0);
+  assert(edit_pitch_semitones(264) == 1);
+  assert(edit_pitch_semitones(248) == -1);
   assert(step_edit_pitch_q8(256, 1) == 271);
   assert(step_edit_pitch_q8(256, -1) == 242);
   assert(step_edit_pitch_q8(263, 1) == 271);

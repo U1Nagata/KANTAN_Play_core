@@ -25,6 +25,19 @@ static constexpr uint16_t edit_pitch_semitones_q8[25] = {
   256, 271, 287, 304, 323, 342, 362, 384, 406, 431, 456, 483, 512,
 };
 
+// Older projects can contain ratios between steps. Compare against the
+// geometric midpoint (halfway in cents) without a logarithm on each redraw.
+inline int edit_pitch_semitones(uint16_t current)
+{
+  const uint32_t squared = uint32_t(current) * current;
+  for (int i = 0; i < 24; ++i) {
+    if (squared < uint32_t(edit_pitch_semitones_q8[i]) * edit_pitch_semitones_q8[i + 1]) {
+      return i - 12;
+    }
+  }
+  return 12;
+}
+
 inline uint16_t step_edit_pitch_q8(uint16_t current, int diff)
 {
   if (!diff) { return current; }

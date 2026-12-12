@@ -86,6 +86,7 @@ static void pool_release_asset(sample_asset_t* asset)
 {
   if (!asset || asset->references == 0) { return; }
   if (--asset->references != 0) { return; }
+  pool_free(asset->stretched);
   pool_free(asset->pcm);
   *asset = {};
 }
