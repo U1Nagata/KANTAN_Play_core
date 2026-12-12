@@ -914,13 +914,21 @@ static uint32_t music_detected_beat_period_ms = 0;
 static uint32_t music_detected_cycle_output_frames = 0;
 static int edit_pad = -1;
 static performance_page_t edit_source_page = performance_page_t::sample;
-static uint8_t edit_param = 0;  // 0=Start ... 13=Tune, 14=Beat Anchor
+static constexpr uint8_t edit_param_volume = 2;
+static uint8_t edit_param = edit_param_volume;  // 0=Start ... 13=Tune, 14=Beat Anchor
 static constexpr uint8_t edit_param_beat_sync = 15;
 static constexpr uint8_t edit_param_slice_start = 16;
 static constexpr uint8_t edit_param_slice_end = 17;
 static bool edit_synth_page = false;
 static bool edit_chop_page = false;
 static bool edit_timing_page = false;
+static bool edit_trim_zoom = false;
+static bool trim_wave_zoom_active()
+{
+  return edit_pad >= 0 && edit_trim_zoom && edit_param <= 1
+      && !edit_timing_page && !edit_synth_page && !edit_chop_page;
+}
+
 static uint16_t edit_slice_wave_dirty = 0;
 static uint32_t edit_slice_preview_start = UINT32_MAX;
 // Absolute source-frame range represented by the waveform currently on screen.
@@ -936,6 +944,12 @@ struct slice_wave_view_t {
     first = std::min(start - std::min(start, margin), frames - length);
   }
 
+  void focus_point(uint32_t point, uint32_t span, uint32_t frames)
+  {
+    length = std::clamp<uint32_t>(span, 1, frames);
+    first = std::min(point - std::min(point, length / 2), frames - length);
+  }
+
   void follow(uint32_t edge, uint32_t frames)
   {
     // Pan in small steps so each encoder tick need not rebuild the peaks.
@@ -943,7 +957,7 @@ struct slice_wave_view_t {
     if (edge < first + margin) {
       first = edge - std::min(edge, 2u * margin);
     } else if (edge >= first + length - margin) {
-      const uint32_t offset = length - 2u * margin;
+      const uint32_t offset = length - std::max<uint32_t>(1u, 2u * margin);
       first = std::min(edge - std::min(edge, offset), frames - length);
     }
   }
@@ -4491,22 +4505,19 @@ static void service_sample_preview_cursor(uint32_t now)
   // frame into that display coordinate so playback still reads left-to-right.
   uint32_t total_frames = slot.frames;
   uint32_t display_frame = sample_preview_display_frame(source_frame, total_frames, preview_reverse);
-  if (edit_timing_page && slot.isChopSlice() && slot.asset && slot.asset->isValid()) {
-    total_frames = slot.asset->frames;
-    display_frame = edit_slice_preview_start != UINT32_MAX
-      ? edit_slice_preview_start + frame : chop_asset_offset(slot) + source_frame;
-    if (edit_slice_view.length) {
-      if (display_frame < edit_slice_view.first
-       || display_frame - edit_slice_view.first >= edit_slice_view.length) {
-        if (sample_preview_cursor_prev_x >= 0) {
-          restore_sample_preview_cursor_columns(sample_preview_cursor_prev_x);
-          sample_preview_cursor_prev_x = -1;
-        }
-        return;
+  if ((edit_timing_page || trim_wave_zoom_active()) && edit_slice_view.length) {
+    const bool shared = slot.isChopSlice() && slot.asset && slot.asset->isValid();
+    const uint32_t absolute = shared && edit_slice_preview_start != UINT32_MAX
+      ? edit_slice_preview_start + frame : (shared ? chop_asset_offset(slot) : 0) + source_frame;
+    if (absolute < edit_slice_view.first || absolute - edit_slice_view.first >= edit_slice_view.length) {
+      if (sample_preview_cursor_prev_x >= 0) {
+        restore_sample_preview_cursor_columns(sample_preview_cursor_prev_x);
+        sample_preview_cursor_prev_x = -1;
       }
-      display_frame -= edit_slice_view.first;
-      total_frames = edit_slice_view.length;
+      return;
     }
+    total_frames = edit_slice_view.length;
+    display_frame = sample_preview_display_frame(absolute - edit_slice_view.first, total_frames, slot.reverse);
   }
   const int width = wave_canvas.width();
   const int cursor_x = std::min<int>(width - 1,
@@ -6297,51 +6308,69 @@ static void draw_beat_pad_name(m5gfx::LovyanGFX& d, const sample_slot_t& slot,
   d.setTextSize(1);
 }
 
-static bool draw_chop_timing_wave(M5Canvas& canvas, const sample_slot_t& slot)
+static bool draw_edit_detail_wave(M5Canvas& canvas, const sample_slot_t& slot)
 {
-  if (!edit_timing_page || !slot.isChopSlice() || !slot.asset || !slot.asset->isValid()) { return false; }
+  const bool trim = trim_wave_zoom_active();
+  if (!edit_timing_page && !trim) { return false; }
   static constexpr int bins = 320;
   static int16_t lows[bins];
   static int16_t highs[bins];
   static uint32_t cached_frames = 0;
-  const auto& asset = *slot.asset;
+  const bool shared = slot.isChopSlice() && slot.asset && slot.asset->isValid();
+  const int16_t* pcm = shared ? slot.asset->pcm : slot.pcm;
+  const uint32_t frames = shared ? slot.asset->frames : slot.frames;
+  const uint32_t offset = shared ? chop_asset_offset(slot) : 0;
+  const uint32_t point = offset + std::clamp(slot.beat_anchor_frame, slot.playStart(), slot.playEnd() - 1u);
+  const uint32_t focus = slot.beat_anchor_enabled ? point
+                       : offset + (slot.reverse ? slot.playEnd() - 1u : slot.playStart());
   const int w = canvas.width();
   const int h = canvas.height();
   const auto start = chop_edit_edge((uint8_t)edit_pad, true);
   const auto end = chop_edit_edge((uint8_t)edit_pad, false);
-  const uint32_t slice_start = start.left >= 0 ? start.frame : chop_asset_offset(slot) + slot.playStart();
-  const uint32_t slice_end = end.right >= 0 ? end.frame : chop_asset_offset(slot) + slot.playEnd();
+  const uint32_t slice_start = shared && start.left >= 0 ? start.frame : offset + slot.playStart();
+  const uint32_t slice_end = shared && end.right >= 0 ? end.frame : offset + slot.playEnd();
   const bool editing_start = edit_param == edit_param_slice_start;
   const bool editing_end = edit_param == edit_param_slice_end;
-  static int last_edge_param = -1;
+  static int previous_param = -1;
   const auto previous = edit_slice_view;
-  const bool source_changed = edit_slice_wave_pcm != asset.pcm || cached_frames != asset.frames;
-  if (editing_start || editing_end) {
+  const bool source_changed = edit_slice_wave_pcm != pcm || cached_frames != frames;
+  if (shared && (editing_start || editing_end)) {
     const uint32_t edge = editing_start ? slice_start : slice_end;
-    if (last_edge_param < 0 || source_changed) {
-      edit_slice_view.fit(slice_start, slice_end, asset.frames);
-    } else if (last_edge_param == edit_param || edge < previous.first || edge > previous.first + previous.length) {
-      edit_slice_view.follow(edge, asset.frames);
+    if (source_changed || previous_param == 14 || !previous.length) {
+      edit_slice_view.fit(slice_start, slice_end, frames);
+    } else if (previous_param == edit_param || edge < previous.first || edge > previous.first + previous.length) {
+      edit_slice_view.follow(edge, frames);
     }
+  } else if (trim || edit_param == 14) {
+    const uint32_t target = trim ? (edit_param == 0 ? slice_start : slice_end - 1u) : focus;
+    // At most 250 ms, and still zoom in when the sample itself is shorter.
+    const uint32_t span = std::max<uint32_t>(1, std::min(slot.sample_rate / 4u, slot.playFrames() / 2u));
+    if (source_changed || previous_param != edit_param || previous.length != span) {
+      edit_slice_view.focus_point(target, span, frames);
+    } else {
+      edit_slice_view.follow(target, frames);
+    }
+  } else if (shared) {
+    edit_slice_view.fit(slice_start, slice_end, frames);
   } else {
-    edit_slice_view = {0, asset.frames};
+    edit_slice_view = {0, frames};
   }
-  last_edge_param = editing_start || editing_end ? edit_param : -1;
+  previous_param = edit_param;
   const auto& view = edit_slice_view;
   if (source_changed || previous.first != view.first || previous.length != view.length) {
     for (int i = 0; i < bins; ++i) {
       const uint32_t first = view.first + (uint64_t)i * view.length / bins;
       const uint32_t end = std::max(first + 1, view.first + (uint32_t)((uint64_t)(i + 1) * view.length / bins));
-      int16_t low = asset.pcm[first], high = low;
+      int16_t low = pcm[first], high = low;
       for (uint32_t frame = first + 1; frame < end; ++frame) {
-        low = std::min(low, asset.pcm[frame]);
-        high = std::max(high, asset.pcm[frame]);
+        low = std::min(low, pcm[frame]);
+        high = std::max(high, pcm[frame]);
       }
       lows[i] = low;
       highs[i] = high;
     }
-    edit_slice_wave_pcm = asset.pcm;
-    cached_frames = asset.frames;
+    edit_slice_wave_pcm = pcm;
+    cached_frames = frames;
   }
   const auto frame_x = [&](uint32_t frame) {
     if (frame < view.first) { return -1; }
@@ -6351,22 +6380,35 @@ static bool draw_chop_timing_wave(M5Canvas& canvas, const sample_slot_t& slot)
   const int first_x = frame_x(slice_start);
   const int last_x = frame_x(slice_end);
   for (int x = 0; x < w; ++x) {
-    const int bin = x * bins / w;
+    const int source_x = slot.reverse ? w - 1 - x : x;
+    const int bin = source_x * bins / w;
     const int top = h / 2 - (int)highs[bin] * (h / 2 - 16) / 32768;
     const int bottom = h / 2 - (int)lows[bin] * (h / 2 - 16) / 32768;
     canvas.drawFastVLine(x, top, std::max(1, bottom - top),
-      x >= first_x && x <= last_x ? 0xE8C040u : 0x686872u);
+      source_x >= first_x && source_x <= last_x ? 0xE8C040u : 0x686872u);
   }
   for (const auto& part : sampler_pool_t::slot) {
-    if (part.asset == &asset && part.isValid() && part.isChopSlice()
+    if (shared && part.asset == slot.asset && part.isValid() && part.isChopSlice()
      && part.chop_group_id == slot.chop_group_id) {
       canvas.drawFastVLine(frame_x(chop_cut_frame(part)), 14, h - 28, 0x4D4D58u);
     }
   }
-  if (slot.beatAnchorValid()) {
-    canvas.drawFastVLine(frame_x(chop_asset_offset(slot) + slot.beat_anchor_frame), 14, h - 28, 0xE8C040u);
+  if (slot.beat_anchor_enabled || edit_param == 14) {
+    const int physical_x = frame_x(focus);
+    const int x = slot.reverse ? w - 1 - physical_x : physical_x;
+    if (x >= 0 && x < w) {
+      const uint32_t color = slot.beatAnchorValid() ? 0xFFFFFFu : 0x908668u;
+      canvas.drawFastVLine(x, 15, h - 28, color);
+      if (edit_param == 14) { canvas.fillTriangle(x - 3, 15, x + 3, 15, x, 19, color); }
+    }
   }
-  if (editing_start || editing_end) {
+  if (trim) {
+    const int physical_x = edit_param == 0 ? first_x : last_x;
+    const int x = slot.reverse ? w - 1 - physical_x : physical_x;
+    const uint32_t color = edit_param == 0 ? edit_start_color : edit_end_color;
+    canvas.drawFastVLine(x, 15, h - 27, color);
+    canvas.fillTriangle(x - 3, 15, x + 3, 15, x, 19, color);
+  } else if (editing_start || editing_end) {
     const auto& edge = editing_start ? start : end;
     if (edge.editable()) {
       const int x = frame_x(edge.frame);
@@ -6375,8 +6417,14 @@ static bool draw_chop_timing_wave(M5Canvas& canvas, const sample_slot_t& slot)
       canvas.fillTriangle(x - 3, 15, x + 3, 15, x, 19, color);
     }
   }
+  // Let the regular editor paint its confirmation or warning over this waveform.
+  if (trim && edit_notice != edit_notice_t::none
+   && (int32_t)(edit_notice_until_msec - M5.millis()) > 0) { return false; }
   char title[40];
-  if (editing_start || editing_end) {
+  if (trim) {
+    snprintf(title, sizeof(title), "%s  %.3fs", edit_param_labels[edit_param],
+             (double)(edit_param == 0 ? slot.playStart() : slot.playEnd()) / slot.sample_rate);
+  } else if (editing_start || editing_end) {
     const auto& edge = editing_start ? start : end;
     snprintf(title, sizeof(title), "%s  %.3fs", editing_start ? "Slice Start" : "Slice End",
              (double)edge.frame / slot.sample_rate);
@@ -6387,6 +6435,12 @@ static bool draw_chop_timing_wave(M5Canvas& canvas, const sample_slot_t& slot)
     } else {
       snprintf(title, sizeof(title), "%s  OFF", edit_param_labels[14]);
     }
+  } else if (!slot.isChopSlice()) {
+    if (slot.beatSyncAvailable()) {
+      snprintf(title, sizeof(title), "Beat Sync %s  %.2f BPM", slot.beat_sync_enabled ? "ON" : "OFF", slot.source_bpm_x100 / 100.0);
+    } else {
+      snprintf(title, sizeof(title), "Beat Sync  NO BPM");
+    }
   } else {
     snprintf(title, sizeof(title), "Slice %u / %u", slot.chop_slice_index + 1u, (unsigned)slot.chop_slice_count);
   }
@@ -6394,7 +6448,9 @@ static bool draw_chop_timing_wave(M5Canvas& canvas, const sample_slot_t& slot)
   canvas.setTextSize(1);
   canvas.setTextDatum(m5gfx::textdatum_t::middle_center);
   canvas.setTextColor(0xFFFFFFu);
-  canvas.drawString(title, w / 2, 9);
+  const bool stop_notice = edit_notice == edit_notice_t::stop_loop_to_edit_sample
+                        && (int32_t)(edit_notice_until_msec - M5.millis()) > 0;
+  canvas.drawString(stop_notice ? "STOP LOOP TO EDIT SAMPLE" : title, w / 2, 9);
   sample_preview_cursor_prev_x = -1;
   push_wave_canvas();
   return true;
@@ -6457,22 +6513,24 @@ static void draw_wave(void) {
   }
   if (edit_pad >= 0 && edit_pad < (int)def::pad::pad_count && edit_sample_slot_const().isValid()) {
     auto& slot = edit_sample_slot();
-    if (draw_chop_timing_wave(c, slot)) { return; }
-    for (int x = 0; x < w; ++x) {
-      uint32_t a = ((uint64_t)x * slot.frames) / w;
-      uint32_t b = ((uint64_t)(x + 1) * slot.frames) / w;
-      if (b <= a) { b = a + 1; }
-      if (b > slot.frames) { b = slot.frames; }
-      int16_t mn = INT16_MAX;
-      int16_t mx = INT16_MIN;
-      sample_wave_display_envelope(slot, a, b, &mn, &mx);
-      int y0 = (h / 2) - ((int)mx * (h / 2 - 3)) / 32768;
-      int y1 = (h / 2) - ((int)mn * (h / 2 - 3)) / 32768;
-      if (y1 <= y0) { y1 = y0 + 1; }
-      c.drawFastVLine(x, y0, y1 - y0, 0xD0B050u);
+    if (draw_edit_detail_wave(c, slot)) { return; }
+    if (!trim_wave_zoom_active()) {
+      for (int x = 0; x < w; ++x) {
+        uint32_t a = ((uint64_t)x * slot.frames) / w;
+        uint32_t b = ((uint64_t)(x + 1) * slot.frames) / w;
+        if (b <= a) { b = a + 1; }
+        if (b > slot.frames) { b = slot.frames; }
+        int16_t mn = INT16_MAX;
+        int16_t mx = INT16_MIN;
+        sample_wave_display_envelope(slot, a, b, &mn, &mx);
+        int y0 = (h / 2) - ((int)mx * (h / 2 - 3)) / 32768;
+        int y1 = (h / 2) - ((int)mn * (h / 2 - 3)) / 32768;
+        if (y1 <= y0) { y1 = y0 + 1; }
+        c.drawFastVLine(x, y0, y1 - y0, 0xD0B050u);
+      }
+      draw_sample_points(c, slot, true);
+      draw_sample_sustain_points(c, slot);
     }
-    draw_sample_points(c, slot, true);
-    draw_sample_sustain_points(c, slot);
     if (edit_chop_page) {
       // Show musical cut anchors against the complete source waveform. During
       // TAP CUT the lines appear as they are entered; after planning they show
@@ -6492,14 +6550,13 @@ static void draw_wave(void) {
       }
       const bool needs_bgm = edit_notice == edit_notice_t::chop_needs_bgm
         && (int32_t)(edit_notice_until_msec - M5.millis()) > 0;
-      const char* mode = edit_chop_fit_mode == chop_fit_mode_t::fit_bgm ? "FIT TO BEAT" : "KEEP SPEED";
       const uint8_t count = edit_chop_count_mode == chop_count_mode_t::four ? 4
                           : edit_chop_count_mode == chop_count_mode_t::eight ? 8
                           : edit_chop_count_mode == chop_count_mode_t::twelve ? 12
                           : edit_chop_count_mode == chop_count_mode_t::manual
                             ? edit_chop_manual_count : 0;
       const int chip_w = 174;
-      const int chip_h = 58;
+      const int chip_h = 40;
       const int chip_x = (w - chip_w) / 2;
       const int chip_y = (h - chip_h) / 2;
       c.fillRoundRect(chip_x, chip_y, chip_w, chip_h, 5, 0x040408u);
@@ -6508,36 +6565,31 @@ static void draw_wave(void) {
       c.setFont(&fonts::efontJA_16_b);
       c.setTextSize(1);
       c.setTextDatum(m5gfx::textdatum_t::middle_center);
-      if (needs_bgm) {
-        c.setTextColor(0xFFFFFFu);
-        c.drawString("NOTHING TO FIT", w / 2, chip_y + chip_h / 2);
-      } else {
-        c.setTextColor(0xF0C050u);
-        char title[24] = "CHOP";
-        if (edit_chop_tap_cut_active) {
-          snprintf(title, sizeof(title), "TAP CUT %u/12",
-                   (unsigned)edit_chop_tap_boundary_count);
-        } else if (edit_chop_preview_last >= 0 && edit_chop_preview_count) {
-          snprintf(title, sizeof(title), "PREVIEW P%u/%u",
-                   (unsigned)edit_chop_preview_last + 1,
-                   (unsigned)edit_chop_preview_count);
-        }
-        c.drawString(title, w / 2, chip_y + 11);
-        c.setTextColor(chop_tempo_color);
-        c.drawString(mode, w / 2, chip_y + 29);
-        char count_text[24] = {};
-        if (edit_chop_count_mode == chop_count_mode_t::tap_cut
-         && edit_chop_preview_plan_valid) {
-          snprintf(count_text, sizeof(count_text), "%u SLICES",
-                   (unsigned)edit_chop_preview_count);
-        } else if (edit_chop_count_mode == chop_count_mode_t::tap_cut) {
-          snprintf(count_text, sizeof(count_text), "TAP TO SLICE");
-        } else {
-          snprintf(count_text, sizeof(count_text), "%u SLICES", (unsigned)count);
-        }
-        c.setTextColor(0xFFFFFFu);
-        c.drawString(count_text, w / 2, chip_y + 47);
+      char title[24] = "CHOP";
+      if (!needs_bgm && edit_chop_tap_cut_active) {
+        snprintf(title, sizeof(title), "TAP CUT %u/12",
+                 (unsigned)edit_chop_tap_boundary_count);
+      } else if (!needs_bgm && edit_chop_preview_last >= 0 && edit_chop_preview_count) {
+        snprintf(title, sizeof(title), "PREVIEW P%u/%u",
+                 (unsigned)edit_chop_preview_last + 1,
+                 (unsigned)edit_chop_preview_count);
       }
+      char count_text[24] = {};
+      if (needs_bgm) {
+        snprintf(count_text, sizeof(count_text), "NOTHING TO FIT");
+      } else if (edit_chop_count_mode == chop_count_mode_t::tap_cut
+       && edit_chop_preview_plan_valid) {
+        snprintf(count_text, sizeof(count_text), "%u SLICES",
+                 (unsigned)edit_chop_preview_count);
+      } else if (edit_chop_count_mode == chop_count_mode_t::tap_cut) {
+        snprintf(count_text, sizeof(count_text), "TAP TO SLICE");
+      } else {
+        snprintf(count_text, sizeof(count_text), "%u SLICES", (unsigned)count);
+      }
+      c.setTextColor(0xF0C050u);
+      c.drawString(title, w / 2, chip_y + 11);
+      c.setTextColor(0xFFFFFFu);
+      c.drawString(count_text, w / 2, chip_y + 29);
       sample_preview_cursor_prev_x = -1;
       push_wave_canvas();
       return;
@@ -19044,17 +19096,20 @@ static void enter_edit(int pad)
     }
     update_sustain_after_trim((uint8_t)old);
   }
+  edit_trim_zoom = false;
+  edit_slice_wave_pcm = nullptr;
   edit_pad = pad;
   edit_source_page = source_page;
   edit_preview_transport_active = false;
   if (old != pad || source_page == performance_page_t::drum) {
-    if (edit_timing_page) { edit_param = 0; }
+    if (edit_timing_page) { edit_param = edit_param_volume; }
     edit_timing_page = false;
     edit_slice_preview_start = UINT32_MAX;
     refresh_edit_slice_waveforms();
   }
   if (old < 0) {
-    edit_param = 0;
+    edit_value_compact_visible = false;
+    edit_param = edit_param_volume;
     edit_synth_page = false;
     edit_chop_page = false;
   }
@@ -19063,7 +19118,7 @@ static void enter_edit(int pad)
     edit_synth_page = false;
     edit_chop_page = false;
     if (chop_edit_parameter_locked(requested, edit_param)) {
-      edit_param = 2;  // Volume is the safest useful default for a Slice.
+      edit_param = edit_param_volume;
     }
   }
   edit_chop_preview_plan_valid = false;
@@ -19392,6 +19447,7 @@ static void edit_value_add(int diff)
   uint32_t min_frames = std::min<uint32_t>(256, slot.frames);
   uint32_t start = slot.playStart();
   uint32_t end = slot.playEnd();
+  edit_trim_zoom = true;
   if (edit_param == 0) {
     int64_t next = (int64_t)start + delta;
     if (next < 0) { next = 0; }
@@ -22912,6 +22968,8 @@ static void handle_edit_function_pad(int pad)
     show_edit_notice(edit_notice_t::stop_loop_to_edit_sample, edit_notice_duration_msec);
     return;
   }
+  if (number == 9 || number == 10) { edit_trim_zoom = true; }
+  else if (number != 4) { edit_trim_zoom = false; }
   switch (number) {
   case 1:
     if (edit_source_page == performance_page_t::drum) { return; }
@@ -22936,6 +22994,7 @@ static void handle_edit_function_pad(int pad)
     if (edit_source_page == performance_page_t::drum) { return; }
     edit_timing_page = true;
     edit_slice_wave_pcm = nullptr;
+    edit_slice_view = {};
     edit_param = edit_param_beat_sync;
     update_all_leds();
     break;

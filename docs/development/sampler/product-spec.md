@@ -275,7 +275,9 @@ Editでは次を使用できます。
 Start / End編集中にPreviewを再生し、目的位置でStart / End Padを押すと現在位置を設定できます。
 Start / Endを長押しすると、その境界を解除します。確定後の処理中は待機画面を表示します。
 
-P3の`Time`から`Beat Point`と`Beat Sync`を設定します。WAVのACIDと固定テンポのiXML、およびMP3のID3 TBPMから元BPMを取得します。元BPMがある新規サンプルでは`Beat Sync`がオンになり、再生速度と音程が現在のテンポに追従します。元BPMがない場合は`Beat Sync`がグレー表示になります。
+サンプル編集を開いた直後は`Volume`が選択され、波形全体を表示します。`Start`または`End`を選ぶかダイヤルでトリム位置を動かすと、Beat Pointと同じ表示幅でその位置の周辺を拡大します。
+
+P3の`Time`から`Beat Point`と`Beat Sync`を設定します。Timeを開いた直後とBeat Sync選択時は、通常のサンプルでは波形全体、チョップしたサンプルではSlice Start / Endと同じく編集中のSliceとその前後を表示します。Beat Pointを選んだときだけ、設定位置（未設定なら再生開始位置）の周辺を拡大します。このときの表示幅は再生区間の半分（最大250 ms）で、Beat Pointを画面端に近づけると波形がスクロールします。WAVのACIDと固定テンポのiXML、およびMP3のID3 TBPMから元BPMを取得します。元BPMがある新規サンプルでは`Beat Sync`がオンになり、再生速度と音程が現在のテンポに追従します。元BPMがない場合は`Beat Sync`がグレー表示になります。
 ループ再生中のPLAYでは、Beat SyncがオンのワンショットをNote Gridに合わせます。わずかな遅れは再生位置で補正し、補正範囲を超える場合は次のグリッドまで待ちます。
 
 ### Sample Synth

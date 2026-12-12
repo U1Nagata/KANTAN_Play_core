@@ -26,6 +26,8 @@ draw = function(APP, "static void draw_pad_content(")
 
 assert "if (loop_playing) { loop_toggle_play(); }" in enter_edit
 
+assert "edit_param = edit_param_volume;" in enter_edit.split("if (old < 0) {", 1)[1].split("}", 1)[0]
+
 for mapping in (
     "case 5: edit_param = 12; break;",
     "case 6: edit_param = 9; break;",
@@ -61,7 +63,7 @@ assert "if (beat_sync_enabled && beatSyncAvailable() && transport_bpm_x100)" in 
 assert 'object["beatSyncEnabled"] = slot.beat_sync_enabled;' in APP
 assert 'slot.beat_sync_enabled = object["beatSyncEnabled"] | true;' in APP
 assert "edit_param_slice_start" in timing_handler and "edit_param_slice_end" in timing_handler
-assert "draw_chop_timing_wave(c, slot)" in APP
+assert "draw_edit_detail_wave(c, slot)" in APP
 assert "preview_chop_edit_edge();" in APP
 assert 's["assetOffsetFrames"] = chop_asset_offset(slot);' in APP
 assert 's["sliceFrames"] = slot.frames;' in APP
