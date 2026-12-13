@@ -1464,6 +1464,7 @@ struct pattern_play_state_t {
   uint32_t fill_position = 0;
   uint32_t last_hit_position = UINT32_MAX;
   int8_t phrase_voice = -1;
+  bool gesture_gate = false; // A played note replaced the current pattern attack.
   uint16_t phrase_layer = 0;
   int8_t phrase_source = -1; // Open pattern gate, including a silent Melody/Chord step.
   uint8_t chord_flags = 0;
@@ -24329,6 +24330,7 @@ static void trigger_synth_pad(performance_page_t page, uint8_t pad, int chord_fl
   // A short pattern gate belongs to the preceding attack, including when
   // the player retriggers the same pad before its timer expires.
   part_pattern[(int)page].short_voice = -1;
+  part_pattern[(int)page].gesture_gate = false;
   if (page == performance_page_t::bass || page == performance_page_t::melody) { release_other_mono_notes(page, pad); }
   if (page == performance_page_t::chord && live_performance) { stop_active_chord_voices(); }
   release_synth_trigger(page, pad);
@@ -26095,7 +26097,10 @@ static void select_pattern_root(performance_page_t page, uint8_t pad, uint8_t fl
     if (page == performance_page_t::chord) { release_other_chord_roots(pad); }
     trigger_synth_pad(page, pad, pattern.chord_flags, false, velocity);
     pattern.phrase_voice = pad;
-    // The pattern owns the release even when the gesture has its own REC layer.
+    // A later pattern Off can still end a long note. An early Off hands
+    // this attack to the short-voice timer for the rest of one Note Grid.
+    pattern.gesture_gate = true;
+    pattern.short_off = M5.millis() + loop_quantize_step_ms(loop_length_msec);
     synth_sounding_layer[(uint8_t)page][pad] = pattern.phrase_layer;
     pattern.pending_fill = -1;
   }
@@ -26105,7 +26110,17 @@ static void select_pattern_root(performance_page_t page, uint8_t pad, uint8_t fl
   }
 }
 
-static void pattern_play_short(performance_page_t page, uint8_t pad, uint8_t velocity, uint32_t gate_ms)
+static bool defer_gesture_release(pattern_play_state_t& pattern, uint32_t now)
+{
+  if (!pattern.gesture_gate) { return false; }
+  pattern.gesture_gate = false;
+  if ((int32_t)(now - pattern.short_off) >= 0) { return false; }
+  pattern.short_voice = pattern.phrase_voice;
+  pattern.phrase_voice = -1;
+  return true;
+}
+
+static void pattern_play_short(performance_page_t page, uint8_t pad, uint8_t velocity)
 {
   auto& pattern = part_pattern[(int)page];
   if (performance_page_part_muted(page)
@@ -26114,7 +26129,8 @@ static void pattern_play_short(performance_page_t page, uint8_t pad, uint8_t vel
   trigger_synth_pad(page, pad, pattern.chord_flags, false, velocity);
   pattern.phrase_voice = -1;
   pattern.short_voice = pad;
-  pattern.short_off = M5.millis() + gate_ms;
+  // Only user fills (live or recorded) reach this path, never MIDI steps.
+  pattern.short_off = M5.millis() + std::max<uint32_t>(90, loop_quantize_step_ms(loop_length_msec));
 }
 
 static void trigger_loop_event(const loop_event_t& event, bool live_input = false,
@@ -26163,7 +26179,7 @@ static void trigger_loop_event(const loop_event_t& event, bool live_input = fals
       if (!free && pattern.phrase_source < 0 && !pattern_attack_due && event.type == loop_event_type_t::note_on
        && (!gated || !pattern.has_saved_phrase || pattern.active_root >= 0)) {
         const int root = pattern.active_root;
-        pattern_play_short(event.page, root >= 0 ? (uint8_t)root : (uint8_t)pad, event.velocity, 90);
+        pattern_play_short(event.page, root >= 0 ? (uint8_t)root : (uint8_t)pad, event.velocity);
         pattern.last_hit_position = event.pos_ms;
       }
       return;
@@ -26177,12 +26193,14 @@ static void trigger_loop_event(const loop_event_t& event, bool live_input = fals
          || pattern.phrase_layer != event.layer) { return; }
         pattern.phrase_source = -1;
         if (pattern.phrase_voice < 0) { return; }
+        if (pattern.gesture_gate && defer_gesture_release(pattern, M5.millis())) { return; }
         pad = pattern.phrase_voice;
         pattern.phrase_voice = -1;
       } else if (!loop_is_muted(event.page, event.pad)) {
         const int root = pattern.active_root;
         if (pattern.phrase_voice >= 0) { release_synth_trigger(event.page, pattern.phrase_voice, 4); }
         pattern.phrase_voice = -1;
+        pattern.gesture_gate = false;
         pattern.phrase_source = event.pad;
         pattern.phrase_layer = event.layer;
         if (gated && root < 0) { return; }
@@ -30100,9 +30118,9 @@ static void service_part_pattern(performance_page_t page, uint32_t now, uint32_t
   const auto pad = (uint8_t)(pattern.active_root >= 0 ? pattern.active_root : pattern.pending_fill);
   const uint16_t gesture_layer = pattern.pending_fill_layer;
   pattern.pending_fill = -1;
-  if (pattern.last_hit_position == pattern.fill_position
-   || pattern.short_voice >= 0 || pattern.phrase_voice >= 0) { return; }
-  pattern_play_short(page, pad, 85, 90);
+  // A new gesture can replace a protected short voice before its deadline.
+  if (pattern.last_hit_position == pattern.fill_position || pattern.phrase_voice >= 0) { return; }
+  pattern_play_short(page, pad, 85);
   if (gesture_layer && current_mode == sampler_mode_t::mode_rec && loop_record_enabled
    && !performance_page_part_muted(page)) {
     push_loop_event(page, pad, loop_event_type_t::note_on, pattern.fill_position, gesture_layer,
