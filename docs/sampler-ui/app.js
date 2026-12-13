@@ -64,6 +64,7 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
   function createPreviewState() {
     const names = ['KICK 808', 'SNARE', 'CLAP', 'HAT', 'PIKO', 'COWBELL', 'CHIN', 'TOM', '', '', '', ''];
     return {
+      renamePad:true,
       pads:names.map((name, index) => previewPad(index, name)),
       builtinSamples:names.slice(0,8).map((name, index) => ({
         name,file:'builtin:'+name,
@@ -176,6 +177,19 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
   function status(text, error = false) { const n = $('#status'); n.textContent = text; n.style.color = error ? 'var(--danger)' : ''; }
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   async function waitForCommandApplied(payload) {
+    if (payload.action === 'renamePad') {
+      const until = Date.now() + 4000;
+      while (Date.now() < until) {
+        const next = await request('/api/sampler/state').then(r => r.json());
+        const pads = payload.target === 'beat' ? next.beat?.pads : next.pads;
+        if (pads?.some(p => p.pad === payload.pad && p.frames && p.name === payload.name)) {
+          state = next;
+          return true;
+        }
+        await sleep(120);
+      }
+      throw new Error('Could not confirm the Pad name.');
+    }
     if (['loadKit','saveKit'].includes(payload.action) && state.kit) {
       const revision = state.kit.revision;
       const until = Date.now() + 30000;
@@ -336,6 +350,7 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
     const pads = payload.target === 'beat' ? previewState.beat.pads : previewState.pads;
     const pad = pads?.find(p => p.pad === payload.pad);
     if (payload.action === 'setPad' && pad) Object.assign(pad, payload);
+    if (payload.action === 'renamePad' && pad?.frames) pad.name = payload.name;
     if (payload.action === 'clearPad' && pad) Object.assign(pad, previewPad(pad.pad, ''));
     if (payload.action === 'assignSample' && pad) {
       const name = payload.file.startsWith('builtin:') ? payload.file.slice(8) : previewFileName(payload.file);
@@ -550,6 +565,49 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
     try { await command({...payload, ...(target === 'beat' ? {target} : {})}); }
     catch(err) { status(err.message, true); }
   }
+  function openPadRenameDialog(pad, target) {
+    const fallback = defaultPadSoundName(pad.label - 1);
+    const dialog = el('dialog',{class:'kit-dialog','aria-labelledby':'rename-pad-title'});
+    const input = el('input',{type:'text',value:pad.name,placeholder:fallback,autofocus:'',autocomplete:'off'});
+    const feedback = el('p',{role:'alert',class:'error',hidden:''});
+    const cancel = el('button',{type:'button',onclick:()=>dialog.close()},'Cancel');
+    const save = el('button',{type:'submit',class:'primary'},'Save');
+    const form = el('form',{},
+      el('label',{class:'kit-name'},'Display name',input),feedback,
+      el('div',{class:'actions'},cancel,save));
+    form.addEventListener('submit',async event=>{
+      event.preventDefault();
+      if (save.disabled) return;
+      const name = input.value.trim() || fallback;
+      if (/[\x00-\x1f\x7f]/.test(name) || new TextEncoder().encode(name).length >= 96) {
+        feedback.textContent = 'Use up to 95 UTF-8 bytes with no control characters.';
+        feedback.hidden = false;
+        return;
+      }
+      feedback.hidden = true;
+      input.disabled = cancel.disabled = save.disabled = true;
+      try {
+        if (name !== pad.name) await command({action:'renamePad',target,pad:pad.pad,name});
+        dialog.close();
+      } catch(err) {
+        feedback.textContent = err.message;
+        feedback.hidden = false;
+      } finally {
+        input.disabled = cancel.disabled = save.disabled = false;
+        if (dialog.open) input.focus();
+      }
+    });
+    dialog.addEventListener('cancel',event=>{ if (save.disabled) event.preventDefault(); });
+    dialog.addEventListener('close',()=>{
+      dialog.remove();
+      const view = $(target === 'beat' ? '#beat-view' : '#sample-view');
+      $('[data-pad-rename]',view)?.focus({preventScroll:true});
+    },{once:true});
+    dialog.append(el('h2',{id:'rename-pad-title'},'Rename Pad ' + pad.label),form);
+    document.body.append(dialog);
+    dialog.showModal();
+    input.select();
+  }
   function assignmentPanel(target) {
     const beat = target === 'beat';
     const pads = beat ? state.beat.pads : state.pads;
@@ -560,6 +618,9 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
       el('div', {class:'pad-grid compact'}, [...pads].sort((a,b) => a.pad - b.pad).map(p => padCard(p,target))),
       el('p', {class:'assignment-current'}, 'Selected: Pad ' + pad.label + ' · ' + (pad.name || 'Empty')));
     panel.append(el('div', {class:'actions'},
+      el('button', {type:'button','data-pad-rename':'',disabled:!pad.frames || !state.renamePad ? '' : null,
+        title:state.renamePad ? null : 'Update the device firmware to rename Pads.',
+        onclick:()=>openPadRenameDialog(pad,target)}, 'Rename'),
       el('button', {class:'danger',onclick:()=>padCommand({action:'clearPad',pad:pad.pad},target)}, 'Clear assignment')));
     return panel;
   }

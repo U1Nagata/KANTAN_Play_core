@@ -35294,6 +35294,7 @@ static bool save_kit_to_storage(kp::storage_base_t& storage, const char* path)
   doc["version"] = project_format_version;
   doc["kind"] = "project";
   doc["resume"] = is_resume;
+  if (is_resume) { doc["padNamesExact"] = true; }
   if (!is_resume) { doc["assets"] = asset_dir; }
   JsonArray samples = doc["samples"].to<JsonArray>();
   const sample_asset_t* written_chop_assets[def::pad::pad_count] = {};
@@ -35808,6 +35809,12 @@ static bool load_sample_ktkit(const char* path, bool create_rollback)
       }
     }
     if (!ok) { break; }
+    if (builtin_id[0]) {
+      auto& slot = sampler_pool_t::slot[pad];
+      if (const char* name = s["name"].as<const char*>()) {
+        snprintf(slot.name, sizeof(slot.name), "%s", name);
+      }
+    }
     restore_ktkit_slot_settings(s, sampler_pool_t::slot[pad]);
   }
   if (ok) {
@@ -35866,6 +35873,11 @@ static bool load_beat_ktkit(const char* path, bool create_rollback)
     auto& slot = beat_pool_t::slot[pad];
     if (builtin_id[0] && !slot.file_path[0]) {
       snprintf(slot.file_path, sizeof(slot.file_path), "builtin:%s", builtin_id);
+    }
+    if (builtin_id[0]) {
+      if (const char* name = item["name"].as<const char*>()) {
+        snprintf(slot.name, sizeof(slot.name), "%s", name);
+      }
     }
     slot.builtin_beat_name = item["builtinName"] | false;
     slot.volume_q8 = item["volume"] | 256u;
@@ -36046,6 +36058,11 @@ static bool apply_kit_document(JsonDocument& doc, kp::storage_base_t& storage,
         const auto* builtin_source = find_builtin_sample_source(
           builtin_sample_name(file));
         auto& slot = sampler_pool_t::slot[pad];
+        if (path[0]) {
+          if (const char* name = s["name"].as<const char*>()) {
+            snprintf(slot.name, sizeof(slot.name), "%s", name);
+          }
+        }
         slot.start_frame = std::min<uint32_t>((uint32_t)(s["start"] | 0), slot.frames);
         slot.end_frame = std::min<uint32_t>((uint32_t)(s["end"] | slot.frames), slot.frames);
         slot.volume_q8 = s["volume"] | 256;
@@ -36113,6 +36130,9 @@ static bool apply_kit_document(JsonDocument& doc, kp::storage_base_t& storage,
     if (loaded) {
       auto& slot = sampler_pool_t::slot[pad];
       snprintf(slot.file_path, sizeof(slot.file_path), "%s", file);
+      if (const char* stored_name = s["name"].as<const char*>()) {
+        snprintf(slot.name, sizeof(slot.name), "%s", stored_name);
+      }
       slot.start_frame = std::min<uint32_t>((uint32_t)(s["start"] | 0), slot.frames);
       slot.end_frame = std::min<uint32_t>((uint32_t)(s["end"] | slot.frames), slot.frames);
       slot.volume_q8 = s["volume"] | 256;
@@ -36201,10 +36221,15 @@ static bool apply_kit_document(JsonDocument& doc, kp::storage_base_t& storage,
       if (loaded) {
         auto& slot = beat_pool_t::slot[pad];
         if (!slot.file_path[0]) { snprintf(slot.file_path, sizeof(slot.file_path), "%s", file); }
+        if (path[0] && !strncmp(file, "builtin:", 8)) {
+          if (const char* name = item["name"].as<const char*>()) {
+            snprintf(slot.name, sizeof(slot.name), "%s", name);
+          }
+        }
         slot.builtin_beat_name = item["builtinName"] | false;
         // Older Resume files saved imported names in a 24-byte field.
         // Recover the original basename where the saved source still has it.
-        if (is_resume && !beat_name_is_builtin(slot)) {
+        if (is_resume && !(doc["padNamesExact"] | false) && !beat_name_is_builtin(slot)) {
           const char* basename = strrchr(file, '/');
           basename = basename ? basename + 1 : file;
           if (slot.name[0] && strncmp(basename, slot.name, strlen(slot.name)) == 0) {
@@ -36871,6 +36896,7 @@ bool sampler_web_export_state(std::string& out)
   doc["midiBeatPreview"] = true;
   doc["midiBassPattern"] = true;
   doc["midiBeatRange"] = true;
+  doc["renamePad"] = true;
   doc["beatLoadError"] = sampler_web_beat_load_error;
   doc["commandRevision"] = sampler_web_command_revision;
   doc["tapPreview"] = true;
@@ -37336,6 +37362,29 @@ static void service_sampler_web_command(void)
   }
   if (strcmp(action, "newProject") == 0) {
     start_new_project();
+    return;
+  }
+  if (strcmp(action, "renamePad") == 0) {
+    const int pad = doc["pad"] | -1;
+    if (pad < 0 || pad >= def::pad::pad_count
+     || (beat_target && beat_format != beat_format_t::pattern)) { return; }
+    auto& slot = beat_target ? beat_pool_t::slot[pad] : sampler_pool_t::slot[pad];
+    const JsonString name = doc["name"].as<JsonString>();
+    if (!slot.isValid() || name.isNull() || name.size() >= sizeof(slot.name)) { return; }
+    for (size_t i = 0; i < name.size(); ++i) {
+      const uint8_t ch = (uint8_t)name.c_str()[i];
+      if (ch < 0x20 || ch == 0x7f) { return; }
+    }
+    if (name.size() == 0) {
+      snprintf(slot.name, sizeof(slot.name), "Pad%02u", (unsigned)pad_display_number(pad));
+    } else {
+      snprintf(slot.name, sizeof(slot.name), "%s", name.c_str());
+    }
+    if (beat_target) { reset_grid_cache((uint8_t)performance_page_t::drum); }
+    else { invalidate_sample_pad_grid_cache((uint8_t)pad); }
+    request_pad_draw(pad);
+    request_wave_draw();
+    save_resume_kit();
     return;
   }
   if (beat_target && (strcmp(action, "assignSample") == 0 || strcmp(action, "clearPad") == 0)) {
