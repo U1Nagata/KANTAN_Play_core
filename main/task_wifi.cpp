@@ -700,7 +700,7 @@ static esp_err_t response_main_handler(httpd_req_t *req)
     "<script type=\"module\" src=\"");
   httpd_resp_sendstr_chunk(req, base);
 #if defined(KANPLAY_SAMPLER)
-  httpd_resp_sendstr_chunk(req, "/app.js?v=125-android-wav-upload\"></script></body></html>");
+  httpd_resp_sendstr_chunk(req, "/app.js?v=126-pad-rename\"></script></body></html>");
 #else
   httpd_resp_sendstr_chunk(req, "/app.js?v=124-midi-beat-range\"></script></body></html>");
 #endif
