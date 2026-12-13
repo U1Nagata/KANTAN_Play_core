@@ -50,7 +50,12 @@ def main() -> None:
 
     encoder = function(source, "static void process_encoder_delta(")
     assert "if (encoder == 2) { request_loop_section(delta); }" in encoder
-    assert "else { page_selector_move(delta); }" in encoder
+    fx, normal = encoder.split("} else if (current_mode == sampler_mode_t::mode_fx) {", 1)[1].rsplit("\n  } else {", 1)
+    assert "page_selector_move(" not in fx
+    assert "mixer_volume_add(delta)" in fx and "fx_param_add(delta)" in fx
+    assert "encoder == 2 && !any_performance_pad_pressed()" in fx
+    assert "request_loop_section(delta)" in fx
+    assert "else { page_selector_move(delta); }" in normal
     assert encoder.index("if (edit_pad >= 0)") < encoder.index("request_loop_section(delta)")
     print("PASS: Rec menu hierarchy and dedicated idle ENC3 routing are fixed")
 

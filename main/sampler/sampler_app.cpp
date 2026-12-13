@@ -1464,6 +1464,7 @@ struct pattern_play_state_t {
   uint32_t fill_position = 0;
   uint32_t last_hit_position = UINT32_MAX;
   int8_t phrase_voice = -1;
+  bool gesture_gate = false; // A played note replaced the current pattern attack.
   uint16_t phrase_layer = 0;
   int8_t phrase_source = -1; // Open pattern gate, including a silent Melody/Chord step.
   uint8_t chord_flags = 0;
@@ -2436,6 +2437,13 @@ struct pad_wave_shape_t {
   bool valid = false;
 };
 static pad_wave_shape_t pad_wave_shape[def::pad::pad_count];
+
+// Device preferences, independent of the current Project and Kits.
+struct pad_label_settings_t {
+  bool sample_name = false;
+  bool beat_name = true;
+};
+static pad_label_settings_t pad_labels;
 // 内蔵Micは32kHzで録音する。高域のアタックを残しつつ、48kHzより録音負荷を抑える。
 static constexpr const uint32_t recording_internal_sample_rate = 32000;
 static constexpr const uint32_t recording_external_sample_rate = sampler_audio_t::sample_rate;
@@ -6396,22 +6404,17 @@ static bool beat_name_is_builtin(const sample_slot_t& slot)
   return slot.builtin_beat_name || strncmp(slot.file_path, "builtin:", 8) == 0;
 }
 
-static void draw_beat_pad_name(m5gfx::LovyanGFX& d, const sample_slot_t& slot,
-                               int x, int y, uint32_t foreground, uint32_t background,
-                               int max_width = pad_w - 4)
+static void draw_pad_name(m5gfx::LovyanGFX& d, const sample_slot_t& slot,
+                          int x, int y, uint32_t foreground, uint32_t background,
+                          int max_width)
 {
-  const bool occupied = beat_format == beat_format_t::pattern && slot.isValid();
-  const bool builtin = occupied && beat_name_is_builtin(slot);
-  if (!occupied || !slot.name[0]) {
-    d.drawFastHLine(x - 4, y, 9, foreground);
-    return;
-  }
   char label[sizeof(slot.name)];
   const char* end = slot.name + strlen(slot.name);
-  if (!builtin) {
-    const char* suffix = strrchr(slot.name, '.');
-    if (suffix && suffix != slot.name
-     && (!strcasecmp(suffix, ".wav") || !strcasecmp(suffix, ".mp3"))) { end = suffix; }
+  const char* suffix = strrchr(slot.name, '.');
+  if (suffix && suffix != slot.name
+   && (!strcasecmp(suffix, ".wav") || !strcasecmp(suffix, ".mp3")
+    || !strcasecmp(suffix, ".ktsample") || !strcasecmp(suffix, ".ktsynth"))) {
+    end = suffix;
   }
   const bool has_multibyte = std::any_of((const char*)slot.name, end, [](char ch) {
     return (uint8_t)ch >= 0x80;
@@ -7417,6 +7420,68 @@ static void draw_pad_submenu_arrow(m5gfx::LovyanGFX& d, int x, int y, uint32_t a
   }
 }
 
+static void draw_audio_pad_label(m5gfx::LovyanGFX& d, int pad, int x, int y,
+                                 uint32_t background, bool badges)
+{
+  const auto& slot = sample_surface_slot((uint8_t)pad);
+  const bool beat = current_page == performance_page_t::drum;
+  const bool name = beat ? pad_labels.beat_name : pad_labels.sample_name;
+  const bool muted = loop_is_muted(current_page, (uint8_t)pad);
+  const uint32_t foreground = muted ? 0x707078u : 0xFFFFFFu;
+  if (!slot.isValid() || (beat && !beat_sound_surface(current_page))) {
+    if (name) { d.drawFastHLine(x + pad_w / 2 - 4, y + cell_h / 2, 9, foreground); }
+    return;
+  }
+
+  if (!name) {
+    const int wx = x + 4;
+    const int ww = pad_w - 8;
+    const int cy = y + cell_h / 2;
+    const uint32_t wave_color = muted ? 0x686868u : 0xF0D060u;
+    const uint32_t center_color = muted ? 0x404040u : 0x805020u;
+    d.drawFastHLine(wx, cy, ww, center_color);
+    update_pad_wave_shape(pad, slot);
+    const auto& shape = pad_wave_shape[pad];
+    for (uint8_t column = 0; column < pad_wave_columns; ++column) {
+      int height = shape.bottom[column] - shape.top[column];
+      d.fillRect(wx + column * pad_wave_column_width, y + shape.top[column],
+                 pad_wave_column_width, std::max(1, height), wave_color);
+    }
+  }
+  int hold_label_space = 0;
+  if (badges) {
+    // 再生方式/ミュートのアイコンバッジ。縁取りを避け、単色面に大きめに描く。
+    int bx = x + pad_w - 10;
+    int by = y + 10;
+    uint32_t plate = 0x08080Cu;
+    d.fillRoundRect(x + pad_w - 19, y + 1, 18, 18, 3, plate);
+    if (muted) {
+      draw_icon(d, icon_t::mute, bx, by, 5, 0xFF7070u, plate);
+    } else {
+      icon_t icon = slot.loop_enabled ? icon_t::loop_arrow
+                  : slot.hold_enabled ? icon_t::hold_gate
+                                      : icon_t::one_shot;
+      draw_icon(d, icon, bx, by, 5, 0xFFFFFFu, plate);
+      if (slot.loop_enabled && slot.hold_enabled) {
+        d.setFont(&fonts::efontJA_16_b);
+        d.setTextSize(1);
+        d.setTextDatum(m5gfx::textdatum_t::bottom_right);
+        d.setTextColor(0x80D0FFu, plate);
+        d.drawString("H", x + pad_w - 3, y + cell_h - 3);
+        hold_label_space = d.textWidth("H") + 4;
+      }
+    }
+  }
+  if (name) {
+    // Leave the top right free for the playback badge and the bottom right
+    // for H. PLAY/REC drum pads have just a small number in the top left.
+    const int cx = x + (pad_w - hold_label_space) / 2;
+    const int cy = y + (badges ? 28 : cell_h / 2);
+    if (!slot.name[0]) { d.drawFastHLine(cx - 4, cy, 9, foreground); return; }
+    draw_pad_name(d, slot, cx, cy, foreground, background, pad_w - 4 - hold_label_space);
+  }
+}
+
 static void draw_pad_content(m5gfx::LovyanGFX& d, int pad, int origin_x = 0, int origin_y = 0)
 {
   if (pad < 0 || pad >= (int)def::pad::pad_count) { return; }
@@ -7427,8 +7492,6 @@ static void draw_pad_content(m5gfx::LovyanGFX& d, int pad, int origin_x = 0, int
     return;
   }
   auto& c = pad_colors(pad);
-  auto& slot = current_mode == sampler_mode_t::mode_sound
-             ? sample_surface_slot((uint8_t)pad) : sampler_pool_t::slot[pad];
   // パッド本体は常にOFF色で描く。演奏状態は最後に外枠だけで示す。
   uint32_t background = pad_off_background(c);
   if (current_page == performance_page_t::drum && beat_format != beat_format_t::pattern) {
@@ -7795,7 +7858,6 @@ static void draw_pad_content(m5gfx::LovyanGFX& d, int pad, int origin_x = 0, int
     if (active) { d.drawRoundRect(x + 1, y + 1, pad_w - 2, cell_h - 2, 5, frame); }
     return;
   }
-  int hold_label_space = 0;
   if (current_page != performance_page_t::sample
    && current_mode != sampler_mode_t::mode_sound) {
     const uint8_t order = pad_display_number((uint8_t)pad) - 1;
@@ -7870,8 +7932,7 @@ static void draw_pad_content(m5gfx::LovyanGFX& d, int pad, int origin_x = 0, int
       d.setTextDatum(m5gfx::textdatum_t::middle_center);
       d.setTextColor(muted ? 0x707078u : 0xFFFFFFu, background);
       if (current_page == performance_page_t::drum) {
-        draw_beat_pad_name(d, beat_pool_t::slot[pad], x + pad_w / 2, y + cell_h / 2,
-                           muted ? 0x707078u : 0xFFFFFFu, background);
+        draw_audio_pad_label(d, pad, x, y, background, false);
       } else {
         d.drawString(label, x + pad_w / 2, y + cell_h / 2);
       }
@@ -7891,49 +7952,8 @@ static void draw_pad_content(m5gfx::LovyanGFX& d, int pad, int origin_x = 0, int
     d.setTextDatum(m5gfx::textdatum_t::middle_center);
     d.setTextColor(0xFFFFFFu);
     d.drawString("REC", x + pad_w / 2, y + cell_h / 2);
-  } else if (slot.isValid()) {
-    int wx = x + 4;
-    int wy = y + 9;
-    int ww = pad_w - 8;
-    int wh = cell_h - 18;
-    int cy = wy + wh / 2;
-    // ミュート中は波形を減光してひと目で分かるようにする
-    bool muted = loop_is_muted(current_page, (uint8_t)pad);
-    const uint32_t wave_color = muted ? 0x686868u : 0xF0D060u;
-    const uint32_t center_color = muted ? 0x404040u : 0x805020u;
-    d.drawFastHLine(wx, cy, ww, center_color);
-    update_pad_wave_shape(pad, slot);
-    const auto& shape = pad_wave_shape[pad];
-    for (uint8_t column = 0; column < pad_wave_columns; ++column) {
-      int height = shape.bottom[column] - shape.top[column];
-      d.fillRect(wx + column * pad_wave_column_width, y + shape.top[column],
-                 pad_wave_column_width, std::max(1, height), wave_color);
-    }
-    // 再生方式/ミュートのアイコンバッジ。縁取りを避け、単色面に大きめに描く。
-    int bx = x + pad_w - 10;
-    int by = y + 10;
-    uint32_t plate = 0x08080Cu;
-    d.fillRoundRect(x + pad_w - 19, y + 1, 18, 18, 3, plate);
-    if (muted) {
-      draw_icon(d, icon_t::mute, bx, by, 5, 0xFF7070u, plate);
-    } else {
-      icon_t icon = slot.loop_enabled ? icon_t::loop_arrow
-                  : slot.hold_enabled ? icon_t::hold_gate
-                                      : icon_t::one_shot;
-      draw_icon(d, icon, bx, by, 5, 0xFFFFFFu, plate);
-      if (slot.loop_enabled && slot.hold_enabled) {
-        d.setFont(&fonts::efontJA_16_b);
-        d.setTextSize(1);
-        d.setTextDatum(m5gfx::textdatum_t::bottom_right);
-        d.setTextColor(0x80D0FFu, plate);
-        d.drawString("H", x + pad_w - 3, y + cell_h - 3);
-        hold_label_space = d.textWidth("H") + 4;
-      }
-    }
-  }
-  if (current_page == performance_page_t::drum && current_mode == sampler_mode_t::mode_sound) {
-    draw_beat_pad_name(d, beat_pool_t::slot[pad], x + (pad_w - hold_label_space) / 2,
-                       y + cell_h - 9, 0xFFFFFFu, background, pad_w - 4 - hold_label_space);
+  } else {
+    draw_audio_pad_label(d, pad, x, y, background, true);
   }
   const bool active = pad_highlighted(pad) || pad_repeat_next_msec[pad];
   const uint32_t frame = sample_delete_targeted(pad) ? 0xFFFFFFu
@@ -8632,6 +8652,8 @@ enum class menu_value_t : uint8_t {
   wifi_auto_update,
   audio_input_source,
   menu_sound,
+  sample_pad_label,
+  beat_pad_label,
   sd_status,
   harmony_key,
   harmony_scale,
@@ -8964,6 +8986,7 @@ static constexpr const sampler_menu_item_t menu_kit_items[] = {
   { "File Editor",    menu_item_kind_t::action,  menu_page_t::root, menu_value_t::none, menu_action_t::wifi_file_editor },
   { "Clear Kit",      menu_item_kind_t::action,  menu_page_t::root, menu_value_t::none, menu_action_t::kit_new },
   { "Reset Kit",      menu_item_kind_t::action,  menu_page_t::root, menu_value_t::none, menu_action_t::kit_reset_builtin },
+  { "Pad Label", menu_item_kind_t::value, menu_page_t::root, menu_value_t::sample_pad_label, menu_action_t::none },
 };
 
 static constexpr const sampler_menu_item_t menu_kit_edit_items[] = {
@@ -9003,6 +9026,8 @@ static constexpr const sampler_menu_item_t menu_loop_bgm_items[] = {
   { "Beat Volume", menu_item_kind_t::value,  menu_page_t::root, menu_value_t::drum_volume, menu_action_t::none },
   { "Beat Repeat", menu_item_kind_t::value,  menu_page_t::root, menu_value_t::background_repeat, menu_action_t::none },
   { "File Editor", menu_item_kind_t::action, menu_page_t::root, menu_value_t::none, menu_action_t::wifi_file_editor },
+  { "Pad Label", menu_item_kind_t::value, menu_page_t::root, menu_value_t::beat_pad_label, menu_action_t::none,
+    sampler_menu_item_t::visibility_t::pattern_beat },
 };
 
 static constexpr const sampler_menu_item_t menu_beat_select_items[] = {
@@ -11083,6 +11108,8 @@ static int menu_value_count(menu_value_t value)
   case menu_value_t::usb_keyboard:
   case menu_value_t::wifi_auto_update:
   case menu_value_t::menu_sound:
+  case menu_value_t::sample_pad_label:
+  case menu_value_t::beat_pad_label:
   case menu_value_t::language:
   case menu_value_t::melody_source:
   case menu_value_t::melody_key_follow:
@@ -11172,6 +11199,8 @@ static int menu_value_get(menu_value_t value)
   case menu_value_t::wifi_auto_update: return wifi_auto_update_check ? 1 : 0;
   case menu_value_t::audio_input_source: return (int)recording_source_mode;
   case menu_value_t::menu_sound: return menu_sound_enabled ? 1 : 0;
+  case menu_value_t::sample_pad_label: return pad_labels.sample_name;
+  case menu_value_t::beat_pad_label: return pad_labels.beat_name;
   case menu_value_t::display_brightness: return reg->user_setting.getDisplayBrightness();
   case menu_value_t::led_brightness: return reg->user_setting.getLedBrightness();
   case menu_value_t::language: return reg->user_setting.getLanguage() == kp::def::lang::language_t::ja ? 1 : 0;
@@ -11241,6 +11270,9 @@ static const char* menu_value_text(menu_value_t value, int index)
   case menu_value_t::melody_key_follow:
   case menu_value_t::performance_recording:
     return sampler_menu_text(off_on[index ? 1 : 0]);
+  case menu_value_t::sample_pad_label:
+  case menu_value_t::beat_pad_label:
+    return sampler_menu_text(index ? "Name" : "Wave");
   case menu_value_t::melody_source:
   case menu_value_t::bass_source:
   case menu_value_t::chord_source:
@@ -11524,6 +11556,16 @@ static void menu_value_set(menu_value_t value, int index)
   case menu_value_t::audio_input_source:
     recording_source_mode = (recording_source_mode_t)index;
     break;
+  case menu_value_t::sample_pad_label:
+  case menu_value_t::beat_pad_label: {
+    const bool beat = value == menu_value_t::beat_pad_label;
+    bool& name = beat ? pad_labels.beat_name : pad_labels.sample_name;
+    if (name == (index != 0)) { return; }
+    name = index != 0;
+    reset_grid_cache((uint8_t)(beat ? performance_page_t::drum : performance_page_t::sample));
+    save_sampler_folder_settings();
+    return;
+  }
   case menu_value_t::menu_sound:
     menu_sound_enabled = index != 0;
     if (!menu_sound_enabled) { stop_menu_feedback(); }
@@ -16528,6 +16570,7 @@ static void menu_execute_action(menu_action_t action)
       kp::storage_sd.removeFile(sampler_default_kit_path);
       kp::storage_sd.removeFile(sampler_legacy_default_kit_path);
     }
+    pad_labels = {};
     reset_sampler_sd_folder_selection();
     show_loading_message();
     if (!load_factory_start_project()) {
@@ -24329,6 +24372,7 @@ static void trigger_synth_pad(performance_page_t page, uint8_t pad, int chord_fl
   // A short pattern gate belongs to the preceding attack, including when
   // the player retriggers the same pad before its timer expires.
   part_pattern[(int)page].short_voice = -1;
+  part_pattern[(int)page].gesture_gate = false;
   if (page == performance_page_t::bass || page == performance_page_t::melody) { release_other_mono_notes(page, pad); }
   if (page == performance_page_t::chord && live_performance) { stop_active_chord_voices(); }
   release_synth_trigger(page, pad);
@@ -26095,7 +26139,10 @@ static void select_pattern_root(performance_page_t page, uint8_t pad, uint8_t fl
     if (page == performance_page_t::chord) { release_other_chord_roots(pad); }
     trigger_synth_pad(page, pad, pattern.chord_flags, false, velocity);
     pattern.phrase_voice = pad;
-    // The pattern owns the release even when the gesture has its own REC layer.
+    // A later pattern Off can still end a long note. An early Off hands
+    // this attack to the short-voice timer for the rest of one Note Grid.
+    pattern.gesture_gate = true;
+    pattern.short_off = M5.millis() + loop_quantize_step_ms(loop_length_msec);
     synth_sounding_layer[(uint8_t)page][pad] = pattern.phrase_layer;
     pattern.pending_fill = -1;
   }
@@ -26105,7 +26152,17 @@ static void select_pattern_root(performance_page_t page, uint8_t pad, uint8_t fl
   }
 }
 
-static void pattern_play_short(performance_page_t page, uint8_t pad, uint8_t velocity, uint32_t gate_ms)
+static bool defer_gesture_release(pattern_play_state_t& pattern, uint32_t now)
+{
+  if (!pattern.gesture_gate) { return false; }
+  pattern.gesture_gate = false;
+  if ((int32_t)(now - pattern.short_off) >= 0) { return false; }
+  pattern.short_voice = pattern.phrase_voice;
+  pattern.phrase_voice = -1;
+  return true;
+}
+
+static void pattern_play_short(performance_page_t page, uint8_t pad, uint8_t velocity)
 {
   auto& pattern = part_pattern[(int)page];
   if (performance_page_part_muted(page)
@@ -26114,7 +26171,8 @@ static void pattern_play_short(performance_page_t page, uint8_t pad, uint8_t vel
   trigger_synth_pad(page, pad, pattern.chord_flags, false, velocity);
   pattern.phrase_voice = -1;
   pattern.short_voice = pad;
-  pattern.short_off = M5.millis() + gate_ms;
+  // Only user fills (live or recorded) reach this path, never MIDI steps.
+  pattern.short_off = M5.millis() + std::max<uint32_t>(90, loop_quantize_step_ms(loop_length_msec));
 }
 
 static void trigger_loop_event(const loop_event_t& event, bool live_input = false,
@@ -26163,7 +26221,7 @@ static void trigger_loop_event(const loop_event_t& event, bool live_input = fals
       if (!free && pattern.phrase_source < 0 && !pattern_attack_due && event.type == loop_event_type_t::note_on
        && (!gated || !pattern.has_saved_phrase || pattern.active_root >= 0)) {
         const int root = pattern.active_root;
-        pattern_play_short(event.page, root >= 0 ? (uint8_t)root : (uint8_t)pad, event.velocity, 90);
+        pattern_play_short(event.page, root >= 0 ? (uint8_t)root : (uint8_t)pad, event.velocity);
         pattern.last_hit_position = event.pos_ms;
       }
       return;
@@ -26177,12 +26235,14 @@ static void trigger_loop_event(const loop_event_t& event, bool live_input = fals
          || pattern.phrase_layer != event.layer) { return; }
         pattern.phrase_source = -1;
         if (pattern.phrase_voice < 0) { return; }
+        if (pattern.gesture_gate && defer_gesture_release(pattern, M5.millis())) { return; }
         pad = pattern.phrase_voice;
         pattern.phrase_voice = -1;
       } else if (!loop_is_muted(event.page, event.pad)) {
         const int root = pattern.active_root;
         if (pattern.phrase_voice >= 0) { release_synth_trigger(event.page, pattern.phrase_voice, 4); }
         pattern.phrase_voice = -1;
+        pattern.gesture_gate = false;
         pattern.phrase_source = event.pad;
         pattern.phrase_layer = event.layer;
         if (gated && root < 0) { return; }
@@ -30100,9 +30160,9 @@ static void service_part_pattern(performance_page_t page, uint32_t now, uint32_t
   const auto pad = (uint8_t)(pattern.active_root >= 0 ? pattern.active_root : pattern.pending_fill);
   const uint16_t gesture_layer = pattern.pending_fill_layer;
   pattern.pending_fill = -1;
-  if (pattern.last_hit_position == pattern.fill_position
-   || pattern.short_voice >= 0 || pattern.phrase_voice >= 0) { return; }
-  pattern_play_short(page, pad, 85, 90);
+  // A new gesture can replace a protected short voice before its deadline.
+  if (pattern.last_hit_position == pattern.fill_position || pattern.phrase_voice >= 0) { return; }
+  pattern_play_short(page, pad, 85);
   if (gesture_layer && current_mode == sampler_mode_t::mode_rec && loop_record_enabled
    && !performance_page_part_muted(page)) {
     push_loop_event(page, pad, loop_event_type_t::note_on, pattern.fill_position, gesture_layer,
@@ -30470,12 +30530,9 @@ static void process_encoder_delta(uint8_t encoder, int8_t delta)
         fx_selected = (uint8_t)active_fx;
         fx_param_add(delta);
       }
-    } else if (!any_performance_pad_pressed()) {
-      // A held FX/Mixer control owns both value dials. When idle, ENC2 keeps
-      // selecting Performance Parts while the dedicated left jog (ENC3)
-      // selects Loop Sections.
-      if (encoder == 2) { request_loop_section(delta); }
-      else { page_selector_move(delta); }
+    } else if (encoder == 2 && !any_performance_pad_pressed()) {
+      // Keep ENC2 idle after release so a trailing turn cannot switch parts.
+      request_loop_section(delta);
     }
   } else {
     if (encoder == 2) { request_loop_section(delta); }
@@ -32188,6 +32245,8 @@ static void load_sampler_folder_settings(void)
   }
   wifi_auto_update_check = doc["autoUpdate"] | false;
   menu_sound_enabled = doc["menuSound"] | true;
+  pad_labels.sample_name = doc["samplePadName"] | false;
+  pad_labels.beat_name = doc["beatPadName"] | true;
 }
 
 static void save_sampler_folder_settings(void)
@@ -32199,6 +32258,8 @@ static void save_sampler_folder_settings(void)
   doc["kits"] = sampler_sd_folders[2];
   doc["autoUpdate"] = wifi_auto_update_check;
   doc["menuSound"] = menu_sound_enabled;
+  doc["samplePadName"] = pad_labels.sample_name;
+  doc["beatPadName"] = pad_labels.beat_name;
   std::string out;
   serializeJson(doc, out);
   kp::storage_littlefs.saveFromMemoryToFile(sampler_folder_settings_path, (const uint8_t*)out.data(), out.size());
