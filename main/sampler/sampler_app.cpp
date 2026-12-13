@@ -967,7 +967,12 @@ static slice_wave_view_t edit_slice_view;
 static const int16_t* edit_slice_wave_pcm = nullptr;
 static bool chop_edge_editable(uint8_t pad, bool start);
 static void adjust_chop_edit_edge(int steps);
-static constexpr uint32_t edit_start_color = 0xFF7050u;
+// Preserve hue separation even on the dimmed RGB565 pad backgrounds.
+static constexpr uint32_t button_red = 0xFF3838u;
+static constexpr uint32_t button_orange = 0xFFA828u;
+static constexpr uint32_t button_green = 0x30FF98u;
+static constexpr uint32_t button_green_label = 0x50E098u;
+static constexpr uint32_t edit_start_color = button_red;
 static constexpr uint32_t edit_end_color = 0x50A0FFu;
 // Start/End can be marked by ear while the EDIT preview is running. Keep the
 // range that launched the voice so changing Start does not move the coordinate
@@ -1073,7 +1078,7 @@ static constexpr const char* mixer_part_labels[mixer_part_count] = {
   "BEAT", "SAMPLER", "BASS", "MELODY", "CHORD", "MUSIC"
 };
 static constexpr uint32_t mixer_part_colors[mixer_part_count] = {
-  0xB060E0u, 0xE05050u, 0x4088D8u, 0x40C0A0u, 0xE0A040u, 0xE070C0u
+  0xB060E0u, button_red, 0x4088D8u, 0x40C0A0u, button_orange, 0xE070C0u
 };
 // Physical Mixer layout:
 //   P5 Melody / P6 Chord / P7 Music
@@ -2561,10 +2566,10 @@ static constexpr const char* const edit_param_labels[] = {
 // 表示番号1〜6/7〜12で、赤・橙・黄・緑・青・紫を繰り返す。
 struct pad_color_t { uint32_t bg; uint32_t bg_hi; uint32_t led; uint32_t led_hi; };
 static constexpr const pad_color_t sample_colors[] = {
-  { 0x702020u, 0xFF5050u, led_from_rgb24(0x702020u), led_from_rgb24(0xFF5050u) },
-  { 0x703020u, 0xFF8040u, led_from_rgb24(0x703020u), led_from_rgb24(0xFF8040u) },
+  { 0x701818u, button_red, led_from_rgb24(0x701818u), led_from_rgb24(button_red) },
+  { 0x704810u, button_orange, led_from_rgb24(0x704810u), led_from_rgb24(button_orange) },
   { 0x707020u, 0xFFFF40u, led_from_rgb24(0x707020u), led_from_rgb24(0xFFFF40u) },
-  { 0x207030u, 0x40FF70u, led_from_rgb24(0x207030u), led_from_rgb24(0x40FF70u) },
+  { 0x187044u, button_green, led_from_rgb24(0x187044u), led_from_rgb24(button_green) },
   { 0x203070u, 0x5080FFu, led_from_rgb24(0x203070u), led_from_rgb24(0x5080FFu) },
   { 0x602080u, 0xC040FFu, led_from_rgb24(0x602080u), led_from_rgb24(0xC040FFu) },
 };
@@ -2576,20 +2581,39 @@ static constexpr const pad_color_t fn_color =
 static constexpr uint32_t fx_control_colors[] = {
   0,          // Unused
   0x58C8E8u,  // Filter
-  0x70D870u,  // Gater
+  0x58D888u,  // Gater
   0xE078D0u,  // Crusher
   0xF0D050u,  // Repeat
-  0x58D080u,  // Delay
+  0x40D0A0u,  // Delay
 };
 static constexpr uint32_t fx_tape_stop_color = 0xB070E8u;
 
 // Melody / BassのスケールPadは、音階上の役割を色で示す。ルートと
 // 5度はキーが変わっても同じ役割なので、スケール表へ色を持たせず
 // 実際の発音音程から一度だけ組み立ててキャッシュする。
-static constexpr const pad_color_t pitched_root_color =
-  { 0x603808u, 0xFF9A28u, led_from_rgb24(0x603808u), led_from_rgb24(0xFF9A28u) };
-static constexpr const pad_color_t pitched_fifth_color =
-  { 0x382060u, 0xB070FFu, led_from_rgb24(0x382060u), led_from_rgb24(0xB070FFu) };
+// Precomputed on the RGB565 grid. Each hue follows the same CIE L*
+// ramp (9 to 49), with white text contrast above 4.5:1. Keep the original
+// highlight for the outline, active LEDs and piano roll.
+struct pitched_palette_t {
+  uint32_t highlight;
+  uint32_t background[def::pad::pad_count];
+};
+static constexpr pitched_palette_t pitched_root = { button_red, {
+  0x310C10u, 0x420C10u, 0x521010u, 0x5A1819u, 0x6B1819u, 0x7B1C19u,
+  0x8C1C21u, 0x9C2021u, 0xAD2429u, 0xBD2829u, 0xCE2D29u, 0xDE2D31u,
+} };
+static constexpr pitched_palette_t pitched_fifth = { 0xB070FFu, {
+  0x211431u, 0x29183Au, 0x31204Au, 0x3A2852u, 0x422D63u, 0x523173u,
+  0x5A3984u, 0x63418Cu, 0x6B499Cu, 0x7B4DADu, 0x8455BDu, 0x8C5DCEu,
+} };
+static constexpr pitched_palette_t pitched_melody = { 0x52B29Au, {
+  0x101C19u, 0x102421u, 0x102D29u, 0x193531u, 0x213D3Au, 0x214542u,
+  0x215142u, 0x29594Au, 0x31615Au, 0x316D5Au, 0x3A756Bu, 0x3A826Bu,
+} };
+static constexpr pitched_palette_t pitched_bass = { 0x5288C4u, {
+  0x101C21u, 0x192031u, 0x19283Au, 0x21314Au, 0x213952u, 0x294163u,
+  0x31496Bu, 0x315573u, 0x3A5D84u, 0x3A6594u, 0x426D9Cu, 0x4A75ADu,
+} };
 static pad_color_t pitched_pad_colors[(uint8_t)performance_page_t::max][def::pad::pad_count];
 struct pitched_pad_palette_state_t {
   uint8_t scale = 0xFF;
@@ -2631,26 +2655,17 @@ static void refresh_pitched_pad_palette(performance_page_t page)
   auto& state = pitched_pad_palette_state[page_index];
   if (state.valid && state.scale == scale && state.key == key) { return; }
 
-  const uint32_t page_color = performance_page_colors[page_index];
-  // 役割を持たない音は少し無彩色寄りにして、橙のRootと紫の5度を
-  // ひと目で拾えるようにする。これはScale/Key変更時だけ実行する。
-  const uint32_t gray = (((page_color >> 16) & 0xFF)
-                       + ((page_color >> 8) & 0xFF)
-                       + (page_color & 0xFF)) / 3;
-  const uint32_t bright = ((((page_color >> 16) & 0xFF) * 3 + gray) / 4) << 16
-                        | ((((page_color >> 8) & 0xFF) * 3 + gray) / 4) << 8
-                        | (((page_color & 0xFF) * 3 + gray) / 4);
-  const uint32_t dim = darken_rgb24(bright, 2);
-  const pad_color_t scale_color = {
-    dim, bright, led_from_rgb24(dim), led_from_rgb24(bright)
-  };
+  const auto& base = page == performance_page_t::melody ? pitched_melody : pitched_bass;
   const uint8_t fifth = (key + 7) % 12;
   for (uint8_t pad = 0; pad < def::pad::pad_count; ++pad) {
     const uint8_t display_index = pad_display_number(pad) - 1;
     const uint8_t pitch_class = (sampler_scale_notes[scale][display_index] + key) % 12;
-    pitched_pad_colors[page_index][pad] = pitch_class == key ? pitched_root_color
-      : pitch_class == fifth ? pitched_fifth_color
-      : scale_color;
+    const auto& palette = pitch_class == key ? pitched_root
+                        : pitch_class == fifth ? pitched_fifth : base;
+    const uint32_t bg = palette.background[display_index];
+    pitched_pad_colors[page_index][pad] = {
+      bg, palette.highlight, led_from_rgb24(bg), led_from_rgb24(palette.highlight)
+    };
   }
   state = { scale, key, true };
 }
@@ -2775,6 +2790,12 @@ static uint32_t pad_off_background(const pad_color_t& color)
   return scale_rgb24(color.bg_hi, 3, 8);
 }
 
+static uint32_t performance_pad_background(const pad_color_t& color)
+{
+  return current_page == performance_page_t::melody || current_page == performance_page_t::bass
+      ? color.bg : pad_off_background(color);
+}
+
 static bool synth_pad_assignment_matches(performance_page_t page, uint8_t pad)
 {
   const auto& settings = page_settings(page);
@@ -2793,7 +2814,7 @@ static uint32_t edit_pad_background(int pad)
   if (!edit_timing_page && chop_edit_control_locked(edited, number, edit_synth_page, edit_chop_page)) {
     // Choke remains visibly enabled because Chop timing always requires it.
     if (!edit_synth_page && !edit_chop_page && number == 8) {
-      return scale_rgb24(0xFF8060u, 2, 9);
+      return scale_rgb24(button_orange, 2, 9);
     }
     return 0x101014u;
   }
@@ -2824,7 +2845,7 @@ static uint32_t edit_pad_background(int pad)
     switch (number) {
     case 1: accent = chop_tempo_color; assigned = true; enabled = edit_chop_fit_mode == chop_fit_mode_t::fit_bgm; break;
     case 2: accent = chop_tempo_color; assigned = true; enabled = edit_chop_fit_mode == chop_fit_mode_t::keep_speed; break;
-    case 4: accent = 0xFFB050u; assigned = true; enabled = edit_chop_count_mode == chop_count_mode_t::tap_cut; focused = edit_chop_tap_cut_active; break;
+    case 4: accent = 0xFFBC40u; assigned = true; enabled = edit_chop_count_mode == chop_count_mode_t::tap_cut; focused = edit_chop_tap_cut_active; break;
     case 5: accent = 0xF0C050u; assigned = true; enabled = edit_chop_count_mode == chop_count_mode_t::four; break;
     case 6: accent = 0xF0C050u; assigned = true; enabled = edit_chop_count_mode == chop_count_mode_t::eight; break;
     case 7: accent = 0xF0C050u; assigned = true; enabled = edit_chop_count_mode == chop_count_mode_t::twelve; break;
@@ -2849,7 +2870,7 @@ static uint32_t edit_pad_background(int pad)
       enabled = synth_pad_assignment_matches(performance_page_t::bass, (uint8_t)edit_pad);
       break;
     case 5: accent = 0x70B8FFu; assigned = true; focused = edit_param == 12; break;
-    case 6: accent = 0xF0A050u; assigned = true; focused = edit_param == 9; break;
+    case 6: accent = button_orange; assigned = true; focused = edit_param == 9; break;
     case 7: accent = 0xC090FFu; assigned = true; focused = edit_param == 13; break;
     case 9: accent = 0x80E0B0u; assigned = true; enabled = sustain_ready; focused = edit_param == 10; break;
     case 10: accent = 0x50D8D0u; assigned = true; focused = edit_param == 7; break;
@@ -2861,14 +2882,14 @@ static uint32_t edit_pad_background(int pad)
     case 1: accent = 0xF0C050u; assigned = edit_source_page != performance_page_t::drum; break;
     case 2: accent = 0x50D8D0u; assigned = edit_source_page != performance_page_t::drum; enabled = sustain_ready; break;
     case 3: accent = 0xE8C040u; assigned = edit_source_page != performance_page_t::drum; break;
-    case 4: accent = 0xFF6060u; assigned = true; break;
+    case 4: accent = button_red; assigned = true; break;
     case 5: accent = 0x50C8D8u; assigned = true; enabled = edited.hold_enabled; focused = edit_param == 5; break;
     case 6: accent = 0xF0C050u; assigned = true; enabled = edited.loop_enabled; focused = edit_param == 4; break;
     case 7: accent = 0xD080E0u; assigned = true; enabled = edited.reverse; focused = edit_param == 6; break;
-    case 8: accent = 0xFF8060u; assigned = true; enabled = edited.choke_enabled; focused = edit_param == 11; break;
-    case 9: accent = 0xFF7050u; assigned = true; focused = edit_param == 0; break;
+    case 8: accent = button_orange; assigned = true; enabled = edited.choke_enabled; focused = edit_param == 11; break;
+    case 9: accent = edit_start_color; assigned = true; focused = edit_param == 0; break;
     case 10: accent = 0x50A0FFu; assigned = true; focused = edit_param == 1; break;
-    case 11: accent = 0x60E080u; assigned = true; focused = edit_param == 2; break;
+    case 11: accent = button_green_label; assigned = true; focused = edit_param == 2; break;
     case 12: accent = 0xB080FFu; assigned = true; focused = edit_param == 3; break;
     default: break;
     }
@@ -2920,12 +2941,48 @@ static uint32_t pad_led_surface_color(int pad)
     return (pads[pad].pressed || playing) ? scale_rgb24(accent, 3, 8)
                                           : scale_rgb24(accent, 1, 8);
   }
-  return pad_highlighted(pad) || pad_repeat_next_msec[pad] ? color.bg_hi : pad_off_background(color);
+  return pad_highlighted(pad) || pad_repeat_next_msec[pad] ? color.bg_hi : performance_pad_background(color);
 }
 
 static void update_pad_led(int pad) {
   kp::system_registry->rgbled_control.setColor(pad_to_button(pad),
     led_from_rgb24(pad_led_surface_color(pad)));
+}
+
+static constexpr const uint32_t menu_ok_label_color = 0x98FFDCu;
+static constexpr const uint32_t menu_ok_bg = 0x24483Cu;
+static constexpr uint32_t menu_back_label_color = 0xB8EAFFu;
+static constexpr uint32_t menu_back_bg = 0x143C78u;
+static constexpr uint32_t menu_exit_label_color = 0xFFD0D0u;
+static constexpr uint32_t menu_exit_bg = 0x601820u;
+static constexpr uint32_t menu_stop_label_color = 0xFF7474u;
+static constexpr uint32_t menu_stop_bg = 0x401818u;
+
+struct fn_action_style_t {
+  const char* label;
+  uint32_t fg;
+  uint32_t bg;
+};
+
+// Resolve the action once for both the LCD and the physical key LEDs.
+// A held button retains its action color even as a new page opens.
+static fn_action_style_t fn_action_style(int fn)
+{
+  if (fn == 0) { return {}; }
+  const bool post_chop = post_chop_prompt_active || post_chop_fn2_engaged || post_chop_fn3_engaged;
+  if (post_chop || edit_pad >= 0) {
+    if (fn == 1) {
+      return { !post_chop && edit_chop_page ? "CHOP" : "OK", menu_ok_label_color, menu_ok_bg };
+    }
+    if (post_chop || edit_chop_page || edit_timing_page || edit_synth_page) {
+      return { "Back", menu_back_label_color, menu_back_bg };
+    }
+    return { "Exit", menu_exit_label_color, menu_exit_bg };
+  }
+  if (current_mode == sampler_mode_t::mode_fx && fn == 2 && mixer_active) {
+    return { "Exit", menu_exit_label_color, menu_exit_bg };
+  }
+  return {};
 }
 
 static void update_fn_led(int fn) {
@@ -2934,14 +2991,14 @@ static void update_fn_led(int fn) {
    && sound_page_preview_active) {
     active = true;
   }
-  if (current_mode == sampler_mode_t::mode_fx && fn == 2 && mixer_active) { active = true; }
   if (fn == 1 && (current_page == performance_page_t::melody
                || current_page == performance_page_t::bass
                || current_page == performance_page_t::chord)
       && performance_page_part_muted(current_page)) { active = true; }
   if (fn == 1 && current_page == performance_page_t::music
    && mixer_part_muted[(uint8_t)mixer_part_t::music]) { active = true; }
-  uint32_t surface = active ? fn_color.bg_hi : fn_color.bg;
+  const auto action = fn_action_style(fn);
+  const uint32_t surface = action.label ? action.bg : active ? fn_color.bg_hi : fn_color.bg;
   kp::system_registry->rgbled_control.setColor(fn_to_button(fn), led_from_rgb24(surface));
 }
 
@@ -5820,7 +5877,7 @@ static void draw_sample_points(M5Canvas& c, const sample_slot_t& slot, bool show
   int right = std::max(sx, ex);
   c.fillRect(0, 0, left, h, 0x181820u);
   c.fillRect(right + 1, 0, w - right - 1, h, 0x181820u);
-  uint32_t start_color = (show_active_param && edit_param == 0) ? 0xFF7050u : 0xB05040u;
+  uint32_t start_color = (show_active_param && edit_param == 0) ? edit_start_color : 0xB05040u;
   uint32_t end_color = (show_active_param && edit_param == 1) ? 0x50A0FFu : 0x4070B0u;
   c.drawFastVLine(sx, 0, h, start_color);
   c.drawFastVLine(sx + 1 < w ? sx + 1 : sx, 0, h, start_color);
@@ -6719,12 +6776,12 @@ static void draw_wave(void) {
       push_wave_canvas();
       return;
     }
-    uint32_t accent = edit_param == 0 ? 0xFF7050u : edit_param == 1 ? 0x50A0FFu
-                    : edit_param == 2 ? 0x60E080u : edit_param == 3 ? 0xB080FFu
+    uint32_t accent = edit_param == 0 ? edit_start_color : edit_param == 1 ? 0x50A0FFu
+                    : edit_param == 2 ? button_green_label : edit_param == 3 ? 0xB080FFu
                     : edit_param == 4 ? 0xF0D060u : edit_param == 5 ? 0x50C8D8u
                     : edit_param == 6 ? 0xD080E0u : edit_param <= 8 ? 0x50D8D0u
-                    : edit_param == 9 ? 0xF0A050u : edit_param == 10 ? 0x80E0B0u
-                    : edit_param == 11 ? 0xFF8060u : edit_param == 12 ? 0x70B8FFu
+                    : edit_param == 9 ? button_orange : edit_param == 10 ? 0x80E0B0u
+                    : edit_param == 11 ? button_orange : edit_param == 12 ? 0x70B8FFu
                     : edit_param == 13 ? 0xC090FFu
                     : edit_param == edit_param_beat_sync
                       ? (slot.beatSyncAvailable() ? 0x50C8D8u : 0x808088u) : 0xE8C040u;
@@ -7241,6 +7298,8 @@ enum class icon_t : uint8_t {
   reverse,     // 逆再生
   trash,       // 削除
   volume,      // 音量
+  ok,          // 確定
+  touch,       // Melody Touch
   exit_door,   // 編集終了
   one_shot,    // One (▶+終端バー)
   hold_gate,   // Hold (ゲート波形)
@@ -7260,6 +7319,8 @@ static const sampler_icon_t& icon_asset(icon_t icon, bool large)
   case icon_t::trash:      return large ? icon_trash_24   : icon_trash_12;
   case icon_t::volume:     return large ? icon_volume_24  : icon_volume_12;
   case icon_t::mute:       return large ? icon_mute_24    : icon_mute_12;
+  case icon_t::ok:         return icon_ok_24;
+  case icon_t::touch:      return icon_touch_24;
   case icon_t::exit_door:  return large ? icon_exit_24    : icon_exit_12;
   case icon_t::one_shot:   return large ? icon_one_24     : icon_one_12;
   case icon_t::hold_gate:  return large ? icon_hold_24    : icon_hold_12;
@@ -7401,7 +7462,7 @@ static void draw_pad_frame(int pad)
   const uint32_t frame = sample_delete_targeted(pad) ? 0xFFFFFFu
                        : active ? color.bg_hi
                        : sound_pad_focused(pad) ? 0xFFFFFFu
-                                               : pad_off_background(color);
+                                               : performance_pad_background(color);
   const int x = grid_x + (pad % 4) * col_pitch;
   const int y = grid_y + (pad / 4) * row_pitch;
   auto& d = M5.Display;
@@ -7448,7 +7509,6 @@ static void draw_audio_pad_label(m5gfx::LovyanGFX& d, int pad, int x, int y,
                  pad_wave_column_width, std::max(1, height), wave_color);
     }
   }
-  int hold_label_space = 0;
   if (badges) {
     // 再生方式/ミュートのアイコンバッジ。縁取りを避け、単色面に大きめに描く。
     int bx = x + pad_w - 10;
@@ -7456,7 +7516,7 @@ static void draw_audio_pad_label(m5gfx::LovyanGFX& d, int pad, int x, int y,
     uint32_t plate = 0x08080Cu;
     d.fillRoundRect(x + pad_w - 19, y + 1, 18, 18, 3, plate);
     if (muted) {
-      draw_icon(d, icon_t::mute, bx, by, 5, 0xFF7070u, plate);
+      draw_icon(d, icon_t::mute, bx, by, 5, button_red, plate);
     } else {
       icon_t icon = slot.loop_enabled ? icon_t::loop_arrow
                   : slot.hold_enabled ? icon_t::hold_gate
@@ -7465,21 +7525,72 @@ static void draw_audio_pad_label(m5gfx::LovyanGFX& d, int pad, int x, int y,
       if (slot.loop_enabled && slot.hold_enabled) {
         d.setFont(&fonts::efontJA_16_b);
         d.setTextSize(1);
-        d.setTextDatum(m5gfx::textdatum_t::bottom_right);
-        d.setTextColor(0x80D0FFu, plate);
-        d.drawString("H", x + pad_w - 3, y + cell_h - 3);
-        hold_label_space = d.textWidth("H") + 4;
+        // In Name mode keep H on the icon row, above the full-width label.
+        d.setTextDatum(name ? m5gfx::textdatum_t::top_left : m5gfx::textdatum_t::bottom_right);
+        d.setTextColor(0x80D0FFu, name ? background : plate);
+        if (name) { d.drawString("H", x + 4, y + 3); }
+        else { d.drawString("H", x + pad_w - 3, y + cell_h - 3); }
       }
     }
   }
   if (name) {
-    // Leave the top right free for the playback badge and the bottom right
-    // for H. PLAY/REC drum pads have just a small number in the top left.
-    const int cx = x + (pad_w - hold_label_space) / 2;
+    const int cx = x + pad_w / 2;
     const int cy = y + (badges ? 28 : cell_h / 2);
     if (!slot.name[0]) { d.drawFastHLine(cx - 4, cy, 9, foreground); return; }
-    draw_pad_name(d, slot, cx, cy, foreground, background, pad_w - 4 - hold_label_space);
+    draw_pad_name(d, slot, cx, cy, foreground, background, pad_w - 4);
   }
+}
+
+static uint8_t pitched_note_for_order(performance_page_t page, uint8_t order)
+{
+  const auto& settings = page_settings(page);
+  const uint8_t scale = std::min<uint8_t>(harmony_scale, sampler_scale_count - 1);
+  return (uint8_t)std::clamp<int>(sampler_scale_notes[scale][order]
+    + pitched_page_key(page) + pitched_page_octave_semitones(page, settings), 0, 127);
+}
+
+static void draw_pitched_pad_label(m5gfx::LovyanGFX& d, int x, int y, uint8_t order,
+                                   bool muted, uint32_t background)
+{
+  const uint8_t note = pitched_note_for_order(current_page, order);
+  const uint8_t pc = note % 12;
+  const char letter[] = { "CDDEEFFGAABB"[pc], 0 };
+  const uint32_t fg = muted ? blend_rgb24(background, 0xFFFFFFu, 1, 2) : 0xFFFFFFu;
+  d.setTextDatum(m5gfx::textdatum_t::top_left);
+  d.setTextColor(fg, background);
+  d.setFont(&fonts::efontJA_16_b);
+  d.setTextSize(2);
+  d.drawString(letter, x + 13, y + 6);
+  d.setTextSize(1);
+
+  // Reserve the right column for the accidental above the octave.
+  const int right = x + pad_w - 3;
+  d.setTextDatum(m5gfx::textdatum_t::top_right);
+  if (pc == 6) {
+    d.drawString("#", right, y + 4);
+  } else if (pc == 1 || pc == 3 || pc == 8 || pc == 10) {
+    // A flat has a tapered bowl, unlike the lowercase letter b.
+    const int left = right - 8;
+    d.fillRect(left, y + 5, 2, 14, fg);
+    d.drawFastHLine(left + 2, y + 10, 4, fg);
+    d.drawFastHLine(left + 2, y + 11, 5, fg);
+    d.fillRect(left + 6, y + 12, 2, 2, fg);
+    for (int row = 0; row < 5; ++row) {
+      d.drawFastHLine(left + 5 - row, y + 14 + row, 2, fg);
+    }
+  }
+  char octave[4];
+  snprintf(octave, sizeof(octave), "%d", note / 12 - 1);
+  if (note < 12) { d.setFont(&fonts::efontJA_10_b); }
+  d.setTextDatum(m5gfx::textdatum_t::bottom_right);
+  d.drawString(octave, right, y + cell_h - 3);
+
+  d.setFont(&fonts::efontJA_10_b);
+  d.setTextDatum(m5gfx::textdatum_t::top_left);
+  d.setTextColor(blend_rgb24(background, 0xFFFFFFu, 3, 4), background);
+  char number[4];
+  snprintf(number, sizeof(number), "%u", (unsigned)order + 1);
+  d.drawString(number, x + 3, y + 3);
 }
 
 static void draw_pad_content(m5gfx::LovyanGFX& d, int pad, int origin_x = 0, int origin_y = 0)
@@ -7493,7 +7604,7 @@ static void draw_pad_content(m5gfx::LovyanGFX& d, int pad, int origin_x = 0, int
   }
   auto& c = pad_colors(pad);
   // パッド本体は常にOFF色で描く。演奏状態は最後に外枠だけで示す。
-  uint32_t background = pad_off_background(c);
+  uint32_t background = performance_pad_background(c);
   if (current_page == performance_page_t::drum && beat_format != beat_format_t::pattern) {
     background = pad_off_background(empty_color);
   }
@@ -7534,7 +7645,7 @@ static void draw_pad_content(m5gfx::LovyanGFX& d, int pad, int origin_x = 0, int
       switch (number) {
       case 1: label = "FIT"; accent = chop_tempo_color; enabled = edit_chop_fit_mode == chop_fit_mode_t::fit_bgm; break;
       case 2: label = "KEEP"; accent = chop_tempo_color; enabled = edit_chop_fit_mode == chop_fit_mode_t::keep_speed; break;
-      case 4: label = "TAP CUT"; accent = 0xFFB050u; enabled = edit_chop_count_mode == chop_count_mode_t::tap_cut; focused = edit_chop_tap_cut_active; break;
+      case 4: label = "TAP CUT"; accent = 0xFFBC40u; enabled = edit_chop_count_mode == chop_count_mode_t::tap_cut; focused = edit_chop_tap_cut_active; break;
       case 5: label = "4"; accent = 0xF0C050u; enabled = edit_chop_count_mode == chop_count_mode_t::four; break;
       case 6: label = "8"; accent = 0xF0C050u; enabled = edit_chop_count_mode == chop_count_mode_t::eight; break;
       case 7: label = "12"; accent = 0xF0C050u; enabled = edit_chop_count_mode == chop_count_mode_t::twelve; break;
@@ -7568,7 +7679,7 @@ static void draw_pad_content(m5gfx::LovyanGFX& d, int pad, int origin_x = 0, int
         break;
       case 6:
         label = "Rel";
-        accent = 0xF0A050u;
+        accent = button_orange;
         focused = edit_param == 9;
         break;
       case 7:
@@ -7611,7 +7722,7 @@ static void draw_pad_content(m5gfx::LovyanGFX& d, int pad, int origin_x = 0, int
       break;
     case 4:
       trash = true;
-      accent = 0xFF6060u;
+      accent = button_red;
       break;
     case 5:
       label = "Hold";
@@ -7633,13 +7744,13 @@ static void draw_pad_content(m5gfx::LovyanGFX& d, int pad, int origin_x = 0, int
       break;
     case 8:
       label = "Choke";
-      accent = 0xFF8060u;
+      accent = button_orange;
       enabled = edited.choke_enabled;
       focused = edit_param == 11;
       break;
-    case 9: label = "Start"; focused = edit_param == 0; accent = 0xFF7050u; break;
+    case 9: label = "Start"; focused = edit_param == 0; accent = edit_start_color; break;
     case 10: label = "End"; focused = edit_param == 1; accent = 0x50A0FFu; break;
-    case 11: label = "Vol"; focused = edit_param == 2; accent = 0x60E080u; break;
+    case 11: label = "Vol"; focused = edit_param == 2; accent = button_green_label; break;
     case 12: label = "Pitch"; focused = edit_param == 3; accent = 0xB080FFu; break;
     default: break;
     }
@@ -7863,19 +7974,11 @@ static void draw_pad_content(m5gfx::LovyanGFX& d, int pad, int origin_x = 0, int
     const uint8_t order = pad_display_number((uint8_t)pad) - 1;
     char label[12] = {};
     const bool muted = loop_is_muted(current_page, (uint8_t)pad);
-    bool chord_degree_label_drawn = false;
+    bool label_drawn = false;
     if (current_page == performance_page_t::melody
      || current_page == performance_page_t::bass) {
-      static constexpr const char* note_names[] = {
-        "C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"
-      };
-      const auto& settings = page_settings(current_page);
-      uint8_t scale = std::min<uint8_t>(harmony_scale, sampler_scale_count - 1);
-      uint8_t note = std::clamp<int>(
-        sampler_scale_notes[scale][order] + pitched_page_key(current_page)
-          + pitched_page_octave_semitones(current_page, settings),
-        0, 127);
-      snprintf(label, sizeof(label), "%s%d", note_names[note % 12], note / 12 - 1);
+      draw_pitched_pad_label(d, x, y, order, muted, background);
+      label_drawn = true;
     } else if (current_page == performance_page_t::chord) {
       const uint8_t degree = chord_degree_for_order(order);
       if (degree != 0) {
@@ -7919,14 +8022,14 @@ static void draw_pad_content(m5gfx::LovyanGFX& d, int pad, int origin_x = 0, int
         d.setTextColor(0x808090u, background);
         char degree_text[2] = { (char)('0' + degree), 0 };
         d.drawString(degree_text, x + 3, y + 2);
-        chord_degree_label_drawn = true;
+        label_drawn = true;
       }
       static constexpr const char* modifier_labels[] = {
         "", "", "", "SWAP", "", "", "", "7th", "", "sus4", "9th", "M7"
       };
       snprintf(label, sizeof(label), "%s", modifier_labels[order]);
     }
-    if (!chord_degree_label_drawn) {
+    if (!label_drawn) {
       d.setFont(&fonts::efontJA_16_b);
       d.setTextSize(1);
       d.setTextDatum(m5gfx::textdatum_t::middle_center);
@@ -7959,7 +8062,7 @@ static void draw_pad_content(m5gfx::LovyanGFX& d, int pad, int origin_x = 0, int
   const uint32_t frame = sample_delete_targeted(pad) ? 0xFFFFFFu
                        : active ? c.bg_hi
                        : sound_pad_focused(pad) ? 0xFFFFFFu
-                                               : pad_off_background(c);
+                                               : performance_pad_background(c);
   d.drawRoundRect(x, y, pad_w, cell_h, 6, frame);
   d.drawRoundRect(x + 1, y + 1, pad_w - 2, cell_h - 2, 5, frame);
 }
@@ -8116,22 +8219,71 @@ static void draw_pad(int pad)
   d.endWrite();
 }
 
-static constexpr const uint32_t edit_vol_color   = 0x60E080u;
+static constexpr const uint32_t edit_vol_color   = button_green_label;
 static constexpr const uint32_t edit_pitch_color = 0xB080FFu;
-static constexpr const uint32_t edit_preview_label_color = 0x70E080u;
-static constexpr const uint32_t menu_ok_label_color = 0xB0FFD0u;
-static constexpr const uint32_t menu_back_label_color = 0xFFD0D0u;
+static constexpr const uint32_t edit_preview_label_color = button_green_label;
+// OK is rasterized at its final size so the two letters have smooth
+// edges without loading another full font. Both arrows share a baseline.
+static void draw_menu_label(m5gfx::LovyanGFX& d, const char* label, int cx, int cy,
+                            uint32_t fg, uint32_t bg)
+{
+  if ((label[0] == '+' || label[0] == '-') && !label[1]) {
+    d.fillRect(cx - 8, cy - 2, 16, 4, fg);
+    if (label[0] == '+') { d.fillRect(cx - 2, cy - 8, 4, 16, fg); }
+    return;
+  }
+  const bool ok = !strcmp(label, "OK");
+  const bool back = !strcmp(label, "Back") || !strcmp(label, "BACK");
+  const bool exit = !strcmp(label, "Exit") || !strcmp(label, "EXIT");
+  if (ok) {
+    draw_icon(d, icon_t::ok, cx, cy - 8, 8, fg, bg);
+  } else {
+    // Paint the transparent padding of the 24px icon before the text.
+    if (exit) { draw_icon(d, icon_t::exit_door, cx, cy + 8, 8, fg, bg); }
+    d.setFont(&fonts::efontJA_16_b);
+    d.setTextDatum(m5gfx::textdatum_t::middle_center);
+    d.setTextColor(fg, bg);
+    d.setTextSize(1);
+    d.drawString(label, cx, cy - (exit ? 10 : back ? 8 : 0));
+  }
+  if (ok || back) {
+    const int dir = ok ? 1 : -1;
+    const int y = cy + 9;
+    for (int offset : {-4, 4}) {
+      for (int dy = -4; dy <= 4; ++dy) {
+        d.drawFastHLine(cx + offset + dir * (2 - abs(dy)) - 1, y + dy, 3, fg);
+      }
+    }
+  }
+}
+
+static void draw_mixer_faders(m5gfx::LovyanGFX& d, int cx, int cy, uint32_t fg, uint32_t bg)
+{
+  // Three staggered slider caps with a contrasting index on each cap.
+  static constexpr int8_t positions[] = { -5, 5, -2 };
+  for (int i = 0; i < 3; ++i) {
+    const int x = cx + (i - 1) * 10;
+    const int y = cy + positions[i];
+    d.fillRect(x - 1, cy - 12, 2, 24, fg);
+    d.fillRoundRect(x - 4, y - 3, 8, 7, 2, fg);
+    d.drawFastHLine(x - 3, y, 6, bg);
+  }
+}
 
 static void draw_fn_content(m5gfx::LovyanGFX& d, int fn, int origin_x = 0, int origin_y = 0)
 {
   const int x = fn_x - origin_x;
   const int y = grid_y + fn * row_pitch - origin_y;
+  const auto action = fn_action_style(fn);
+  if (action.label) {
+    d.fillRoundRect(x, y, fn_w, cell_h, 6, action.bg);
+    d.drawRoundRect(x, y, fn_w, cell_h, 6, fn_pressed[fn] ? 0xFFFFFFu : 0x606078u);
+    draw_menu_label(d, action.label, x + fn_w / 2, y + cell_h / 2, action.fg, action.bg);
+    return;
+  }
   bool active = fn_pressed[fn];
   if (current_mode == sampler_mode_t::mode_sound && fn == 0
    && sound_page_preview_active && synth_menu_preview_sample_active) {
-    active = true;
-  }
-  if (current_mode == sampler_mode_t::mode_fx && fn == 2 && mixer_active) {
     active = true;
   }
   if (fn == 1
@@ -8143,14 +8295,6 @@ static void draw_fn_content(m5gfx::LovyanGFX& d, int fn, int origin_x = 0, int o
    && mixer_part_muted[(uint8_t)mixer_part_for_page(current_page)]) {
     active = true;
   }
-  auto fn_accent = [fn]() -> uint32_t {
-    if (current_mode == sampler_mode_t::mode_sound) {
-      static constexpr uint32_t colors[] = { 0xFFB050u, 0x80D0FFu, 0xFF7070u };
-      return colors[fn];
-    }
-    static constexpr uint32_t colors[] = { 0x70E080u, 0x80D0FFu, 0xB080FFu };
-    return colors[fn];
-  };
   uint32_t bg = active ? fn_color.bg_hi : fn_color.bg;
   const bool free_button = fn == 2 && current_mode == sampler_mode_t::mode_play
       && has_pattern_play(current_page) && edit_pad < 0
@@ -8164,46 +8308,11 @@ static void draw_fn_content(m5gfx::LovyanGFX& d, int fn, int origin_x = 0, int o
   const int s = 9;
   uint32_t color = active ? 0xFFFFFFu : 0x9090C0u;
 
-  if (post_chop_prompt_active || post_chop_fn2_engaged || post_chop_fn3_engaged) {
-    if (fn == 0) {
-      draw_icon(d, icon_t::volume, cx, cy, s,
-                active ? 0xFFFFFFu : edit_preview_label_color, bg);
-    } else {
-      d.setFont(&fonts::efontJA_16_b);
-      d.setTextSize(1);
-      d.setTextDatum(m5gfx::textdatum_t::middle_center);
-      d.setTextColor(active ? 0xFFFFFFu
-                     : fn == 1 ? menu_ok_label_color : menu_back_label_color, bg);
-      d.drawString(fn == 1 ? "OK" : "BACK", cx, cy);
-    }
-    return;
-  }
-
-  if (edit_pad >= 0) {
-    // EDIT中はFnを確定系へ固定し、編集対象はPad 1〜12で選ぶ。
-    if (edit_chop_page) {
-      if (fn == 0) {
-        draw_icon(d, edit_chop_tap_cut_active ? icon_t::stop : icon_t::volume, cx, cy, s,
-                  active ? 0xFFFFFFu : edit_preview_label_color, bg);
-      } else {
-        d.setFont(&fonts::efontJA_16_b);
-        d.setTextSize(1);
-        d.setTextDatum(m5gfx::textdatum_t::middle_center);
-        d.setTextColor(active ? 0xFFFFFFu
-                       : fn == 1 ? menu_ok_label_color : menu_back_label_color, bg);
-        d.drawString(fn == 1 ? "CHOP" : "BACK", cx, cy);
-      }
-    } else if (fn == 0) {
-      draw_icon(d, icon_t::volume, cx, cy, s,
-                active ? 0xFFFFFFu : edit_preview_label_color, bg);
-    } else {
-      d.setFont(&fonts::efontJA_16_b);
-      d.setTextSize(1);
-      d.setTextDatum(m5gfx::textdatum_t::middle_center);
-      d.setTextColor(active ? 0xFFFFFFu
-                     : fn == 1 ? menu_ok_label_color : menu_back_label_color, bg);
-      d.drawString(fn == 1 ? "OK" : (edit_timing_page || edit_synth_page) ? "BACK" : "EXIT", cx, cy);
-    }
+  // Fn2/Fn3 actions were drawn above. Fn1 remains the preview transport.
+  if (edit_pad >= 0 || post_chop_prompt_active || post_chop_fn2_engaged || post_chop_fn3_engaged) {
+    const bool cutting = edit_pad >= 0 && edit_chop_page && edit_chop_tap_cut_active;
+    draw_icon(d, cutting ? icon_t::stop : icon_t::volume, cx, cy, s,
+              active ? 0xFFFFFFu : edit_preview_label_color, bg);
     return;
   }
 
@@ -8211,7 +8320,7 @@ static void draw_fn_content(m5gfx::LovyanGFX& d, int fn, int origin_x = 0, int o
     d.setFont(&fonts::efontJA_16_b);
     d.setTextSize(1);
     d.setTextDatum(m5gfx::textdatum_t::middle_center);
-    d.setTextColor(active ? 0xFFFFFFu : 0xFF7070u, bg);
+    d.setTextColor(active ? 0xFFFFFFu : button_red, bg);
     d.drawString(recording_via_fn1 ? "STOP" : "REC", cx, cy);
     return;
   }
@@ -8221,11 +8330,11 @@ static void draw_fn_content(m5gfx::LovyanGFX& d, int fn, int origin_x = 0, int o
     if (fn == 0) {
       const bool playing = sound_page_preview_active;
       draw_icon(d, playing ? icon_t::stop : icon_t::volume, cx, cy, s,
-                active ? 0xFFFFFFu : playing ? 0xFF7070u : edit_preview_label_color, bg);
+                active ? 0xFFFFFFu : playing ? button_red : edit_preview_label_color, bg);
     } else if (fn == 1) {
       draw_icon(d, icon_t::mute, cx, cy, s, color, bg);
     } else if (current_page == performance_page_t::sample || beat_sound_surface(current_page)) {
-      draw_icon(d, icon_t::trash, cx, cy, s, active ? 0xFFFFFFu : 0xFF7070u, bg);
+      draw_icon(d, icon_t::trash, cx, cy, s, active ? 0xFFFFFFu : button_red, bg);
     }
     break; }
   case sampler_mode_t::mode_play: {
@@ -8234,14 +8343,10 @@ static void draw_fn_content(m5gfx::LovyanGFX& d, int fn, int origin_x = 0, int o
         draw_record_button_icon(d, cx, cy, active, bg);
       } else {
         draw_icon(d, loop_playing ? icon_t::stop : icon_t::play, cx, cy, s,
-                  active ? 0xFFFFFFu : loop_playing ? 0xFF7070u : 0x70E080u, bg);
+                  active ? 0xFFFFFFu : loop_playing ? button_red : button_green_label, bg);
       }
     } else if (fn == 1 && current_page == performance_page_t::melody) {
-      d.setFont(&fonts::efontJA_16_b);
-      d.setTextSize(1);
-      d.setTextDatum(m5gfx::textdatum_t::middle_center);
-      d.setTextColor(active ? 0xFFFFFFu : 0xB080FFu, bg);
-      d.drawString("TOUCH", cx, cy);
+      draw_icon(d, icon_t::touch, cx, cy, s, active ? 0xFFFFFFu : 0xB080FFu, bg);
     } else if (fn == 1) {
       draw_icon(d, icon_t::mute, cx, cy, s, color, bg);
     } else if (has_pattern_play(current_page)) {
@@ -8259,32 +8364,28 @@ static void draw_fn_content(m5gfx::LovyanGFX& d, int fn, int origin_x = 0, int o
         draw_record_button_icon(d, cx, cy, active, bg);
       } else {
         draw_icon(d, loop_playing ? icon_t::stop : icon_t::play, cx, cy, s,
-                  active ? 0xFFFFFFu : loop_playing ? 0xFF7070u : 0x70E080u, bg);
+                  active ? 0xFFFFFFu : loop_playing ? button_red : button_green_label, bg);
       }
     } else if (fn == 1) {
       draw_icon(d, icon_t::mute, cx, cy, s, color, bg);
     } else {
-      d.setFont(&fonts::efontJA_16_b);
-      d.setTextSize(1);
-      d.setTextDatum(m5gfx::textdatum_t::middle_center);
-      d.setTextColor(active ? 0xFFFFFFu : 0xB080FFu, bg);
-      d.drawString("MIX", cx, cy);
+      draw_mixer_faders(d, cx, cy, active ? 0xFFFFFFu : 0xC8A8FFu, bg);
     }
     break; }
   case sampler_mode_t::mode_rec:
     if (fn == 0) {
       // 未確定: ループを閉じる / 確定後: 再生状態のトグル
       if (!loop_length_fixed) {
-        draw_icon(d, icon_t::loop_end, cx - 2, cy, s, active ? 0xFFFFFFu : 0xFFB050u, bg);
+        draw_icon(d, icon_t::loop_end, cx - 2, cy, s, active ? 0xFFFFFFu : 0xFFBC40u, bg);
       } else if (loop_playing) {
-        draw_icon(d, icon_t::stop, cx, cy, s, active ? 0xFFFFFFu : 0xFF7070u, bg);
+        draw_icon(d, icon_t::stop, cx, cy, s, active ? 0xFFFFFFu : button_red, bg);
       } else {
-        draw_icon(d, icon_t::play, cx, cy, s, active ? 0xFFFFFFu : 0x70E080u, bg);
+        draw_icon(d, icon_t::play, cx, cy, s, active ? 0xFFFFFFu : button_green_label, bg);
       }
     } else if (fn == 1) {
       draw_icon(d, icon_t::mute, cx, cy, s, color, bg);
     } else {
-      draw_icon(d, icon_t::trash, cx, cy, s, color, bg);
+      draw_icon(d, icon_t::trash, cx, cy, s, active ? 0xFFFFFFu : button_red, bg);
     }
     break;
   default:
@@ -12123,8 +12224,8 @@ static void update_menu_keypad_leds()
       const int fn = button_to_fn(btn);
       const uint32_t bg = pad >= 0 ? 0x203040u
                         : fn == 0 ? (loop_playing ? 0x4088C0u : 0x263848u)
-                        : fn == 1 ? 0x304838u
-                        : fn == 2 ? 0x483030u : 0x202028u;
+                        : fn == 1 ? menu_ok_bg
+                        : fn == 2 ? menu_back_bg : 0x202028u;
       kp::system_registry->rgbled_control.setColor(btn, led_from_rgb24(bg));
     }
     return;
@@ -12144,15 +12245,15 @@ static void update_menu_keypad_leds()
       || adjust || preview || (input_assignment_list_active && btn == 14));
     uint32_t bg = command ? 0x263048u : 0x202028u;
     if (input_assignment_list_active && btn == 14) {
-      bg = 0x483030u;
+      bg = menu_stop_bg;
     } else if ((!wait_pad || confirm_import) && btn == 9) {
-      bg = 0x304838u;
+      bg = menu_ok_bg;
     } else if (adjust) {
-      bg = btn == 14 ? 0x304838u : 0x364058u;
+      bg = btn == 14 ? menu_ok_bg : 0x364058u;
     } else if (preview) {
-      bg = file_preview_playing ? 0x483030u : 0x263848u;
+      bg = file_preview_playing ? menu_stop_bg : 0x263848u;
     } else if (command) {
-      bg = 0x483030u;
+      bg = btn == 4 && !wait_pad && !confirm_import ? menu_exit_bg : menu_back_bg;
     }
     kp::system_registry->rgbled_control.setColor(btn, led_from_rgb24(bg));
   }
@@ -12183,8 +12284,8 @@ static void draw_menu_keypad(bool force)
       const int fn = button_to_fn(btn);
       const uint32_t bg = pad >= 0 ? 0x203040u
                         : fn == 0 ? (loop_playing ? 0x4088C0u : 0x263848u)
-                        : fn == 1 ? 0x304838u
-                        : fn == 2 ? 0x483030u : 0x202028u;
+                        : fn == 1 ? menu_ok_bg
+                        : fn == 2 ? menu_back_bg : 0x202028u;
       const uint32_t fg = pad >= 0 ? 0x80D0FFu
                         : fn == 0 ? 0xFFFFFFu
                         : fn == 1 ? menu_ok_label_color
@@ -12192,14 +12293,10 @@ static void draw_menu_keypad(bool force)
       const int width = col == 4 ? fn_w : pad_w;
       d.fillRoundRect(x, y, width, cell_h, 6, bg);
       d.drawRoundRect(x, y, width, cell_h, 6, 0x606078u);
-      d.setFont(&fonts::efontJA_16_b);
-      d.setTextSize(1);
-      d.setTextDatum(m5gfx::textdatum_t::middle_center);
-      d.setTextColor(fg, bg);
       if (fn == 0) {
         draw_icon(d, icon_t::volume, x + width / 2, y + cell_h / 2, 8, fg, bg);
       } else {
-        d.drawString(menu_button_label(btn), x + width / 2, y + cell_h / 2);
+        draw_menu_label(d, menu_button_label(btn), x + width / 2, y + cell_h / 2, fg, bg);
       }
     }
     d.endWrite();
@@ -12220,16 +12317,12 @@ static void draw_menu_keypad(bool force)
       int y = grid_y + fn * row_pitch;
       const bool back = btn == 4;
       const bool ok = confirm_import && btn == 9;
-      uint32_t bg = back ? 0x483030u : ok ? 0x304838u : 0x202028u;
+      uint32_t bg = back ? menu_back_bg : ok ? menu_ok_bg : 0x202028u;
       uint32_t fg = back ? menu_back_label_color : ok ? menu_ok_label_color : 0x606078u;
       d.fillRoundRect(fn_x, y, fn_w, cell_h, 6, bg);
       d.drawRoundRect(fn_x, y, fn_w, cell_h, 6, 0x606078u);
       if (back || ok) {
-        d.setFont(&fonts::efontJA_16_b);
-        d.setTextSize(1);
-        d.setTextDatum(m5gfx::textdatum_t::middle_center);
-        d.setTextColor(fg, bg);
-        d.drawString(back ? "Back" : "OK", fn_x + fn_w / 2, y + cell_h / 2);
+        draw_menu_label(d, back ? "Back" : "OK", fn_x + fn_w / 2, y + cell_h / 2, fg, bg);
       }
     }
     const int focused_pad = confirm_import ? kit_shortcut_target_pad : kit_assign_loading_pad;
@@ -12265,32 +12358,28 @@ static void draw_menu_keypad(bool force)
     uint32_t bg = command ? 0x263048u : 0x202028u;
     uint32_t fg = command ? 0xC8D8FFu : 0xFFFFFFu;
     if (input_assignment_list_active && btn == 14) {
-      bg = 0x483030u;
-      fg = 0xFFD0D0u;
+      bg = menu_stop_bg;
+      fg = menu_stop_label_color;
     } else if ((!wait_pad || confirm_import) && btn == 9) {
-      bg = 0x304838u;
-      fg = 0xB0FFD0u;
+      bg = menu_ok_bg;
+      fg = menu_ok_label_color;
     } else if (adjust) {
-      bg = btn == 14 ? 0x304838u : 0x364058u;
-      fg = btn == 14 ? 0xB0FFD0u : 0xC8D8FFu;
+      bg = btn == 14 ? menu_ok_bg : 0x364058u;
+      fg = btn == 14 ? menu_ok_label_color : 0xC8D8FFu;
     } else if (preview) {
-      bg = file_preview_playing ? 0x483030u : 0x263848u;
-      fg = file_preview_playing ? 0xFFD0D0u : 0xB0FFD0u;
+      bg = file_preview_playing ? menu_stop_bg : 0x263848u;
+      fg = file_preview_playing ? menu_stop_label_color : menu_ok_label_color;
     } else if (command) {
-      bg = 0x483030u;
-      fg = 0xFFD0D0u;
+      bg = btn == 4 ? menu_exit_bg : menu_back_bg;
+      fg = btn == 4 ? menu_exit_label_color : menu_back_label_color;
     }
     d.fillRoundRect(x, y, pad_w, cell_h, 6, bg);
     d.drawRoundRect(x, y, pad_w, cell_h, 6, 0x606078u);
-    d.setFont(&fonts::efontJA_16_b);
-    d.setTextSize(1);
-    d.setTextDatum(m5gfx::textdatum_t::middle_center);
-    d.setTextColor(fg, bg);
     if (preview) {
       draw_icon(d, file_preview_playing ? icon_t::stop : icon_t::volume,
                 x + pad_w / 2, y + cell_h / 2, 8, fg, bg);
     } else {
-      d.drawString(menu_button_label(btn), x + pad_w / 2, y + cell_h / 2);
+      draw_menu_label(d, menu_button_label(btn), x + pad_w / 2, y + cell_h / 2, fg, bg);
     }
   }
   d.endWrite();
@@ -13861,10 +13950,10 @@ static synth_sound_control_t synth_sound_control(uint8_t number)
   case 1: return {"Key", 0x60C8FFu, V::harmony_key};
   case 2: return {"Scale", 0xE0A4FFu, V::harmony_scale};
   case 3: return {"Tune", 0xFFC46Au, V::harmony_tuning};
-  case 5: return {"Tempo", 0xFF925Cu, V::none, P::beat_tempo_change};
+  case 5: return {"Tempo", button_orange, V::none, P::beat_tempo_change};
   case synth_sound_swing_pad: return {"Swing", 0xFB8CCEu, V::loop_swing};
   case 7: return {"Grid", 0xADC5FFu, V::loop_note_grid};
-  case 8: return {"Loop", 0xFF7676u, V::none, P::loop};
+  case 8: return {"Loop", button_red, V::none, P::loop};
   case 9: return {"Sound", 0xF4DC74u, V::none,
                   bass ? P::synth_bass_sound : chord ? P::synth_chord_sound : P::synth_melody_sound};
   case 10: return {"Vol", edit_vol_color, bass ? V::bass_volume : chord ? V::chord_volume : V::melody_volume};
@@ -16114,12 +16203,11 @@ static void draw_source_save(bool failed = false)
   for (int fn = 1; fn <= 2; ++fn) {
     const int y = grid_y + fn * row_pitch;
     const bool ok = fn == 1;
-    const uint32_t color = ok ? 0x304838u : 0x483030u;
+    const uint32_t color = ok ? menu_ok_bg : menu_back_bg;
     d.fillRoundRect(fn_x, y, fn_w, cell_h, 6, color);
     d.drawRoundRect(fn_x, y, fn_w, cell_h, 6, 0x606078u);
-    d.setTextColor(ok ? menu_ok_label_color : menu_back_label_color, color);
-    d.drawString(ok ? (ja ? "決定" : "OK") : (ja ? "戻る" : "Back"),
-                 fn_x + fn_w / 2, y + cell_h / 2);
+    draw_menu_label(d, ok ? "OK" : "Back", fn_x + fn_w / 2, y + cell_h / 2,
+                    ok ? menu_ok_label_color : menu_back_label_color, color);
   }
   d.endWrite();
 }
@@ -24006,12 +24094,7 @@ static uint8_t performance_notes(performance_page_t page, uint8_t pad,
   if (!notes || capacity == 0 || pad >= def::pad::pad_count) { return 0; }
   const uint8_t order = pad_display_number(pad) - 1;
   if (page == performance_page_t::melody || page == performance_page_t::bass) {
-    const auto& settings = page_settings(page);
-    uint8_t scale = std::min<uint8_t>(harmony_scale, sampler_scale_count - 1);
-    notes[0] = std::clamp<int>(
-      sampler_scale_notes[scale][order] + pitched_page_key(page)
-        + pitched_page_octave_semitones(page, settings),
-      0, 127);
+    notes[0] = pitched_note_for_order(page, order);
     return 1;
   }
   if (page != performance_page_t::chord) { return 0; }
@@ -24498,14 +24581,6 @@ static bool touch_play_supported_page(void)
       && (current_page == performance_page_t::melody || current_page == performance_page_t::bass);
 }
 
-static uint8_t touch_play_note_for_order(performance_page_t page, uint8_t order)
-{
-  const auto& settings = page_settings(page);
-  const uint8_t scale = std::min<uint8_t>(harmony_scale, sampler_scale_count - 1);
-  return (uint8_t)std::clamp<int>(sampler_scale_notes[scale][order]
-    + pitched_page_key(page) + pitched_page_octave_semitones(page, settings), 0, 127);
-}
-
 static void draw_touch_play_row(m5gfx::LovyanGFX& d, performance_page_t page, uint8_t order)
 {
   (void)page;
@@ -24520,7 +24595,7 @@ static void draw_touch_play_row(m5gfx::LovyanGFX& d, performance_page_t page, ui
   const int y = row * row_h;
   // The touch surface represents shared scale degrees. Melody and Bass still
   // use their own octave when the note is triggered.
-  const uint8_t note = touch_play_note_for_order(performance_page_t::melody, order);
+  const uint8_t note = pitched_note_for_order(performance_page_t::melody, order);
   const uint32_t bg = scale_rgb24(accent, 1, 7);
   d.fillRect(0, y, w, row_h - 1, bg);
   d.drawFastHLine(0, y + row_h - 1, w, 0x383840u);

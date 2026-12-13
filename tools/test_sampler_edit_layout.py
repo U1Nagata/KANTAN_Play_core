@@ -40,7 +40,15 @@ for label in ('label = "Atk";', 'label = "Rel";', 'label = "Tune";', 'label = "S
 
 assert 'label = "Back";' not in draw
 assert "case 8:" not in handler.split("if (edit_synth_page) {", 1)[1].split("if (loop_playing && sample_edit_requires_stopped_loop", 1)[0]
-assert '(edit_timing_page || edit_synth_page) ? "BACK" : "EXIT"' in APP
+actions = function(APP, "static fn_action_style_t fn_action_style(int fn)")
+assert 'edit_chop_page || edit_timing_page || edit_synth_page' in actions
+assert '"OK", menu_ok_label_color, menu_ok_bg' in actions
+assert '"Back", menu_back_label_color, menu_back_bg' in actions
+assert '"Exit", menu_exit_label_color, menu_exit_bg' in actions
+assert 'current_mode == sampler_mode_t::mode_fx && fn == 2 && mixer_active' in actions
+assert 'draw_mixer_faders(d, cx, cy,' in APP
+assert 'd.drawString("MIX", cx, cy)' not in APP
+assert 'mixer_set_active(!mixer_active)' in APP
 assert "else if ((edit_timing_page || edit_synth_page) && fn == 2)" in APP
 
 assert 'case 3:\n      label = "Time";' in draw
