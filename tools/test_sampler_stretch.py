@@ -8,6 +8,8 @@ app = (root / "main/sampler/sampler_app.cpp").read_text()
 views = app[app.index("static uint32_t stretch_target_frames("):app.index("struct chop_edge_t {")]
 transport = app[app.index("static void preview_edit_transport(bool press)"):app.index("static void service_edit_beat_preview(")]
 pad_order = app[app.index("static uint8_t display_order_to_pad(uint8_t order) {"):app.index("static uint8_t pad_display_number(uint8_t pad) {")]
+chop = app[app.index("static bool sampler_has_chop_groups("):app.index("static void restore_beat_rec(")]
+chop += app[app.index("static void update_chop_speeds("):app.index("static bool fit_loaded_beat_to_length(")]
 service = app[app.index("static int retire_stale_stretches("):app.index("static void service_pending_session_save(void)\n{")]
 grid = app[app.index("static constexpr const int32_t grid_y "):app.index("static constexpr const int32_t grid_cache_w ")]
 source_policy = app[app.index("static bool source_is_backed("):app.index("static void draw_source_save(")]
@@ -65,6 +67,9 @@ struct {
 } storage_sd;
 }
 void request_wave_draw() {}
+void refresh_sample_grid_loop_intervals() {}
+void advance_loop_events_revision() {}
+void invalidate_loop_timeline_cache() {}
 int previews = 0;
 enum class performance_page_t { sample, drum };
 enum class mixer_part_t { beat };
@@ -79,6 +84,10 @@ bool synth_sustain_parameters(const sample_slot_t&, unsigned, unsigned*, unsigne
 void stop_sample_grid_loop(int, bool = true) {}
 void play_sample_sustain_voice(int, bool) { ++previews; }
 void trigger_pad(int) { ++previews; }
+bool sample_voice_live[def::pad::pad_count] = {};
+uint16_t sample_sounding_layer[def::pad::pad_count] = {};
+unsigned preview_offset = 0;
+void play_sample_once(int pad, uint32_t offset) { assert(pad == edit_pad); preview_offset = offset; }
 int sample_loop_interval_ms(const sample_slot_t&) { return 0; }
 int mixer_scaled_volume_q8(mixer_part_t, int) { return 0; }
 struct sampler_audio_t {
@@ -105,7 +114,7 @@ void commit_edit() { ++commits; }
 void exit_edit(bool) {}
 void draw_all() {}
 void update_all_leds() {}
-''' + pad_order + views + transport + service + grid + source_policy + save_state + save_response + r'''
+''' + pad_order + views + transport + chop + service + grid + source_policy + save_state + save_response + r'''
 }
 int main() {
   using namespace sampler_ns;
@@ -150,12 +159,17 @@ int main() {
   tick();
   assert(asset.stretch_position == partial);
   loop_playing = false;
-  for (unsigned target : {10000, 13000, 6000, 24000}) {
+  for (unsigned target : {6000,12000,24000,48000}) {
+    assert(slot.playbackTempoQ8(target)==256 && !stretch_target_frames(slot,target));
+  }
+  for (unsigned target : {10000, 13000, 6500, 26000, 18000, 16000}) {
     bpm = target;
     for (int i = 0; i < 500 && !stretch_ready(slot, bpm); ++i) { tick(); }
     auto view = sample_playback_view(slot);
     assert(view.pitch == 256 && view.pcm != pcm.data());
-    assert(view.frames == unsigned(round(pcm.size() * 12000.0 / bpm)));
+    const unsigned effective = bpm==6500 || bpm==26000 ? 13000 : bpm==18000 ? 9000 : bpm;
+    assert(view.frames == unsigned(round(pcm.size() * 12000.0 / effective)));
+    assert(sample_playback_pitch(slot) == (effective*256+6000)/12000);
     unsigned cycles = 0;
     for (unsigned i = 1; i < view.frames; ++i) {
       if (view.pcm[i-1] <= 0 && view.pcm[i] > 0) { ++cycles; }
@@ -189,15 +203,15 @@ int main() {
   available = 5 * 1024 * 1024;
   for (int i = 0; i < 500 && !stretch_ready(second, bpm); ++i) { tick(); }
   assert(stretch_ready(slot, bpm) && stretch_ready(second, bpm));
-  bpm = 24000;
+  bpm = 32000;
   for (int i = 0; i < 500; ++i) { tick(); }
   assert(stretch_ready(slot, bpm) && stretch_ready(second, bpm));
-  assert(sample_playback_view(second).frames == 120000);
+  assert(sample_playback_view(second).frames == 180000);
   slot.start_frame = 4800;
   slot.end_frame = 48000;
   auto view = sample_playback_view(slot);
-  assert(view.pcm == asset.stretched + 2400 && view.frames == 21600);
-  assert(view.offset(960) == 480);
+  assert(view.pcm == asset.stretched + 3600 && view.frames == 32400);
+  assert(view.offset(960) == 720);
   slot.beat_sync_enabled = false;
   assert(sample_playback_view(slot).pcm == pcm.data() + 4800);
   tick();
@@ -254,9 +268,10 @@ int main() {
     }
   }
   // Speed and pitch cancel exactly, so the voice can read the original PCM.
-  bpm = 24000;
+  slot.pitch_q8 = 320;
+  bpm = 15000;
   assert(sample_playback_view(slot).pcm == pcm.data());
-  assert(sample_playback_view(slot).pitch == 512);
+  assert(sample_playback_view(slot).pitch == 320);
   tick();  // Tempo change debounce.
   tick();
   assert(!asset.stretched && original == pcm);
@@ -418,6 +433,130 @@ int main() {
   tick(); // Resume the idle worker after the tempo change.
   tick();
   assert(!asset.stretched);
+
+  // Fn1 on Time > Beat Point starts at the anchor relative to the trim,
+  // retaining the entire source range for the cursor and live marking.
+  edit_pad = 0;
+  edit_timing_page = true;
+  edit_param = 14;
+  slot.start_frame = 480;
+  slot.end_frame = 24000;
+  slot.beat_anchor_enabled = true;
+  slot.beat_anchor_frame = 2880;
+  slot.loop_enabled = true;
+  slot.loop_whole_sample = true;
+  const auto prior = previews;
+  preview_edit_transport(true);
+  assert(preview_offset == 2400 && previews == prior);
+  assert(edit_preview_source_start == 480 && edit_preview_source_end == 24000);
+  assert(slot.playStart() == 480 && slot.beat_anchor_frame == 2880 && slot.loop_enabled);
+  preview_offset = 0;
+  slot.beat_anchor_enabled = false;
+  preview_edit_transport(true);
+  slot.beat_anchor_enabled = true;
+  slot.reverse = true;
+  preview_edit_transport(true);
+  slot.reverse = false;
+  edit_param = 3;
+  preview_edit_transport(true);
+  edit_timing_page = false;
+  preview_edit_transport(true);
+  assert(previews == prior + 4 && !preview_offset);
+  edit_pad = -1;
+
+  // Source Pad and two clipped ranges share a single render. Keep original
+  // frame coordinates even for a slice that starts halfway into its asset.
+  for (auto& pad : sampler_pool_t::slot) pad = {};
+  slot.asset = &asset;
+  slot.pcm = asset.pcm;
+  slot.frames = asset.frames;
+  slot.sample_rate = 48000;
+  asset.references = 3;
+  auto& third = sampler_pool_t::slot[2];
+  second = third = slot;
+  second.frames = third.frames = 96000;
+  third.pcm += 96000;
+  third.start_frame = 4800;
+  third.end_frame = 91200;
+  for (auto* pad : {&second, &third}) {
+    pad->chop_group_id = 1;
+    pad->chop_slice_count = 2;
+    pad->chop_native_loop_msec = 4000;
+    strcpy(pad->file_path,"/chop.wav");
+  }
+  edit_pad = -1;
+  kp::storage_sd.mounted = false;
+  available = 400000; // One render fits, two do not.
+  auto probe = second;
+  for (uint32_t native : {2000u,4000u,8000u}) {
+    probe.chop_native_loop_msec = native;
+    for (uint32_t target : {6500u,13000u,26000u}) assert(chop_tempo_for_beat(probe,target) == 277);
+    assert(chop_tempo_for_beat(probe,12000) == 256);
+  }
+  // File metadata takes precedence over the length of a partial phrase.
+  probe.source_bpm_x100 = 12000;
+  probe.chop_native_loop_msec = 2970;
+  assert(chop_tempo_for_beat(probe,13000) == 277);
+  probe.chop_fit_q16 = 49152; // A prior FIT shortened the asset to 75%.
+  assert(chop_tempo_for_beat(probe,16000) == 256);
+  assert(chop_tempo_for_beat(probe,12000) == 192);
+  assert(chop_tempo_for_beat(probe,18000) == 144);
+  // Recalculate from each source, not from any previous rounded Q8 result.
+  second.source_bpm_x100 = 12000;
+  third.source_bpm_x100 = 9000;
+  for (int pass=0; pass<3; ++pass) {
+    for (unsigned target=12000; target<=18000; target+=50) update_chop_speeds(target);
+    assert(second.chop_tempo_q8 == 192 && third.chop_tempo_q8 == 256);
+    update_chop_speeds(13000);
+    assert(second.chop_tempo_q8 == 277 && third.chop_tempo_q8 == 185);
+    update_chop_speeds(12000);
+    assert(second.chop_tempo_q8 == 256 && third.chop_tempo_q8 == 341);
+  }
+  second.source_bpm_x100 = third.source_bpm_x100 = 0;
+  assert(retained_chop_duration(4000,8000,12000,12000)==4000);
+  assert(retained_chop_duration(4000,7385,12000,13000)==3692);
+  assert(retained_chop_duration(4000,7385,12000,6500)==3692);
+  assert(retained_chop_duration(4000,2000,12000,12000)==2000);
+  bpm = 13000;
+  assert(fit_chop_groups_to_beat(true));
+  auto* cache = asset.stretched;
+  assert(cache && sample_playback_view(slot).pcm == pcm.data());
+  assert(stretch_ready(second,bpm) && stretch_ready(third,bpm));
+  assert(sample_playback_pitch(third)==277);
+  auto clipped = sample_playback_view(third);
+  assert(clipped.pitch == 256 && clipped.pcm == cache+stretch::map_frame(100800,192000,asset.stretched_frames));
+  assert(clipped.pcm+clipped.frames == cache+stretch::map_frame(187200,192000,asset.stretched_frames));
+  assert(clipped.offset(43200) == (clipped.frames+1)/2);
+  unsigned waves = 0;
+  for (unsigned i=1;i<clipped.frames;++i)
+    if(clipped.pcm[i-1]<=0 && clipped.pcm[i]>0) ++waves;
+  assert(std::abs(waves*48000.0/clipped.frames - 440)<1);
+  assert(pcm==original);
+  tick(); tick();
+  assert(asset.stretched==cache);
+  // Another slot must not retire the cache needed by the second slice.
+  third.chop_tempo_q8 = 256;
+  tick();
+  assert(asset.stretched==cache && stretch_ready(second,bpm));
+  assert(sample_playback_view(third).pcm==third.pcm+third.start_frame);
+  third.chop_tempo_q8 = second.chop_tempo_q8;
+  bpm = 6500;
+  assert(fit_chop_groups_to_beat(false) && asset.stretched==cache);
+  bpm = 12000;
+  assert(fit_chop_groups_to_beat(false) && !asset.stretched);
+  assert(sample_playback_view(third).pcm==pcm.data()+100800);
+  bpm = 10000;
+  available = 0;
+  assert(!fit_chop_groups_to_beat(true));
+  assert(!asset.stretched && sample_playback_pitch(third)==256 && sample_playback_view(third).pitch==256);
+  available = 500000;
+  begin_tempo_pitch_lock();
+  finish();
+  assert(stretch_ready(second,bpm) && stretch_ready(third,bpm));
+  assert(sample_playback_view(third).pitch==256 && asset.stretched_frames>asset.frames);
+  assert(pcm==original);
+  bpm=12000;
+  assert(fit_chop_groups_to_beat(true) && !asset.stretched);
 }
 '''
 with tempfile.TemporaryDirectory() as directory:
@@ -425,4 +564,4 @@ with tempfile.TemporaryDirectory() as directory:
     subprocess.run(["c++", "-std=c++17", "-I", str(root), "-x", "c++", "-", "-o", str(binary)],
                    input=source, text=True, check=True)
     subprocess.run([str(binary)], check=True)
-print("PASS: offline stretch pitch, timing, SD, memory, playback, cancellation, tempo batches and project save confirmation")
+print("PASS: offline stretch, shared Chop source, tempo folding, pitch, memory, playback, tempo batches and save confirmation")

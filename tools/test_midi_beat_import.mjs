@@ -6,14 +6,15 @@ import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-const source = readFileSync(new URL('../main/sampler/sampler_app.cpp', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../main/sampler/sampler_app.cpp', import.meta.url), 'utf8')
+  .replace('#include "sampler_beat_bank.inc"', readFileSync(new URL('../main/sampler/sampler_beat_bank.inc', import.meta.url), 'utf8'));
 function functionBody(signature) {
   const start = source.indexOf(signature);
   assert.ok(start >= 0, signature);
   return source.slice(start, source.indexOf('\n}\n', start) + 2);
 }
 
-test('MIDI mapping and Bass pitch, gates, pattern import, migration and Clear Rec', () => {
+test('MIDI mapping, Bass, Melody/Chord rhythm import, migration and Clear Rec', () => {
   const start = source.indexOf('struct beat_pattern_event_t {');
   const end = source.indexOf('static void normalize_beat_pattern_events', start);
   const cpp = `
@@ -30,7 +31,7 @@ constexpr uint8_t beat_velocity_default = 110;
 constexpr size_t loop_event_max = 512;
 constexpr uint32_t loop_min_length_ms = 10, pattern_beat_max_sec = 8;
 constexpr uint32_t midi_beat_max_ms = 48000;
-constexpr uint8_t beat_midi_note_map[] = {36,38,37,39,42,44,45,50,54,49,51,46};
+constexpr uint8_t beat_midi_note_map[] = {36,40,37,39,41,43,45,42,70,49,51,46};
 namespace def::pad { constexpr uint8_t pad_count = 12; }
 namespace kp {
 std::vector<uint8_t> file;
@@ -49,15 +50,22 @@ ${source.slice(start, end)}
 ${source.match(/struct midi_beat_selection_t \{[\s\S]*?\n\};/)[0]}
 ${functionBody('static void normalize_beat_pattern_events(')}
 ${functionBody('static uint8_t beat_order_for_midi_note(uint8_t note)\n{')}
+${functionBody('static bool parse_midi_beat_data(')}
+${functionBody('static bool parse_builtin_midi(const uint8_t* data, size_t size, parsed_beat_pattern_t* pattern)\n{')}
 ${functionBody('static bool parse_midi_beat_file(const char* path, parsed_beat_pattern_t* pattern,\n                                uint8_t start_note, bool* used_notes, bool* has_channel_10,')}
 enum class performance_page_t : uint8_t { sample, drum, bass, melody, chord };
 enum class loop_event_type_t : uint8_t { note_on, note_off };
 ${source.slice(source.indexOf('struct loop_event_t {'), source.indexOf('static_assert(sizeof(loop_event_t)'))}
-enum class beat_format_t { none, pattern };
+enum class beat_format_t { none, pattern, audio };
 beat_format_t beat_format = beat_format_t::pattern;
-struct { uint8_t loop_repeats = 2; } audio_beat;
+struct {
+  uint8_t loop_repeats = 2;
+  uint32_t fitted_length_msec = 0;
+  bool isValid() const { return false; }
+} audio_beat;
 std::vector<loop_event_t> loop_events;
 struct loop_events_guard_t {};
+${source.match(/struct beat_rec_snapshot_t \{[\s\S]*?\n\};/)[0]}
 bool melody_free=true, chord_free=true;
 const char* performance_page_names[]={"SAMPLE","DRUM","BASS","MELODY","CHORD"};
 bool bass_free = true, loop_length_fixed = true;
@@ -66,6 +74,8 @@ ${functionBody('static bool section_has_part_pattern(')}
 ${functionBody('static bool part_in_free_play(')}
 uint16_t loop_layer_seq = 50, beat_tempo_bpm_x2, beat_tempo_reference_bpm_x2;
 uint32_t loop_length_msec = 3500, beat_pattern_base_length_msec, beat_tempo_reference_base_length_msec;
+${functionBody('static bool beat_rec_has_user_events(')}
+${functionBody('static void capture_beat_rec(')}
 char beat_name[24];
 void clear_audio_beat() {}
 void loop_reset_recording_state() { loop_events.clear(); loop_layer_seq = 1; }
@@ -87,13 +97,14 @@ void update_loop_layer_sequence() {
   }
 }
 void save_resume_kit() {}
-${functionBody('static void append_bass_pattern_notes(')}
+${functionBody('static void append_synth_pattern_notes(')}
 bool load_builtin_beat_sounds() { return true; }
 bool loop_record_enabled = false;
 namespace beat_pool_t { void clear() {} }
 ${source.slice(source.indexOf('struct builtin_beat_pattern_t'), source.indexOf('static constexpr uint8_t beat_velocity_default'))}
 ${source.slice(source.indexOf('struct beat_pattern_hit_t'), start)}
 ${source.slice(source.indexOf('static constexpr beat_pattern_hit_t builtin_pattern_pop'), source.indexOf('static uint8_t builtin_beat_pattern_index'))}
+${functionBody('static uint8_t builtin_beat_pattern_index(')}
 ${functionBody('static bool load_builtin_beat_pattern(uint8_t preset, size_t retained_events)\n{')}
 ${functionBody('static bool load_midi_beat_file(const char* path, const char* display_name,\n                                uint8_t start_note, bool* skipped_notes, int bass_channel,')}
 ${functionBody('static void clear_rec_data(void)\n{')}
@@ -108,6 +119,12 @@ void show_status_message(const char* msg, int, bool) { status = msg; }
 bool loop_event_is_pitch_bend(loop_event_type_t) { return false; }
 void request_wave_draw() {}
 void request_grid_draw() {}
+uint32_t loop_start_msec, loop_prev_pos_ms;
+uint32_t audio_beat_length_ms() { return 0; }
+uint32_t loop_pos_ms(uint32_t) { return 0; }
+void play_audio_beat_at(uint32_t) {}
+void refresh_sample_grid_loop_intervals() {}
+${functionBody('static void set_beat_repeat(uint8_t repeats)\n{')}
 void release_other_mono_notes(performance_page_t, uint8_t) {}
 int pad_display_number(uint8_t pad) { return pad + 1; }
 int performance_notes(performance_page_t, uint8_t pad, uint8_t* note, int, int) {
@@ -218,6 +235,14 @@ int main() {
   track({0,0xff,3,4,'B','a','s','s',12,0x92,47,80,48,0x82,47,127,0,0xff,0x2f,0});
   track({0,0xc4,38,96,0x94,31,85,48,0x94,31,0,0,0xff,0x2f,0});
   parsed_beat_pattern_t pattern;
+  assert(!parse_builtin_midi(kp::file.data(), kp::file.size(), &pattern));
+  auto embedded = kp::file;
+  for (auto& byte : embedded) {
+    if (byte == 0x92) byte = 0x90;
+    if (byte == 0x82) byte = 0x80;
+  }
+  assert(parse_builtin_midi(embedded.data(), embedded.size(), &pattern));
+  assert(pattern.events.size() == 3 && pattern.bass_notes.size() == 1);
   assert(parse_midi_beat_file("test", &pattern, 36, nullptr, nullptr, -1, {}));
   assert(pattern.events.size() == 2 && pattern.events[0].order == 2 &&
          pattern.events[1].order == 5 && pattern.skipped_notes);
@@ -293,7 +318,77 @@ int main() {
     }));
   }
 
+  for (const auto& entry : beat_catalog) {
+    const auto id = builtin_beat_pattern_index(entry.name);
+    assert(entry.available() == (id != beat_invalid));
+    assert(entry.available() && beat_catalog_lookup(id) == &entry);
+    parsed_beat_pattern_t bank;
+    assert(parse_builtin_beat_pattern(id, &bank));
+    parsed_beat_pattern_t original;
+    assert(decode_builtin_beat_pattern(id, &original));
+    assert(bank.bass_notes.size() == original.bass_notes.size());
+    for (size_t i = 0; i < bank.bass_notes.size(); ++i) {
+      const auto& n = bank.bass_notes[i];
+      const auto& src = original.bass_notes[i];
+      assert(n.note == 36);
+      assert(n.start_ms == src.start_ms && n.end_ms == src.end_ms && n.velocity == src.velocity);
+    }
+    assert(!bank.events.empty() && !bank.bass_notes.empty() && bank.event_count()*4 <= loop_event_max);
+    unsigned offbeat = 0;
+    for (const auto& gate : bank.melody_notes) {
+      const auto phase = (gate.start_ms * 8) % bank.length_ms;
+      if (phase > 8 && phase + 8 < bank.length_ms) ++offbeat;
+    }
+    assert(offbeat > bank.melody_notes.size()/2);
+    for (auto* part : {&bank.melody_notes, &bank.chord_notes}) {
+      assert(!part->empty());
+      uint32_t end = 0;
+      for (const auto& gate : *part) {
+        assert(gate.start_ms >= end && gate.end_ms > gate.start_ms && gate.end_ms <= bank.length_ms);
+        assert(gate.note == 255 && gate.velocity >= 1 && gate.velocity <= 127);
+        end = gate.end_ms;
+      }
+    }
+    assert(!bank.skipped_notes && !bank.drum_overflow && !bank.bass_overflow);
+    assert(std::abs(int(bank.length_ms * bank.bpm_x2) - 960000) <= 480);
+    for (const auto& n : bank.bass_notes) assert(n.start_ms < n.end_ms && n.end_ms <= bank.length_ms);
+    for (uint8_t count : {1,2,4}) {
+      audio_beat.loop_repeats = count;
+      beat_format = beat_format_t::pattern;
+      melody_free = chord_free = true;
+      assert(load_builtin_beat_pattern(id,0) && !bass_free && !melody_free && !chord_free);
+      assert(!beat_rec_has_user_events(false,true));
+      beat_rec_snapshot_t saved;
+      capture_beat_rec(saved, false, {}, true);
+      assert(saved.events.empty());
+      for (const auto& event : loop_events) {
+        if (event.page == performance_page_t::melody || event.page == performance_page_t::chord)
+          assert(event.chord_flags == arp_rhythm_flags && event.midi_note == 255 && event.pad == 0);
+      }
+      assert(loop_events.size() == count*bank.event_count());
+      for (const auto& event : loop_events) {
+        if (is_bass_pattern_event(event)
+            && event.type == loop_event_type_t::note_on) assert(event.midi_note == 36);
+      }
+    }
+    loop_events.emplace_back(performance_page_t::melody, 2, loop_event_type_t::note_on, 10, 4000);
+    assert(beat_rec_has_user_events(false,true));
+    beat_rec_snapshot_t recorded;
+    capture_beat_rec(recorded, false, {}, true);
+    assert(recorded.events.size() == 1 && recorded.events.front().layer == 4000);
+    for (uint8_t count : {1,2,4,1}) {
+      set_beat_repeat(count);
+      assert(loop_events.size() == bank.event_count()*count+1);
+      for (const auto& e : loop_events) {
+        if (!is_part_pattern_event(e) || e.type != loop_event_type_t::note_on) continue;
+        assert(std::count_if(loop_events.begin(), loop_events.end(), [&](const auto& off) {
+          return off.layer == e.layer && off.type == loop_event_type_t::note_off && off.page == e.page;
+        }) == 1);
+      }
+    }
+  }
   for (uint8_t preset = 0; preset < beat_preset_count; ++preset) {
+    assert(builtin_beat_pattern_index(builtin_beat_patterns[preset].token) == preset);
     parsed_beat_pattern_t phrase;
     assert(parse_builtin_beat_pattern(preset, &phrase) && !phrase.bass_notes.empty());
     for (uint8_t repeats : {1, 2, 4}) {
@@ -301,7 +396,7 @@ int main() {
       audio_beat.loop_repeats = repeats;
       bass_free = true;
       assert(load_builtin_beat_pattern(preset, 0) && !bass_free);
-      assert(loop_events.size() == repeats * (phrase.events.size() + 2 * phrase.bass_notes.size()));
+      assert(loop_events.size() == repeats * phrase.event_count());
       assert(loop_events.size() <= loop_event_max);
       assert(std::count_if(loop_events.begin(), loop_events.end(), is_bass_pattern_event)
              == repeats * phrase.bass_notes.size() * 2);
@@ -319,6 +414,48 @@ int main() {
       }
     }
   }
+
+  // Synthetic event fixture: overlapping notes, two channels in one track,
+  // and the same channel in a second track. No pitches survive rhythm import.
+  kp::file = {'M','T','h','d',0,0,0,6,0,1,0,3,0,96};
+  track({0,0x99,36,100,0,0xff,0x2f,0});
+  track({0,0x91,48,55,0,0x91,51,105,0,0x92,61,23,
+         12,0x81,48,0,12,0x91,51,0,12,0x82,61,0,0,0xff,0x2f,0});
+  track({12,0x91,56,62,12,0x91,58,87,12,0x81,56,0,12,0x81,58,0,0,0xff,0x2f,0});
+  midi_beat_selection_t arp;
+  arp.bars = 1;
+  arp.melody_track = 2; arp.melody_channel = 1;
+  arp.chord_track = 1; arp.chord_channel = 1;
+  assert(parse_midi_beat_file("test", &pattern, 0, nullptr, nullptr, -2, arp));
+  assert(pattern.events.size() == 1 && pattern.bass_notes.empty());
+  assert(pattern.chord_notes.size() == 1 && pattern.chord_notes[0].velocity == 105);
+  assert(pattern.chord_notes[0].end_ms == 125 && pattern.chord_notes[0].note == 255);
+  assert(pattern.melody_notes.size() == 2 && pattern.melody_notes[0].velocity == 62);
+  assert(pattern.melody_notes[0].start_ms == 62 && pattern.melody_notes[0].end_ms == 125);
+  assert(pattern.melody_notes[1].end_ms == 250 && pattern.melody_notes[1].velocity == 87);
+  melody_free = chord_free = true;
+  assert(!load_midi_beat_file("test", "Too full", 0, nullptr, -2, 506, arp));
+  assert(melody_free && chord_free);
+  assert(load_midi_beat_file("test", "Rhythm", 0, nullptr, -2, 505, arp));
+  assert(!melody_free && !chord_free && loop_events.size() == 7);
+  for (const auto& e : loop_events) {
+    if (e.page == performance_page_t::drum) continue;
+    assert(is_part_pattern_event(e) && e.pad == 0 && e.midi_note == 255);
+    assert(e.chord_flags == arp_rhythm_flags);
+  }
+  beat_rec_snapshot_t snap;
+  loop_events.emplace_back(performance_page_t::melody, 2, loop_event_type_t::note_on, 5, 25);
+  arp.chord_track = arp.chord_channel = -1;
+  capture_beat_rec(snap, true, arp);
+  assert(snap.events.size() == 3 && snap.events.back().layer == 25);
+  assert(snap.events.front().page == performance_page_t::chord);
+  arp.melody_channel = 7;
+  assert(!load_midi_beat_file("test", "Empty source", 0, nullptr, -2, 0, arp));
+  assert(loop_events.size() == 8);
+  arp.melody_channel = 2; arp.melody_track = 1;
+  assert(parse_midi_beat_file("test", &pattern, 0, nullptr, nullptr, -2, arp));
+  assert(pattern.melody_notes.size() == 1 && pattern.melody_notes[0].velocity == 23);
+  assert(pattern.chord_notes.empty());
 
   // 3/4 at 60 BPM. Bar 2 starts at tick 288. A Bass gate straddles
   // the left boundary, and a drum note on the right boundary is excluded.

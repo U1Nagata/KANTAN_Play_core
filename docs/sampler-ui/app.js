@@ -2,7 +2,7 @@ import { parseSf2, listSoundPrograms, initialSoundProgramIndex, resolvePresetReg
 import { resamplePcm, trimLoopTail, PreviewPlayer } from './converter/audio.js?v=104-kts2-layer2';
 import { encodeKtSynth, parseKtSynth, estimateKtSynthBytes, gainPercentToQ8, attenuationCbToGainPercent, KTSYNTH_MAX_BYTES } from './converter/ktsynth.js?v=104-kts2-layer2';
 import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-kts2-layer2';
-import { midiTrackChoices } from './converter/midi-tracks.js?v=123';
+import { midiTrackChoices } from './converter/midi-tracks.js?v=127';
 import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_COUNT, KIT_SAMPLE_RATE } from './converter/beat-kit.js?v=121-pad-sound-names';
 
 (() => {
@@ -73,11 +73,37 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
       builtinBackgrounds:[],
       builtinBeatPatterns:[
         {name:'FOUR ON FLOOR',file:'pattern:FOUR ON FLOOR'},
-        {name:'DISCO',file:'pattern:DISCO'},
-        {name:'POP',file:'pattern:POP'},{name:'ROCK',file:'pattern:ROCK'},
-        {name:'HOUSE',file:'pattern:HOUSE'},{name:'HIP HOP',file:'pattern:HIP HOP'},
-        {name:'BREAK',file:'pattern:BREAK'},{name:'FUNK',file:'pattern:FUNK'},
-        {name:'REGGAE',file:'pattern:REGGAE'}
+        {name:'HOUSE',file:'pattern:HOUSE'},
+        {name:'DEEP HOUSE',file:'pattern:DEEP HOUSE'},
+        {name:'TECH HOUSE',file:'pattern:TECH HOUSE'},
+        {name:'DISCO FEVER',file:'pattern:DISCO'},
+        {name:'EUROBEAT',file:'pattern:EUROBEAT'},
+        {name:'TECHNO',file:'pattern:TECHNO'},
+        {name:'ACID',file:'pattern:ACID'},
+        {name:'TRANCE',file:'pattern:TRANCE'},
+        {name:'BIG ROOM',file:'pattern:BIG ROOM'},
+        {name:'UK GARAGE',file:'pattern:UK GARAGE'},
+        {name:'BREAKBEATS',file:'pattern:BREAK'},
+        {name:'DRUM & BASS',file:'pattern:DRUM & BASS'},
+        {name:'BOOM BAP',file:'pattern:HIP HOP'},
+        {name:'LO-FI',file:'pattern:LO-FI'},
+        {name:'TRAP',file:'pattern:TRAP'},
+        {name:'DUBSTEP',file:'pattern:DUBSTEP'},
+        {name:'JERSEY CLUB',file:'pattern:JERSEY CLUB'},
+        {name:'PHONK',file:'pattern:PHONK'},
+        {name:'BAILE FUNK',file:'pattern:BAILE FUNK'},
+        {name:'8 BEAT',file:'pattern:ROCK'},
+        {name:'CITY POP',file:'pattern:CITY POP'},
+        {name:'FUNK',file:'pattern:FUNK'},
+        {name:'SHUFFLE',file:'pattern:SHUFFLE'},
+        {name:'JAZZ SWING',file:'pattern:JAZZ SWING'},
+        {name:'REGGAE',file:'pattern:REGGAE'},
+        {name:'REGGAETON',file:'pattern:REGGAETON'},
+        {name:'BOSSA NOVA',file:'pattern:BOSSA NOVA'},
+        {name:'AMAPIANO',file:'pattern:AMAPIANO'},
+        {name:'ARABIAN',file:'pattern:ARABIAN'},
+        {name:'MATSURI',file:'pattern:MATSURI'},
+        {name:'POP',file:'pattern:POP'},
       ],
       beat:{format:'pattern',name:'DISCO PATTERN',volume:100,drumKit:'dance',
         pads:['Kick Dance','Snare Dance','Side Stick Dance','Clap Dance','Tom Low Dance',
@@ -861,6 +887,11 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
   function openMidiBeatDialog(file,name) {
     const supported = PREVIEW || state.midiBeatMapping === true;
     const hasRange = PREVIEW || state.midiBeatRange === true;
+    const hasArp = hasRange && (PREVIEW || state.midiArpPattern === true);
+    const arpParts = ['melody','chord'].map(key=>({
+      key, label:key === 'melody' ? 'Melody' : 'Chord',
+      control:el('select',{},el('option',{value:''},'Keep current pattern'))
+    }));
     const mapping = el('select',{},
       el('option',{value:'0'},'General MIDI'),
       [24,36,48,60].map(note=>el('option',{value:String(note)},'Chromatic · Note ' + note)));
@@ -883,6 +914,9 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
         const [drumTrack,drumChannel] = drum.value.split(':').map(Number);
         options.drumTrack = drumTrack;
         options.drumChannel = drumChannel;
+        if (hasArp) for (const {key,control} of arpParts) {
+          if (control.value) [options[key+'Track'],options[key+'Channel']] = control.value.split(':').map(Number);
+        }
         options.startBar = Number(startBar.value);
         options.bars = Number(bars.value);
         if (bass.value.includes(':')) {
@@ -892,9 +926,18 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
       return options;
     }
     function selectedPartsAreDistinct() {
-      if (!hasRange || !bass.value.includes(':') || drum.value !== bass.value) return true;
-      feedback.textContent = 'Choose different tracks or channels for Drum and Bass.';
-      return false;
+      if (!hasRange) return true;
+      if (bass.value.includes(':') && drum.value === bass.value) {
+        feedback.textContent = 'Choose different tracks or channels for Drum and Bass.';
+        return false;
+      }
+      if (hasArp) for (const {label,control} of arpParts) {
+        if (control.value && control.value === drum.value) {
+          feedback.textContent = label + ' and Drum need different tracks or channels.';
+          return false;
+        }
+      }
+      return true;
     }
     const canPreview = PREVIEW || state.midiBeatPreview === true;
     const previewKey = 'midi-beat:' + file;
@@ -911,6 +954,7 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
     const stopPreview = ()=>{
       if (activePreview?.key === previewKey) togglePreview(null,null);
     };
+    for (const {control} of arpParts) control.addEventListener('change',stopPreview);
     mapping.addEventListener('change',stopPreview);
     bass.addEventListener('change',stopPreview);
     for (const control of [drum,startBar,bars]) control.addEventListener('change',stopPreview);
@@ -920,6 +964,7 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
       event.preventDefault();
       if (assigningBeatPattern || inspecting || !selectedPartsAreDistinct()) return;
       const settings = midiSettings();
+      for (const {control} of arpParts) control.disabled = true;
       drum.disabled = startBar.disabled = bars.disabled = true;
       apply.disabled = cancel.disabled = mapping.disabled = bass.disabled = true;
       preview.disabled = true;
@@ -933,12 +978,16 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
         apply.disabled = cancel.disabled = false;
         mapping.disabled = bass.disabled = !supported;
         preview.disabled = !canPreview;
+        for (const {control} of arpParts) control.disabled = false;
         drum.disabled = startBar.disabled = bars.disabled = false;
       }
     }},
     hasRange ? el('label',{class:'kit-name'},'Drum Track',drum) : null,
     el('label',{class:'kit-name'},'Drum note mapping',mapping),
     el('label',{class:'kit-name'},'Bass track',bass),
+    hasArp ? arpParts.map(({label,control})=>
+      el('label',{class:'kit-name'},label + ' arpeggiator · Track / Channel',control)) : null,
+    hasArp ? el('small',{},'Import timing, note length and velocity only. Play the pitches on the pads. Preview plays drums and bass only.') : null,
     hasRange ? [el('label',{class:'kit-name'},'Start Bar',startBar),
       el('label',{class:'kit-name'},'Bars',bars),
       el('small',{},'Up to 48 seconds. Choose a range with a constant tempo.')] : null,
@@ -968,6 +1017,7 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
             const value = track + ':' + channel;
             drum.append(el('option',{value},label));
             bass.append(el('option',{value},label));
+            if (hasArp) for (const {control} of arpParts) control.append(el('option',{value},label));
           }
           feedback.textContent = '';
         })

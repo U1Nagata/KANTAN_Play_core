@@ -42,6 +42,22 @@ struct sample_asset_t {
 //     通常ピッチ時の再生補間を省略する。録音など他レートは元レートを維持する。
 //   - プール上限 5MB。Audio Beat・Wi-Fi/TLS・Webサーバー用にPSRAMの余白を残す
 
+// Choose the half/double-time interpretation closest to the original file.
+// Keep the fraction exact until frame counts or voice rates are rounded.
+struct sample_tempo_ratio_t {
+  uint32_t target;
+  uint32_t source;
+
+  static sample_tempo_ratio_t closest(uint32_t target, uint32_t source) {
+    if (!target || !source) { return {1, 1}; }
+    // BPM values are in hundredths. The boundary is sqrt(2) in either direction.
+    while ((uint64_t)target * target > 2ull * source * source) { source *= 2; }
+    while ((uint64_t)source * source > 2ull * target * target) { target *= 2; }
+    return {target, source};
+  }
+  uint16_t q8() const { return (uint16_t)((target * 256u + source / 2u) / source); }
+};
+
 struct sample_slot_t {
   static constexpr const uint8_t waveform_bins = 96;
   char name[96] = { 0 };  // Preserve the source filename through Kit/Project saves.
@@ -94,6 +110,8 @@ struct sample_slot_t {
   uint8_t chop_slice_count = 0;
   uint32_t chop_native_loop_msec = 0;
   uint16_t chop_tempo_q8 = 256;
+  // PCM duration / original duration. FIT may already have resampled the asset.
+  uint32_t chop_fit_q16 = 65536;
   uint32_t chop_boundary_frame = UINT32_MAX; // Logical cut, relative to this Slot's PCM.
   uint16_t source_bpm_x100 = 0;
   bool beat_sync_enabled = true;
@@ -121,8 +139,7 @@ struct sample_slot_t {
   uint16_t playbackTempoQ8(uint32_t transport_bpm_x100) const {
     uint32_t tempo = isChopSlice() ? chop_tempo_q8 : 256u;
     if (beat_sync_enabled && beatSyncAvailable() && transport_bpm_x100) {
-      tempo = (transport_bpm_x100 * 256u + source_bpm_x100 / 2u) / source_bpm_x100;
-      tempo = tempo < 128u ? 128u : tempo > 512u ? 512u : tempo;
+      tempo = sample_tempo_ratio_t::closest(transport_bpm_x100, source_bpm_x100).q8();
     }
     return tempo;
   }

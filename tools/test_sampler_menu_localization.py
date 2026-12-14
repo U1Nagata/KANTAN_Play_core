@@ -51,7 +51,15 @@ assert 'fg = btn == 4 ? menu_exit_label_color : menu_back_label_color;' in SOURC
 
 for english, japanese in {
     "Beat Setting": "ビート設定",
-    "Sample Setting": "サンプル設定",
+    "Sampler Setting": "サンプラー設定",
+    "Music Setting": "ミュージック設定",
+    "Tempo (BPM)": "テンポ (BPM)",
+    "Grid / Swing": "グリッド / スウィング",
+    "Select Beat": "ビート選択",
+    "Key / Scale": "キー / スケール",
+    "Music Track": "ミュージックトラック",
+    "Set BPM": "BPM設定",
+    "Swing": "スウィング",
     "Bass Setting": "ベース設定",
     "Melody Setting": "メロディ設定",
     "Chord Setting": "コード設定",

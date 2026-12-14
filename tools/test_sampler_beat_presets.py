@@ -119,6 +119,14 @@ assert "return beat_preset_disco;" in SOURCE
 assert SOURCE.count("load_builtin_beat_pattern(beat_preset_disco)") >= 1
 assert "beat_preset_disco," in SOURCE
 
+catalog = block(r"static constexpr beat_catalog_entry_t beat_catalog\[\] = \{(.*?)\n\};")
+slots = re.findall(r'\{ "([^"]+)"(?:, (\w+))? \}', catalog)
+assert len(slots) == len(set(name for name, _ in slots)) == 32
+assert slots[-1] == ("POP", "beat_preset_pop")
+assert sum(source.startswith("smf_") for _, source in slots[:-1]) == 23
+assert sum(source.startswith("beat_preset_") for _, source in slots[:-1]) == 8
+preview = block(r"builtinBeatPatterns:\[(.*?)\n      \]", WEB)
+assert re.findall(r"name:'([^']+)'", preview) == [name for name, source in slots if source]
 for token, _bpm in presets:
     assert f"pattern:{token}" in WEB, f"Web preview is missing {token}"
 assert "name:'DISCO PATTERN'" in WEB
@@ -135,5 +143,12 @@ assert "beat_pad_overlap" not in midi_load
 assert "play_menu_pattern_preview(pending_beat_path, midi_beat_start_notes[menu_cursor])" in SOURCE
 assert "if (!builtin_pattern && !has_sample) { continue; }" in SOURCE
 
-print("PASS: 9 Beat presets, fixed Crash/Ride roles, legacy migration, and DISCO defaults")
+print("PASS: 31 Beat presets plus legacy POP, fixed Crash/Ride roles, legacy migration, and DISCO defaults")
 print("PASS: MIDI Beat import retains pad assignments and MIDI preview skips empty pads")
+
+preview = SOURCE.split("static bool play_menu_pattern_preview(", 2)[2].split("static void clear_active_beat(", 1)[0]
+assert "midi_bass_preview.notes = std::move(pattern.bass_notes)" in preview
+assert "pattern.melody_notes" not in preview and "pattern.chord_notes" not in preview
+assert "!rendered && pattern.bass_notes.empty()" in preview
+assert "Preview plays drums and bass only." in WEB
+print("PASS: Beat preview schedules only drums and bass")

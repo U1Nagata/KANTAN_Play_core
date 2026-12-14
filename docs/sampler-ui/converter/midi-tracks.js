@@ -58,7 +58,7 @@ export function midiTrackChoices(buffer) {
       if (command === 9 && second) channels.add(status & 15);
     }
     for (const channel of [...channels].sort((a,b)=>a-b)) {
-      choices.push({track,channel,label:(name || 'Track ' + (track + 1)) + ' · Ch ' + (channel + 1)});
+      choices.push({track,channel,label:'Track ' + (track + 1) + (name ? ' · ' + name : '') + ' · Ch ' + (channel + 1)});
     }
     track++;
   }
