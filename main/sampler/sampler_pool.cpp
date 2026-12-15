@@ -512,6 +512,7 @@ size_t sampler_pool_t::usedBytes(void)
 {
   size_t used = 0;
   for (const auto& asset : sampler_assets) { used += asset.bytes(); }
+  for (const auto& pad : slot) { used += pad.slice_render.stretched_frames * sizeof(int16_t); }
   return used;
 }
 
@@ -1191,6 +1192,26 @@ bool sampler_pool_t::loadRecordedPcmOwned(uint8_t index, const char* display_nam
   return load_pcm_owned_for_pad(index, display_name, pcm_data, frames, sample_rate, 10240);
 }
 
+sample_asset_t* sampler_pool_t::adoptChopPcm(int16_t* pcm, uint32_t frames,
+                                               const bool* targets)
+{
+  // Credit only assets whose last reference is among the replaced Pads.
+  size_t available = freeBytes();
+  for (unsigned i = 0; i < def::pad::pad_count; ++i) {
+    if (targets[i]) { available += slot[i].slice_render.stretched_frames * sizeof(int16_t); }
+  }
+  for (const auto& asset : sampler_assets) {
+    if (!asset.references) { continue; }
+    unsigned replaced = 0;
+    for (unsigned i = 0; i < def::pad::pad_count; ++i) {
+      if (targets[i] && slot[i].asset == &asset) { ++replaced; }
+    }
+    if (replaced == asset.references) { available += asset.bytes(); }
+  }
+  if (frames > available / sizeof(int16_t)) { return nullptr; }
+  return pool_adopt_asset(pcm, frames);
+}
+
 bool sampler_pool_t::loadSharedSlice(uint8_t index, const char* display_name,
                                      sample_asset_t* asset, uint32_t asset_offset,
                                      uint32_t frames, uint32_t sample_rate)
@@ -1240,6 +1261,25 @@ bool sampler_pool_t::clone(uint8_t destination, uint8_t source)
   // an expensive sustain/repeat setup along with it.
   const bool copy_all_parameters = copy_frames <= src.sample_rate * 3u;
   sample_slot_t duplicate = src;
+  duplicate.slice_render = {};
+  if (src.isChopSlice()) {
+    // The copy owns the stored (possibly FIT) PCM, not a pitched playback
+    // cache. Express that PCM's native pulse in ordinary Beat Sync units.
+    const uint32_t bpm = src.source_bpm_x100 && src.chop_fit_q16
+      ? (uint32_t)(((uint64_t)src.source_bpm_x100 * 65536 + src.chop_fit_q16 / 2) / src.chop_fit_q16)
+      : (24000000u + src.chop_native_loop_msec / 2) / src.chop_native_loop_msec;
+    uint32_t pulse = std::max<uint32_t>(1u, bpm);
+    while (pulse < 2000) { pulse *= 2; }
+    while (pulse > 48000) { pulse = (pulse + 1) / 2; }
+    duplicate.source_bpm_x100 = pulse;
+    duplicate.beat_sync_enabled = true;
+    duplicate.chop_group_id = 0;
+    duplicate.chop_slice_index = duplicate.chop_slice_count = 0;
+    duplicate.chop_native_loop_msec = 0;
+    duplicate.chop_tempo_q8 = 256;
+    duplicate.chop_fit_q16 = 65536;
+    duplicate.chop_boundary_frame = UINT32_MAX;
+  }
   duplicate.pcm = pcm;
   duplicate.asset = asset;
   duplicate.frames = copy_frames;
@@ -1296,6 +1336,7 @@ void sampler_pool_t::erase(uint8_t index)
     M5.delay(8);
     pool_free(s.pcm);
   }
+  pool_free(s.slice_render.stretched);
   // Keep the empty-pad definition in one place.  Besides making deletion
   // complete today, this prevents a newly added per-sample parameter from
   // accidentally surviving into the next recording/import.

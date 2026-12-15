@@ -1074,17 +1074,25 @@ static uint32_t edit_beat_preview_next_msec = 0;
 static uint32_t edit_preview_source_start = 0;
 static uint32_t edit_preview_source_end = 0;
 static bool edit_preview_source_reverse = false;
-enum class chop_fit_mode_t : uint8_t { fit_bgm, keep_speed };
+struct chop_prompt_t {
+  bool active = false;
+  bool opening = false;
+  bool fit = false;
+  uint8_t occupied = 0;
+  int8_t held = -1;
+  uint32_t started = 0;
+};
+static chop_prompt_t chop_prompt;
+static constexpr uint32_t chop_hold_ms = 500;
+static bool sampler_menu_is_japanese(void);
 enum class chop_count_mode_t : uint8_t { four, eight, twelve, manual, tap_cut };
 static constexpr uint32_t chop_tempo_color = 0x70D8FFu;
-static chop_fit_mode_t edit_chop_fit_mode = chop_fit_mode_t::keep_speed;
 static chop_count_mode_t edit_chop_count_mode = chop_count_mode_t::eight;
 static uint8_t edit_chop_manual_count = 8;
 static bool edit_chop_preview_plan_valid = false;
 static uint8_t edit_chop_preview_count = 0;
 static uint8_t edit_chop_preview_index = 0;
 static int8_t edit_chop_preview_last = -1;
-static uint16_t edit_chop_preview_pitch_q8 = 256;
 static uint32_t edit_chop_preview_source_start = 0;
 // Slice 1 may retain a short region before the user's Start. Start remains
 // the musical beat anchor; this is only the fade-in material before it.
@@ -1135,7 +1143,6 @@ enum class edit_notice_t : uint8_t {
   stop_loop_to_edit_synth,
   stop_loop_to_change_sound,
   stop_loop_to_edit_sample,
-  chop_needs_bgm,
   chop_sampler_only,
   chop_timing_locked,
 };
@@ -1747,6 +1754,7 @@ enum class hold_progress_kind_t : uint8_t {
   open_menu,
   performance_record,
   performance_record_delete,
+  chop_overwrite,
   post_chop_make_loop,
 };
 static hold_progress_kind_t hold_progress_kind = hold_progress_kind_t::none;
@@ -2808,7 +2816,6 @@ static bool chop_edit_control_locked(const sample_slot_t& slot, uint8_t number,
   case 8:   // Choke is fixed ON
   case 9:   // Start
   case 10:  // End
-  case 12:  // Pitch changes Slice duration
     return true;
   default:
     return false;
@@ -2818,7 +2825,7 @@ static bool chop_edit_control_locked(const sample_slot_t& slot, uint8_t number,
 static bool chop_edit_parameter_locked(const sample_slot_t& slot, uint8_t parameter)
 {
   if (!slot.isChopSlice()) { return false; }
-  return parameter != 2 && parameter != 4 && parameter != 5 && parameter != 14;
+  return parameter != 2 && parameter != 3 && parameter != 4 && parameter != 5 && parameter != 14;
 }
 
 static int button_to_fn(int btn) {  // Fn番号 (0=上段) / -1:Fn以外
@@ -2942,8 +2949,6 @@ static uint32_t edit_pad_background(int pad)
     }
   } else if (edit_chop_page) {
     switch (number) {
-    case 1: accent = chop_tempo_color; assigned = true; enabled = edit_chop_fit_mode == chop_fit_mode_t::fit_bgm; break;
-    case 2: accent = chop_tempo_color; assigned = true; enabled = edit_chop_fit_mode == chop_fit_mode_t::keep_speed; break;
     case 4: accent = 0xFFBC40u; assigned = true; enabled = edit_chop_count_mode == chop_count_mode_t::tap_cut; focused = edit_chop_tap_cut_active; break;
     case 5: accent = 0xF0C050u; assigned = true; enabled = edit_chop_count_mode == chop_count_mode_t::four; break;
     case 6: accent = 0xF0C050u; assigned = true; enabled = edit_chop_count_mode == chop_count_mode_t::eight; break;
@@ -3067,6 +3072,14 @@ struct fn_action_style_t {
 // A held button retains its action color even as a new page opens.
 static fn_action_style_t fn_action_style(int fn)
 {
+  if (chop_prompt.active) {
+    if (fn == 0) {
+      if (!chop_prompt.fit) { return { "FIT", 0x73737Cu, 0x18181Eu }; }
+      return { "FIT", chop_tempo_color, 0x103B50u };
+    }
+    if (fn == 1) { return { "KEEP", button_green_label, 0x104436u }; }
+    return { "Cancel", menu_back_label_color, menu_back_bg };
+  }
   if (fn == 0) { return {}; }
   const bool post_chop = post_chop_prompt_active || post_chop_fn2_engaged || post_chop_fn3_engaged;
   if (post_chop || edit_pad >= 0) {
@@ -3239,11 +3252,17 @@ static uint32_t transport_bpm_x100()
 // only Beat Sync changes the musical duration. Zero means legacy playback.
 static uint32_t stretch_target_frames(const sample_slot_t& slot, uint32_t bpm)
 {
-  // Each slice addresses a range of the same source. Stretch that source
-  // once, leaving per-pad pitch and the editor's original coordinates alone.
+  // Neutral slices share one tempo render. For a pitched slice, compensate
+  // the voice rate in the same WSOLA pass, using only that slice's PCM.
   if (slot.isChopSlice()) {
     if (!slot.isValid() || !slot.asset || !slot.asset->isValid() || slot.sample_rate < 8000
-     || slot.asset->frames < 16 || slot.chop_tempo_q8 == 256 || !slot.chop_tempo_q8) { return 0; }
+     || slot.asset->frames < 16 || !slot.chop_tempo_q8) { return 0; }
+    if (slot.privateSlicePitch()) {
+      if (slot.frames < 16 || slot.pitch_q8 < 128 || slot.pitch_q8 > 512) { return 0; }
+      return (uint32_t)(((uint64_t)slot.frames * slot.pitch_q8 + slot.chop_tempo_q8 / 2u)
+                        / slot.chop_tempo_q8);
+    }
+    if (slot.chop_tempo_q8 == 256) { return 0; }
     return (uint32_t)(((uint64_t)slot.asset->frames * 256u + slot.chop_tempo_q8 / 2u)
                       / slot.chop_tempo_q8);
   }
@@ -3291,8 +3310,9 @@ static bool stretch_ready(const sample_slot_t& slot, uint32_t bpm)
 {
   const uint32_t length = stretch_target_frames(slot, bpm);
   if (!length) { return false; }
-  const auto& asset = *slot.asset;
-  return length == asset.frames || (asset.stretched && asset.stretched_frames == length
+  if (length == slot.renderSourceFrames()) { return true; }
+  const auto& asset = *slot.renderAsset();
+  return slot.renderRangeMatches() && (asset.stretched && asset.stretched_frames == length
       && asset.stretch_position == length);
 }
 
@@ -3316,7 +3336,8 @@ static uint16_t sample_playback_pitch(const sample_slot_t& slot)
   if (slot.isChopSlice()) {
     // This is the rate in SOURCE coordinates for pre-roll and Repeat.
     // Without a complete cache use unmodified PCM, never a detuned voice.
-    return stretch_ready(slot, 0) ? slot.samplerPlaybackPitchQ8() : slot.pitch_q8;
+    if (stretch_ready(slot, 0)) { return slot.chop_tempo_q8; }
+    return 256;
   }
   if (slot.pitch_q8 != 256 && stretch_target_frames(slot, bpm)) {
     return slot.playbackTempoQ8(bpm);
@@ -3337,14 +3358,13 @@ struct sample_playback_view_t {
 
 static sample_playback_view_t sample_playback_view(const sample_slot_t& slot)
 {
-  const uint32_t length = (slot.asset && (slot.asset->stretched || slot.pitch_q8 != 256))
+  const uint32_t length = (slot.asset && (slot.renderAsset()->stretched || slot.pitch_q8 != 256))
     ? stretch_target_frames(slot, transport_bpm_x100()) : 0;
-  if (length && length == slot.asset->frames) {
+  if (length && length == slot.renderSourceFrames()) {
     return {slot.pcm + slot.playStart(), slot.playFrames(), slot.pitch_q8, slot.playFrames()};
   }
-  if (length && slot.asset->stretched && slot.asset->stretched_frames == length
-   && slot.asset->stretch_position == length) {
-    const auto& asset = *slot.asset;
+  if (length && stretch_ready(slot, transport_bpm_x100())) {
+    const auto& asset = *slot.renderAsset();
     const uint32_t base = (uint32_t)(slot.pcm - asset.pcm);
     const uint32_t first = stretch::map_frame(base + slot.playStart(), asset.frames, asset.stretched_frames);
     const uint32_t end = stretch::map_frame(base + slot.playEnd(), asset.frames, asset.stretched_frames);
@@ -3353,7 +3373,7 @@ static sample_playback_view_t sample_playback_view(const sample_slot_t& slot)
     }
   }
   return {slot.pcm + slot.playStart(), slot.playFrames(),
-          slot.isChopSlice() ? slot.pitch_q8 : sample_playback_pitch(slot), slot.playFrames()};
+          slot.isChopSlice() ? (uint16_t)256 : sample_playback_pitch(slot), slot.playFrames()};
 }
 
 struct chop_edge_t {
@@ -4806,7 +4826,7 @@ static void service_sample_preview_cursor(uint32_t now)
   if ((edit_timing_page || trim_wave_zoom_active()) && edit_slice_view.length) {
     const bool shared = slot.isChopSlice() && slot.asset && slot.asset->isValid();
     const uint32_t absolute = shared && edit_slice_preview_start != UINT32_MAX
-      ? edit_slice_preview_start + frame : (shared ? chop_asset_offset(slot) : 0) + source_frame;
+      ? edit_slice_preview_start + stretch::map_frame(frame, frames, play_frames) : (shared ? chop_asset_offset(slot) : 0) + source_frame;
     if (absolute < edit_slice_view.first || absolute - edit_slice_view.first >= edit_slice_view.length) {
       if (sample_preview_cursor_prev_x >= 0) {
         restore_sample_preview_cursor_columns(sample_preview_cursor_prev_x);
@@ -6784,6 +6804,38 @@ static void draw_wave(void) {
                         || rendered_wave_mode != current_mode;
   rendered_wave_page = current_page;
   rendered_wave_mode = current_mode;
+  if (chop_prompt.active) {
+    auto& c = wave_canvas;
+    const int cx = c.width() / 2;
+    const bool ja = sampler_menu_is_japanese();
+    const bool overwrite = chop_prompt.occupied != 0;
+    c.fillScreen(0x080810u);
+    c.setFont(&fonts::efontJA_16_b);
+    c.setTextSize(1);
+    c.setTextDatum(m5gfx::textdatum_t::middle_center);
+    char line[80];
+    snprintf(line, sizeof(line), "CHOP   /   Pad 1-%u", (unsigned)edit_chop_preview_count);
+    c.setTextColor(0xFFFFFFu);
+    c.drawString(line, cx, 15);
+    if (overwrite) {
+      snprintf(line, sizeof(line), ja ? "%u 個の音源を上書き" :
+        chop_prompt.occupied == 1 ? "Overwrite %u sample" : "Overwrite %u samples",
+        (unsigned)chop_prompt.occupied);
+      c.setTextColor(0xFF6262u);
+      c.drawString(line, cx, 39);
+      c.drawString(ja ? "元に戻せません" : "Cannot be undone", cx, 60);
+    } else {
+      c.setTextColor(button_green_label);
+      c.drawString(ja ? "すべて空きパッドです" : "All pads empty", cx, 48);
+    }
+    c.setTextColor(chop_tempo_color);
+    c.drawString(overwrite
+      ? (ja ? "長押しして離すと実行" : "Hold 0.5s, then release")
+      : (ja ? "テンポを選択" : "Select tempo"), cx, 91);
+    sample_preview_cursor_prev_x = -1;
+    push_wave_canvas();
+    return;
+  }
   const bool timeline_visible = loop_timeline_visible();
   if (timeline_visible) { fn_information_panel_visible = false; }
   if (recording_pad < 0 && !timeline_visible && draw_fn_information_panel()) { return; }
@@ -6843,8 +6895,6 @@ static void draw_wave(void) {
         c.drawFastVLine(std::max(0, cut_x - 1), 2, h - 4, 0x503418u);
         c.drawFastVLine(cut_x, 2, h - 4, 0xFFB050u);
       }
-      const bool needs_bgm = edit_notice == edit_notice_t::chop_needs_bgm
-        && (int32_t)(edit_notice_until_msec - M5.millis()) > 0;
       const uint8_t count = edit_chop_count_mode == chop_count_mode_t::four ? 4
                           : edit_chop_count_mode == chop_count_mode_t::eight ? 8
                           : edit_chop_count_mode == chop_count_mode_t::twelve ? 12
@@ -6861,18 +6911,16 @@ static void draw_wave(void) {
       c.setTextSize(1);
       c.setTextDatum(m5gfx::textdatum_t::middle_center);
       char title[24] = "CHOP";
-      if (!needs_bgm && edit_chop_tap_cut_active) {
+      if (edit_chop_tap_cut_active) {
         snprintf(title, sizeof(title), "TAP CUT %u/12",
                  (unsigned)edit_chop_tap_boundary_count);
-      } else if (!needs_bgm && edit_chop_preview_last >= 0 && edit_chop_preview_count) {
+      } else if (edit_chop_preview_last >= 0 && edit_chop_preview_count) {
         snprintf(title, sizeof(title), "PREVIEW P%u/%u",
                  (unsigned)edit_chop_preview_last + 1,
                  (unsigned)edit_chop_preview_count);
       }
       char count_text[24] = {};
-      if (needs_bgm) {
-        snprintf(count_text, sizeof(count_text), "NOTHING TO FIT");
-      } else if (edit_chop_count_mode == chop_count_mode_t::tap_cut
+      if (edit_chop_count_mode == chop_count_mode_t::tap_cut
        && edit_chop_preview_plan_valid) {
         snprintf(count_text, sizeof(count_text), "%u SLICES",
                  (unsigned)edit_chop_preview_count);
@@ -6909,7 +6957,7 @@ static void draw_wave(void) {
       const uint32_t bpm = transport_bpm_x100();
       const uint32_t length = stretch_target_frames(slot, bpm);
       const bool pending = length && !stretch_ready(slot, bpm) && pitch_preview != pitch_preview_t::deferred;
-      const bool full = pending && !slot.asset->stretched && length * sizeof(int16_t) > sampler_pool_t::freeBytes();
+      const bool full = pending && !slot.renderAsset()->stretched && length * sizeof(int16_t) > sampler_pool_t::freeBytes();
       if (full) { snprintf(value, sizeof(value), "NO MEM"); }
       else {
         const int steps = sampler_pitch::edit_pitch_semitones(slot.pitch_q8);
@@ -7095,10 +7143,6 @@ static void draw_wave(void) {
       case edit_notice_t::stop_loop_to_edit_sample:
         line1 = "STOP LOOP TO EDIT";
         line2 = "SAMPLE";
-        break;
-      case edit_notice_t::chop_needs_bgm:
-        line1 = "NOTHING TO FIT";
-        line2 = "";
         break;
       case edit_notice_t::chop_sampler_only:
         line1 = "CHOP SAMPLE";
@@ -7756,8 +7800,6 @@ static void draw_pad_content(m5gfx::LovyanGFX& d, int pad, int origin_x = 0, int
       }
     } else if (edit_chop_page) {
       switch (number) {
-      case 1: label = "FIT"; accent = chop_tempo_color; enabled = edit_chop_fit_mode == chop_fit_mode_t::fit_bgm; break;
-      case 2: label = "KEEP"; accent = chop_tempo_color; enabled = edit_chop_fit_mode == chop_fit_mode_t::keep_speed; break;
       case 4: label = "TAP CUT"; accent = 0xFFBC40u; enabled = edit_chop_count_mode == chop_count_mode_t::tap_cut; focused = edit_chop_tap_cut_active; break;
       case 5: label = "4"; accent = 0xF0C050u; enabled = edit_chop_count_mode == chop_count_mode_t::four; break;
       case 6: label = "8"; accent = 0xF0C050u; enabled = edit_chop_count_mode == chop_count_mode_t::eight; break;
@@ -7888,16 +7930,14 @@ static void draw_pad_content(m5gfx::LovyanGFX& d, int pad, int origin_x = 0, int
     const bool assigned = label[0] || trash;
     const bool pressed = pads[pad].pressed;
     const bool active = focused || (pressed && !chop_locked && !sync_locked && !edge_locked);
-    const bool tempo_choice = edit_chop_page && (number == 1 || number == 2);
-    const uint32_t function_bg = tempo_choice ? (enabled ? chop_tempo_color : 0x132A34u) : assigned
+    const uint32_t function_bg = assigned
       ? scale_rgb24(accent, active ? 3 : enabled ? 2 : 1, active ? 8 : enabled ? 9 : 7)
       : 0x18181Eu;
     d.fillRoundRect(x, y, pad_w, cell_h, 6, function_bg);
     d.setFont(&fonts::efontJA_16_b);
     d.setTextSize(1);
     d.setTextDatum(m5gfx::textdatum_t::middle_center);
-    const uint32_t text_color = tempo_choice ? (enabled ? 0x10202Au : chop_tempo_color)
-                                           : (active ? 0xFFFFFFu : accent);
+    const uint32_t text_color = active ? 0xFFFFFFu : accent;
     d.setTextColor(text_color, function_bg);
     if (trash) {
       draw_icon(d, icon_t::trash, x + pad_w / 2, y + cell_h / 2, 8,
@@ -7907,9 +7947,9 @@ static void draw_pad_content(m5gfx::LovyanGFX& d, int pad, int origin_x = 0, int
         d.drawString(number == 3 ? "Beat" : number == 7 ? label : "Slice", x + pad_w / 2, y + cell_h / 2 - 8);
         d.drawString(number != 7 ? label : sync_locked ? "—" : enabled ? "ON" : "OFF",
                      x + pad_w / 2, y + cell_h / 2 + 8);
-      } else if (tempo_choice || (edit_chop_page && number == 4)) {
-        d.drawString(tempo_choice ? "TEMPO" : "TAP", x + pad_w / 2, y + cell_h / 2 - 8);
-        d.drawString(tempo_choice ? label : "CUT", x + pad_w / 2, y + cell_h / 2 + 8);
+      } else if (edit_chop_page && number == 4) {
+        d.drawString("TAP", x + pad_w / 2, y + cell_h / 2 - 8);
+        d.drawString("CUT", x + pad_w / 2, y + cell_h / 2 + 8);
       } else if (edit_chop_page && number == 8) {
         d.drawString("MAN", x + pad_w / 2, y + cell_h / 2 - 8);
         char count_label[4] = {};
@@ -8345,6 +8385,7 @@ static void draw_menu_label(m5gfx::LovyanGFX& d, const char* label, int cx, int 
     if (label[0] == '+') { d.fillRect(cx - 2, cy - 8, 4, 16, fg); }
     return;
   }
+  const bool chop = !strcmp(label, "CHOP");
   const bool ok = !strcmp(label, "OK");
   const bool back = !strcmp(label, "Back") || !strcmp(label, "BACK");
   const bool exit = !strcmp(label, "Exit") || !strcmp(label, "EXIT");
@@ -8357,10 +8398,12 @@ static void draw_menu_label(m5gfx::LovyanGFX& d, const char* label, int cx, int 
     d.setTextDatum(m5gfx::textdatum_t::middle_center);
     d.setTextColor(fg, bg);
     d.setTextSize(1);
-    d.drawString(label, cx, cy - (exit ? 10 : back ? 8 : 0));
+    if (!strcmp(label, "Cancel")) { d.setTextSize(0.83f, 1.0f); }
+    d.drawString(label, cx, cy - (exit ? 10 : (back || chop) ? 8 : 0));
+    d.setTextSize(1);
   }
-  if (ok || back) {
-    const int dir = ok ? 1 : -1;
+  if (ok || back || chop) {
+    const int dir = back ? -1 : 1;
     const int y = cy + 9;
     for (int offset : {-4, 4}) {
       for (int dy = -4; dy <= 4; ++dy) {
@@ -8391,6 +8434,15 @@ static void draw_fn_content(m5gfx::LovyanGFX& d, int fn, int origin_x = 0, int o
   if (action.label) {
     d.fillRoundRect(x, y, fn_w, cell_h, 6, action.bg);
     d.drawRoundRect(x, y, fn_w, cell_h, 6, fn_pressed[fn] ? 0xFFFFFFu : 0x606078u);
+    if (chop_prompt.active && fn < 2) {
+      d.setFont(&fonts::efontJA_16_b);
+      d.setTextSize(1);
+      d.setTextDatum(m5gfx::textdatum_t::middle_center);
+      d.setTextColor(action.fg, action.bg);
+      d.drawString("TEMPO", x + fn_w / 2, y + cell_h / 2 - 8);
+      d.drawString(action.label, x + fn_w / 2, y + cell_h / 2 + 8);
+      return;
+    }
     draw_menu_label(d, action.label, x + fn_w / 2, y + cell_h / 2, action.fg, action.bg);
     return;
   }
@@ -17449,6 +17501,12 @@ static void process_assigned_input(int16_t target, bool pressed,
 {
   if (wifi_update_active || startup_update_check_active || startup_update_check_returning
    || wifi_file_server_qr_active) { return; }
+  if (chop_prompt.active && (target < (int16_t)midi_assign_target_t::fn_base
+    || target >= (int16_t)midi_assign_target_t::fn_base + 3)) {
+    const int pad = target - (int16_t)midi_assign_target_t::pad_base;
+    if (!pressed && pad >= 0 && pad < (int)def::pad::pad_count) { pad_release(pad); }
+    return;
+  }
   if (source_save_active() || tempo_lock.active() || target == (int16_t)midi_assign_target_t::none) { return; }
   if (target >= (int16_t)midi_assign_target_t::pad_base
    && target < (int16_t)midi_assign_target_t::pad_base + (int)def::pad::pad_count) {
@@ -19637,6 +19695,8 @@ static void exit_edit(bool show_processing)
   edit_trim_changed = false;
   edit_synth_page = false;
   edit_chop_page = false;
+  chop_prompt = {};
+  cancel_hold_progress(hold_progress_kind_t::chop_overwrite);
   edit_timing_page = false;
   edit_chop_preview_plan_valid = false;
   edit_chop_preview_count = 0;
@@ -19920,6 +19980,8 @@ static void show_edit_notice(edit_notice_t notice, uint32_t duration_msec)
   request_wave_draw();
 }
 
+static bool prepare_slice_edit_audio(uint8_t pad);
+
 static void commit_edit(void)
 {
   const int pad = edit_pad;
@@ -19928,6 +19990,8 @@ static void commit_edit(void)
                       && (page == performance_page_t::drum
                         ? beat_pool_t::slot[pad].isValid()
                         : sampler_pool_t::slot[pad].isValid());
+  if (valid_pad && page == performance_page_t::sample && sampler_pool_t::slot[pad].isChopSlice()
+   && !prepare_slice_edit_audio((uint8_t)pad)) { return; }
   const bool save_now = valid_pad && !loop_playing;
   const bool analyze_now = valid_pad && page != performance_page_t::drum
                         && edit_trim_changed && !loop_playing;
@@ -19955,26 +20019,37 @@ static void commit_edit(void)
 static int retire_stale_stretches(uint32_t bpm, bool audition)
 {
   int selected = -1;
-  int16_t* retired[def::pad::pad_count];
+  int16_t* retired[2 * def::pad::pad_count];
   unsigned retired_count = 0;
+  auto retire = [&](sample_asset_t& asset) {
+    retired[retired_count++] = asset.stretched;
+    asset.stretched = nullptr;
+    asset.stretched_frames = asset.stretch_position = 0;
+  };
   for (int pad = 0; pad < def::pad::pad_count; ++pad) {
     const auto& slot = sampler_pool_t::slot[pad];
-    auto* asset = slot.asset;
-    if (!asset || !asset->stretched) { continue; }
     if (!tempo_lock.active() && pad == edit_pad && pitch_preview == pitch_preview_t::deferred) { continue; }
-    if (asset->stretched_frames == stretch_target_frames(slot, bpm)) {
-      if ((!audition || pad == edit_pad) && asset->stretch_position < asset->stretched_frames) { selected = pad; }
-      continue;
+    auto& local = slot.slice_render;
+    if (local.stretched && (!slot.privateSlicePitch() || !slot.renderRangeMatches()
+        || local.stretched_frames != stretch_target_frames(slot, bpm))) {
+      retire(local);
+      local = {};
     }
-    // An uncut Pad or a second Chop group can reference this PCM too.
-    // Never evict another pad's valid render or its in-progress job.
-    if (asset->references > 1 && std::any_of(std::begin(sampler_pool_t::slot),
-        std::end(sampler_pool_t::slot), [&](const sample_slot_t& other) {
-          return other.asset == asset && asset->stretched_frames == stretch_target_frames(other, bpm);
-        })) { continue; }
-    retired[retired_count++] = asset->stretched;
-    asset->stretched = nullptr;
-    asset->stretched_frames = asset->stretch_position = 0;
+    auto* asset = slot.asset;
+    if (!asset) { continue; }
+    if (asset->stretched) {
+      const auto uses_render = [&](const sample_slot_t& other) {
+        return other.renderAsset() == asset && asset->stretched_frames == stretch_target_frames(other, bpm);
+      };
+      if (!uses_render(slot) && (asset->references <= 1 ||
+          !std::any_of(std::begin(sampler_pool_t::slot), std::end(sampler_pool_t::slot), uses_render))) {
+        retire(*asset);
+      }
+    }
+    const auto* render = slot.renderAsset();
+    if ((!audition || pad == edit_pad) && render->stretched
+     && render->stretch_position < render->stretched_frames
+     && render->stretched_frames == stretch_target_frames(slot, bpm)) { selected = pad; }
   }
   if (retired_count) {
     // Allow the last audio block to finish once for the whole batch.
@@ -19990,7 +20065,11 @@ static bool allocate_stretch(const sample_slot_t& slot, uint32_t length, bool au
   if (bytes > sampler_pool_t::freeBytes()) { return false; }
   if (!audition && !slot.isChopSlice() && slot.pitch_q8 == 256 && slot.file_path[0] == '/' && (!kp::storage_sd.isMounted()
    || kp::storage_sd.getFileSize(slot.file_path) <= 0)) { return false; }
-  auto& asset = *slot.asset;
+  auto& asset = *slot.renderAsset();
+  if (slot.privateSlicePitch()) {
+    asset.pcm = slot.pcm;
+    asset.frames = slot.frames;
+  }
   asset.stretched = (int16_t*)temp_alloc(bytes);
   if (!asset.stretched) { return false; }
   asset.stretched_frames = length;
@@ -20000,7 +20079,7 @@ static bool allocate_stretch(const sample_slot_t& slot, uint32_t length, bool au
 
 static bool render_stretch_step(const sample_slot_t& slot)
 {
-  auto& asset = *slot.asset;
+  auto& asset = *slot.renderAsset();
   asset.stretch_position = stretch::render_hop(asset.pcm, asset.frames, slot.sample_rate,
     asset.stretched, asset.stretched_frames, asset.stretch_position);
   if (asset.stretch_position != asset.stretched_frames) { return false; }
@@ -20008,6 +20087,23 @@ static bool render_stretch_step(const sample_slot_t& slot)
     // The source-frame pre-roll changes only once the new view is audible.
     advance_loop_events_revision();
     invalidate_loop_timeline_cache();
+  }
+  return true;
+}
+
+// Complete an edit before the first performance trigger. A newly cloned
+// pad has no active readers; an edited slice is stopped before this call.
+static bool finish_pad_render(const sample_slot_t& slot, uint32_t bpm)
+{
+  const uint32_t length = stretch_target_frames(slot, bpm);
+  if (!length || stretch_ready(slot, bpm)) { return true; }
+  auto* render = slot.renderAsset();
+  if (render->stretched) {
+    if (!slot.renderRangeMatches() || render->stretched_frames != length) { return false; }
+  } else if (!allocate_stretch(slot, length, true)) { return false; }
+  unsigned hops = 0;
+  while (!render_stretch_step(slot)) {
+    if (++hops % 16 == 0) { M5.delay(1); }
   }
   return true;
 }
@@ -20030,11 +20126,11 @@ static bool fit_chop_groups_to_beat(bool show_wait)
   bool ok = true;
   uint32_t last_draw = M5.millis() - 100;
   for (const auto& slot : sampler_pool_t::slot) {
-    if (!slot.isValid() || !slot.isChopSlice() || slot.chop_tempo_q8 == 256
+    if (!slot.isValid() || !slot.isChopSlice() || (slot.chop_tempo_q8 == 256 && !slot.privateSlicePitch())
      || stretch_ready(slot, bpm)) { continue; }
     const uint32_t length = stretch_target_frames(slot, bpm);
-    if (!length || (slot.asset->stretched && slot.asset->stretched_frames != length)
-     || (!slot.asset->stretched && !allocate_stretch(slot, length, false))) {
+    if (!length || (slot.renderAsset()->stretched && slot.renderAsset()->stretched_frames != length)
+     || (!slot.renderAsset()->stretched && !allocate_stretch(slot, length, false))) {
       ok = false;
       continue;
     }
@@ -20090,7 +20186,7 @@ static void service_sample_stretch(uint32_t now)
       if (pad == edit_pad && pitch_preview == pitch_preview_t::deferred) { continue; }
       const auto& slot = sampler_pool_t::slot[pad];
       const uint32_t length = stretch_target_frames(slot, bpm);
-      if (!length || length == slot.asset->frames || slot.asset->stretched) { continue; }
+      if (!length || length == slot.renderSourceFrames() || slot.renderAsset()->stretched) { continue; }
       if (!audition && retry_after[pad] && (int32_t)(now - retry_after[pad]) < 0) { continue; }
       if (!allocate_stretch(slot, length, audition)) {
         retry_after[pad] = now + 2000;
@@ -20199,8 +20295,8 @@ static void service_tempo_pitch_lock(uint32_t now)
   const int index = __builtin_ctz(batch.pending);
   const auto& slot = sampler_pool_t::slot[display_order_to_pad(index)];
   const uint32_t length = stretch_target_frames(slot, batch.bpm);
-  if (!length || (slot.asset->stretched && slot.asset->stretched_frames != length)
-   || (length != slot.asset->frames && !slot.asset->stretched && !allocate_stretch(slot, length, false))) {
+  if (!length || (slot.renderAsset()->stretched && slot.renderAsset()->stretched_frames != length)
+   || (length != slot.renderSourceFrames() && !slot.renderAsset()->stretched && !allocate_stretch(slot, length, false))) {
     batch.failed |= 1u << index;
   } else if (!stretch_ready(slot, batch.bpm)) {
     // Amortize the main loop's 2 ms sleep across several hops, while
@@ -20209,7 +20305,7 @@ static void service_tempo_pitch_lock(uint32_t now)
     while (!render_stretch_step(slot)) {
       if (M5.micros() - start < 3000) { continue; }
       if (now - batch.last_draw >= 80) {
-        draw_tempo_lock(now, (uint64_t)slot.asset->stretch_position * 1000 / length);
+        draw_tempo_lock(now, (uint64_t)slot.renderAsset()->stretch_position * 1000 / length);
       }
       return;
     }
@@ -20381,17 +20477,37 @@ static void adjust_chop_edit_edge(int steps)
   request_wave_draw();
 }
 
+static bool prepare_slice_edit_audio(uint8_t pad)
+{
+  const auto& slot = sampler_pool_t::slot[pad];
+  const uint32_t bpm = transport_bpm_x100();
+  if (!slot.slice_render.stretched && !stretch_target_frames(slot, bpm)) { return true; }
+  if (stretch_ready(slot, bpm) && (slot.privateSlicePitch() || !slot.slice_render.stretched)) { return true; }
+  stop_sample_grid_loop(pad);
+  pitch_preview = pitch_preview_t::idle;
+  // Give the audio task one block to finish the preview we just stopped.
+  if (!loop_playing && sampler_cpu_has_active_voice()) { M5.delay(8); }
+  if (loop_playing || sampler_cpu_has_active_voice()) {
+    show_status_message("STOP PLAYBACK", 1200, true);
+    return false;
+  }
+  retire_stale_stretches(bpm, false);
+  if (finish_pad_render(slot, bpm)) { return true; }
+  show_status_message("NO MEM", 1400, true);
+  return false;
+}
+
 static bool preview_chop_edit_edge(void)
 {
   if (loop_playing) { return false; }
   const auto edge = chop_edit_edge((uint8_t)edit_pad, edit_param == edit_param_slice_start);
-  if (!edge.editable()) { return false; }
+  if (!edge.editable() || !prepare_slice_edit_audio((uint8_t)edit_pad)) { return false; }
   const auto& slot = edit_sample_slot_const();
   const uint32_t first = slot.playStart();
-  const uint32_t length = slot.playFrames();
-  if (!length || !sampler_audio_t::play((uint8_t)edit_pad, slot.pcm + first, length,
+  const auto view = sample_playback_view(slot);
+  if (!view.frames || !sampler_audio_t::play((uint8_t)edit_pad, view.pcm, view.frames,
     slot.sample_rate, false, false, mixer_scaled_volume_q8(mixer_part_t::sampler, slot.volume_q8),
-    sample_playback_pitch(slot))) { return false; }
+    view.pitch)) { return false; }
   edit_preview_transport_active = false;
   edit_slice_preview_start = chop_asset_offset(slot) + first;
   return true;
@@ -20870,25 +20986,6 @@ static void reset_chop_preview(void)
   edit_chop_preview_head_preroll_frames = 0;
 }
 
-static bool update_chop_preview_pitch(uint32_t source_frames, uint32_t sample_rate,
-                                      uint8_t chop_count,
-                                      uint32_t natural_phrase_frames)
-{
-  edit_chop_preview_pitch_q8 = 256;
-  if (edit_chop_fit_mode != chop_fit_mode_t::fit_bgm) { return true; }
-  const uint32_t reference_length = audio_beat.isValid()
-    ? audio_beat_length_ms() : loop_length_fixed ? loop_length_msec : 0;
-  if (!reference_length) { return false; }
-  const uint32_t target_frames = chop_fit_frames(
-    source_frames, sample_rate, reference_length, chop_count,
-    natural_phrase_frames);
-  if (!target_frames) { return false; }
-  edit_chop_preview_pitch_q8 = (uint16_t)std::clamp<uint64_t>(
-    ((uint64_t)source_frames * 256u + target_frames / 2u) / target_frames,
-    32u, 2048u);
-  return true;
-}
-
 static bool finish_tap_cut_capture(void)
 {
   if (!edit_chop_tap_cut_active || edit_pad < 0
@@ -20915,14 +21012,6 @@ static bool finish_tap_cut_capture(void)
         edit_chop_tap_source_frames, source.sample_rate, count,
         edit_chop_preview_boundaries, edit_chop_preview_starts,
         edit_chop_preview_ends, edit_chop_preview_anchors)) {
-    reset_chop_preview();
-    return false;
-  }
-  const uint32_t natural_phrase_frames = chop_nominal_phrase_frames(
-    edit_chop_tap_source_frames, count, edit_chop_preview_starts,
-    edit_chop_preview_anchors);
-  if (!update_chop_preview_pitch(edit_chop_tap_source_frames, source.sample_rate,
-                                 count, natural_phrase_frames)) {
     reset_chop_preview();
     return false;
   }
@@ -21030,12 +21119,6 @@ static bool prepare_chop_preview_plan(void)
                              edit_chop_preview_ends, edit_chop_preview_anchors)) {
     return false;
   }
-  const uint32_t natural_phrase_frames = chop_nominal_phrase_frames(
-    source_frames, count, edit_chop_preview_starts, edit_chop_preview_anchors);
-  if (!update_chop_preview_pitch(source_frames, source.sample_rate, count,
-                                 natural_phrase_frames)) {
-    return false;
-  }
   edit_chop_preview_count = count;
   edit_chop_preview_source_start = start;
   const uint32_t head_start = chop_head_preroll_start(
@@ -21090,7 +21173,7 @@ static bool preview_next_chop_slice(void)
   const bool played = sampler_audio_t::play((uint8_t)edit_pad,
     source.pcm + preview_start, preview_frames, source.sample_rate,
     false, false, mixer_scaled_volume_q8(mixer_part_t::sampler, source.volume_q8),
-    edit_chop_preview_pitch_q8, 0, head_preroll, fade_out);
+    256, 0, head_preroll, fade_out);
   if (!played) { return false; }
   edit_chop_preview_last = (int8_t)index;
   edit_chop_preview_index = (uint8_t)((index + 1) % edit_chop_preview_count);
@@ -23202,7 +23285,7 @@ static void service_music_key_analysis(void)
   show_status_message(message, 5000, false);
 }
 
-static bool chop_edit_sample(void)
+static bool chop_edit_sample(bool fit_to_bgm)
 {
   if (edit_pad < 0 || edit_pad >= (int)def::pad::pad_count) { return false; }
   // Microphone PCM is copied into its right-sized Pad Asset when recording
@@ -23231,7 +23314,6 @@ static bool chop_edit_sample(void)
     target_pad[targets[i]] = true;
   }
 
-  const bool fit_to_bgm = edit_chop_fit_mode == chop_fit_mode_t::fit_bgm;
   const uint32_t reference_length = audio_beat.isValid()
     ? audio_beat_length_ms() : loop_length_fixed ? loop_length_msec : 0;
   if (fit_to_bgm && !reference_length) { return false; }
@@ -23266,25 +23348,10 @@ static bool chop_edit_sample(void)
   chop_key_result_t detected_key = detect_chop_music_key(
     source.pcm + start, source_frames, source.sample_rate, 0.035f,
     key_beat_heads, chop_count);
-  int32_t detected_tuning_cents_x10 = 0;
-  if (fit_to_bgm && detected_key.valid && working_frames > 0) {
-    // FIT changes pitch together with playback speed.  Analyse the untouched
-    // phrase, then transpose its detected key by the exact resampling ratio;
-    // analysing the transformed audio again can mistake shifted overtones for
-    // a different root.
-    const float speed_ratio = (float)source_frames / (float)working_frames;
-    const int32_t total_cents_x10 = (int32_t)lroundf(
-      12000.0f * log2f(speed_ratio));
-    const int semitone_shift = total_cents_x10 >= 0
-      ? (int)((total_cents_x10 + 500) / 1000)
-      : (int)((total_cents_x10 - 500) / 1000);
-    detected_tuning_cents_x10 = total_cents_x10 - semitone_shift * 1000;
-    detected_key.key = (uint8_t)((detected_key.key + semitone_shift % 12 + 12) % 12);
-  }
   const uint32_t source_head_start = chop_head_preroll_start(
     source.pcm, source.frames, start, source.sample_rate);
   const uint32_t source_head_preroll = start - source_head_start;
-  uint32_t plan_head_preroll = source_head_preroll;
+  const uint32_t plan_head_preroll = source_head_preroll;
   const int16_t* plan_pcm = source.pcm + start;
   sample_asset_t* chop_asset = source.asset;
   uint32_t chop_asset_offset = 0;
@@ -23294,37 +23361,11 @@ static bool chop_edit_sample(void)
   int16_t* working = nullptr;
   uint32_t working_asset_frames = working_frames;
 
-  // The destination Pads are about to be replaced. Release their former
-  // slices before allocating the optional FIT phrase, otherwise an orphaned
-  // long Chop Asset and the new long source temporarily coexist and exhaust
-  // PSRAM. Keep the source Pad until the new Asset is ready when it is itself
-  // one of the destinations.
   sampler_audio_t::stopAll();
   schedule_internal_synth_restore();
   recording_processing_static_drawn = false;
   recording_processing_frame = 0;
   draw_recording_processing_frame("CHOPPING");
-  for (uint8_t i = 0; i < chop_count; ++i) {
-    const uint8_t target = targets[i];
-    if (target == source_pad) { continue; }
-    prepare_pad_for_new_sample(target);
-    sampler_pool_t::erase(target);
-  }
-  // Fully replaced Chop groups are freed when their final Pad reference is
-  // erased above. Partially retained groups remain eligible for the normal
-  // idle-time compactor; do not move PCM here while this operation still
-  // holds pointers into its source Asset.
-  {
-    loop_events_guard_t guard;
-    loop_events.erase(std::remove_if(loop_events.begin(), loop_events.end(),
-      [&target_pad](const loop_event_t& event) {
-        return event.page == performance_page_t::sample
-            && event.pad < def::pad::pad_count && target_pad[event.pad];
-      }), loop_events.end());
-  }
-  loop_undo_history[(uint8_t)performance_page_t::sample].clear();
-  invalidate_loop_timeline_cache();
-
   auto abort_chop = []() {
     processing_screen_visible = false;
     sampler_audio_t::setOutputMuted(false);
@@ -23333,12 +23374,14 @@ static bool chop_edit_sample(void)
     update_all_leds();
     return false;
   };
-  if (fit_to_bgm) {
-    plan_head_preroll = source_frames
-      ? (uint32_t)(((uint64_t)source_head_preroll * working_frames
-                  + source_frames / 2u) / source_frames)
-      : 0;
+  if (working_frames <= chop_count * minimum_frames) { return abort_chop(); }
+  const bool render_fit = working_frames != source_frames;
+  if (render_fit) {
+    // Keep the lead-in intact. The first WSOLA grain starts exactly at Start.
     working_asset_frames = working_frames + plan_head_preroll;
+    if (working_asset_frames > source.sample_rate * sampler_pool_t::max_sample_sec) {
+      return abort_chop();
+    }
     const size_t working_bytes = (size_t)working_asset_frames * sizeof(int16_t);
 #if defined (M5UNIFIED_PC_BUILD)
     working = (int16_t*)malloc(working_bytes);
@@ -23346,37 +23389,19 @@ static bool chop_edit_sample(void)
     working = (int16_t*)heap_caps_malloc(working_bytes, MALLOC_CAP_SPIRAM);
 #endif
     if (!working) { return abort_chop(); }
-    // Resample the optional pre-roll separately so output frame
-    // plan_head_preroll remains the exact musical Start/Anchor. Including it
-    // in one linear conversion would move every equal Chop boundary slightly.
-    for (uint32_t i = 0; i < plan_head_preroll; ++i) {
-      const uint64_t source_q16 = plan_head_preroll > 1 && source_head_preroll > 1
-        ? ((uint64_t)i * (source_head_preroll - 1) << 16)
-          / (plan_head_preroll - 1)
-        : 0;
-      const uint32_t a = (uint32_t)(source_q16 >> 16);
-      const uint32_t b = std::min<uint32_t>(source_head_preroll - 1, a + 1);
-      const uint32_t fraction = (uint32_t)source_q16 & 0xFFFFu;
-      working[i] = (int16_t)(
-        ((int64_t)source.pcm[source_head_start + a] * (65536u - fraction)
-       + (int64_t)source.pcm[source_head_start + b] * fraction) >> 16);
-    }
-    for (uint32_t i = 0; i < working_frames; ++i) {
-      const uint64_t source_q16 = working_frames > 1
-        ? ((uint64_t)i * (source_frames - 1) << 16) / (working_frames - 1) : 0;
-      const uint32_t a = (uint32_t)(source_q16 >> 16);
-      const uint32_t b = std::min<uint32_t>(source_frames - 1, a + 1);
-      const uint32_t fraction = (uint32_t)source_q16 & 0xFFFFu;
-      working[plan_head_preroll + i] = (int16_t)(
-        ((int64_t)source.pcm[start + a] * (65536u - fraction)
-       + (int64_t)source.pcm[start + b] * fraction) >> 16);
-      if ((i & 4095u) == 0) { M5.delay(1); }
+    memcpy(working, source.pcm + source_head_start, plan_head_preroll * sizeof(int16_t));
+    uint32_t pos = 0;
+    for (unsigned hop = 0; pos < working_frames; ++hop) {
+      const uint32_t next = stretch::render_hop(source.pcm + start, source_frames,
+        source.sample_rate, working + plan_head_preroll, working_frames, pos);
+      if (next <= pos) { free(working); return abort_chop(); }
+      pos = next;
+      if ((hop & 15u) == 0) {
+        draw_recording_processing_frame("FITTING CHOPS");
+        M5.delay(1);
+      }
     }
     plan_pcm = working + plan_head_preroll;
-  }
-  if (working_frames <= chop_count * minimum_frames) {
-    if (working) { free(working); }
-    return abort_chop();
   }
 
   if (!detected_key.valid && fit_to_bgm) {
@@ -23392,7 +23417,7 @@ static bool chop_edit_sample(void)
   uint32_t slice_ends[12] = {};
   uint32_t slice_anchors[12] = {};
   bool plan_ok = false;
-  if (!fit_to_bgm) {
+  if (!render_fit) {
     memcpy(slice_starts, source_slice_starts, sizeof(slice_starts));
     memcpy(slice_ends, source_slice_ends, sizeof(slice_ends));
     memcpy(slice_anchors, source_slice_anchors, sizeof(slice_anchors));
@@ -23439,25 +23464,36 @@ static bool chop_edit_sample(void)
   const uint32_t previous_fit = source.isChopSlice() ? source.chop_fit_q16 : 65536u;
   const uint32_t fit_q16 = (uint32_t)std::clamp<uint64_t>(
     ((uint64_t)previous_fit * working_frames + source_frames / 2u) / source_frames, 1u, UINT32_MAX);
-  exit_edit();
-  draw_recording_processing_frame("CHOPPING");
-  bool ok = true;
-  if (working) {
-    // FIT creates one resampled PCM Asset.  All slices below refer to it, so
-    // the transformed phrase is stored once rather than once per Pad.
-    prepare_pad_for_new_sample(targets[0]);
-    if (!sampler_pool_t::loadPcmOwnedPreserved(targets[0], name, working,
-                                                working_asset_frames, source_rate)) {
+  // Validate all destinations and reserve the single shared asset before
+  // touching any Pad or its recorded events. Each slice only retains this PCM.
+  for (uint8_t i = 0; i < chop_count; ++i) {
+    if (slice_ends[i] > working_frames || slice_starts[i] + minimum_frames > slice_ends[i]) {
       free(working);
       return abort_chop();
     }
-    working = nullptr;  // Asset now owns this allocation.
-    chop_asset = sampler_pool_t::slot[targets[0]].asset;
-    // Keep this offset tied to plan_pcm[0], the musical Start. Slice 1 may
-    // safely step backward into the pre-roll held by the same Asset.
-    chop_asset_offset = plan_head_preroll;
   }
-  if (!chop_asset || !chop_asset->isValid()) { return abort_chop(); }
+  if (working) {
+    chop_asset = sampler_pool_t::adoptChopPcm(working, working_asset_frames, target_pad);
+    if (!chop_asset) { free(working); return abort_chop(); }
+    chop_asset_offset = plan_head_preroll;
+  } else if (!chop_asset || !chop_asset->isValid() || chop_asset_offset < plan_head_preroll
+          || chop_asset_offset + working_frames > chop_asset->frames) {
+    return abort_chop();
+  }
+  exit_edit();
+  draw_recording_processing_frame("CHOPPING");
+  {
+    loop_events_guard_t guard;
+    loop_events.erase(std::remove_if(loop_events.begin(), loop_events.end(),
+      [&target_pad](const loop_event_t& event) {
+        return event.page == performance_page_t::sample
+            && event.pad < def::pad::pad_count && target_pad[event.pad];
+      }), loop_events.end());
+  }
+  loop_undo_history[(uint8_t)performance_page_t::sample].clear();
+  invalidate_loop_timeline_cache();
+
+  bool ok = true;
   for (uint8_t i = 0; i < chop_count; ++i) {
     char chop_name[24] = {};
     snprintf(chop_name, sizeof(chop_name), "%.16s %u", name, (unsigned)(i + 1));
@@ -23507,7 +23543,7 @@ static bool chop_edit_sample(void)
 
   if (detected_key.valid) {
     set_detected_harmony(detected_key.key, false);
-    set_harmony_tuning_cents_x10(detected_tuning_cents_x10);
+    set_harmony_tuning_cents_x10(0);
   }
 
   for (uint8_t i = 0; i < chop_count; ++i) {
@@ -23621,14 +23657,6 @@ static void handle_edit_function_pad(int pad)
     // capture. This prevents a stray count-pad press from erasing entered cuts.
     if (edit_chop_tap_cut_active) { return; }
     switch (number) {
-    case 1:
-      if (!audio_beat.isValid() && !loop_length_fixed) {
-        show_edit_notice(edit_notice_t::chop_needs_bgm, edit_notice_duration_msec);
-        return;
-      }
-      edit_chop_fit_mode = chop_fit_mode_t::fit_bgm;
-      break;
-    case 2: edit_chop_fit_mode = chop_fit_mode_t::keep_speed; break;
     case 5: reset_chop_preview(); edit_chop_manual_count = 4; edit_chop_count_mode = chop_count_mode_t::four; break;
     case 6: reset_chop_preview(); edit_chop_manual_count = 8; edit_chop_count_mode = chop_count_mode_t::eight; break;
     case 7: reset_chop_preview(); edit_chop_manual_count = 12; edit_chop_count_mode = chop_count_mode_t::twelve; break;
@@ -23638,17 +23666,7 @@ static void handle_edit_function_pad(int pad)
     edit_notice = edit_notice_t::none;
     edit_notice_until_msec = 0;
     sampler_audio_t::stop((uint8_t)edit_pad);
-    if (edit_chop_count_mode == chop_count_mode_t::tap_cut) {
-      const uint32_t natural_phrase_frames = chop_nominal_phrase_frames(
-        edit_chop_tap_source_frames, edit_chop_preview_count,
-        edit_chop_preview_starts, edit_chop_preview_anchors);
-      update_chop_preview_pitch(edit_chop_tap_source_frames,
-                                edit_sample_slot_const().sample_rate,
-                                edit_chop_preview_count, natural_phrase_frames);
-    } else {
-      reset_chop_preview();
-      prepare_chop_preview_plan();
-    }
+    prepare_chop_preview_plan();
     request_wave_draw();
     request_grid_draw();
     update_all_leds();
@@ -23699,8 +23717,6 @@ static void handle_edit_function_pad(int pad)
   case 1:
     if (edit_source_page == performance_page_t::drum) { return; }
     edit_chop_page = true;
-    edit_chop_fit_mode = (audio_beat.isValid() || loop_length_fixed)
-      ? chop_fit_mode_t::fit_bgm : chop_fit_mode_t::keep_speed;
     edit_chop_count_mode = chop_count_mode_t::eight;
     reset_chop_preview();
     prepare_chop_preview_plan();
@@ -27846,12 +27862,19 @@ static bool copy_moved_sample_back(void)
     return false;
   }
   const bool beat_move = sample_move_source_page == performance_page_t::drum;
+  const bool copy_slice = !beat_move && sampler_pool_t::slot[target].isChopSlice();
   const bool cloned = beat_move
     ? beat_pool_t::clone((uint8_t)source, (uint8_t)target)
     : sampler_pool_t::clone((uint8_t)source, (uint8_t)target);
-  if (!cloned) {
-    show_status_message("Not enough memory", 1400, true);
-    return false;
+  const bool copied = cloned && (!copy_slice
+    || finish_pad_render(sampler_pool_t::slot[source], transport_bpm_x100()));
+  if (!copied) {
+    if (cloned) { sampler_pool_t::erase((uint8_t)source); }
+    if (!copy_slice) {
+      show_status_message("Not enough memory", 1400, true);
+      return false;
+    }
+    // Roll back the temporary Move as well as the failed Copy.
   }
 
   // The first target tap performs a move so the gesture remains immediately
@@ -27876,15 +27899,18 @@ static bool copy_moved_sample_back(void)
   invalidate_sample_pad_grid_cache((uint8_t)target);
   sample_move_copy_source_pad = -1;
   sample_move_copy_target_pad = -1;
-  char copied[24];
-  snprintf(copied, sizeof(copied), "COPIED TO P%u",
-           (unsigned)pad_display_number((uint8_t)target));
-  show_status_message(copied, 1000, false);
+  if (copy_slice) {
+    if (copied && kp::storage_sd.isMounted() && !loop_playing) { save_session_pad((uint8_t)target); }
+    save_resume_kit();
+  }
+  char message[24];
+  snprintf(message, sizeof(message), "COPIED TO P%u", (unsigned)pad_display_number((uint8_t)target));
+  show_status_message(copied ? message : "Not enough memory", 1400, false);
   request_header_draw();
   request_wave_draw();
   request_pad_draw(source);
   request_pad_draw(target);
-  return true;
+  return copied;
 }
 
 static bool execute_sample_move_or_mix(int target)
@@ -30661,7 +30687,7 @@ static bool any_performance_pad_pressed(void)
 
 static void process_encoder_delta(uint8_t encoder, int8_t delta)
 {
-  if (source_save_active() || tempo_lock.active() || delta == 0) { return; }
+  if (chop_prompt.active || source_save_active() || tempo_lock.active() || delta == 0) { return; }
   // Learn captures the physical turn before ENC3's UI-direction correction,
   // so Left/Right names always match the hand movement on the hardware.
   if (learn_capture_encoder_target(encoder, delta)) { return; }
@@ -30778,6 +30804,93 @@ static void flush_encoder_values(void)
   }
 }
 
+static uint8_t chop_occupied_pads()
+{
+  uint8_t occupied = 0;
+  for (uint8_t i = 0; i < edit_chop_preview_count; ++i) {
+    if (sampler_pool_t::slot[display_order_to_pad(i)].isValid()) { ++occupied; }
+  }
+  return occupied;
+}
+
+static void open_chop_prompt()
+{
+  sampler_audio_t::stop((uint8_t)edit_pad);
+  if ((edit_chop_tap_cut_active && !finish_tap_cut_capture())
+   || (!edit_chop_preview_plan_valid && !prepare_chop_preview_plan())
+   || !edit_chop_preview_count) {
+    show_status_message("CHECK CUT POINTS", 1400, true);
+    return;
+  }
+  chop_prompt = {};
+  chop_prompt.active = true;
+  chop_prompt.opening = true;
+  chop_prompt.fit = audio_beat.isValid() || (loop_length_fixed && loop_length_msec);
+  chop_prompt.occupied = chop_occupied_pads();
+  edit_chop_preview_last = -1;
+  request_wave_draw();
+  request_all_fn_draw();
+  update_all_leds();
+}
+
+static void handle_chop_choice(int fn, bool press)
+{
+  auto& prompt = chop_prompt;
+  if (prompt.opening) {
+    // The CHOP button is also KEEP. Its first release only arms the dialog.
+    if (!press) {
+      fn_pressed[fn] = false;
+      if (fn == 1) { prompt.opening = false; }
+      request_fn_draw(fn);
+    }
+    return;
+  }
+  if (press && fn == 2) {
+    if (prompt.held >= 0) {
+      fn_modal_release_mask |= 1u << prompt.held;
+      fn_pressed[prompt.held] = false;
+    }
+    fn_modal_release_mask |= 1u << fn;
+    cancel_hold_progress(hold_progress_kind_t::chop_overwrite);
+    prompt = {};
+    request_edit_target_draw();
+    update_all_leds();
+    return;
+  }
+  if (press) {
+    if (prompt.held >= 0 || (fn == 0 && !prompt.fit)) { return; }
+    prompt.held = fn;
+    prompt.started = performance_event_time();
+    fn_pressed[fn] = true;
+    request_fn_draw(fn);
+    if (prompt.occupied) {
+      begin_hold_progress(hold_progress_kind_t::chop_overwrite, prompt.started,
+        chop_hold_ms, fn == 0 ? chop_tempo_color : button_green_label,
+        fn == 0 ? "HOLD: TEMPO FIT" : "HOLD: TEMPO KEEP", "RELEASE TO CHOP");
+    }
+    return;
+  }
+  fn_pressed[fn] = false;
+  request_fn_draw(fn);
+  if (prompt.held != fn) { return; }
+  prompt.held = -1;
+  const uint32_t elapsed = performance_event_time() - prompt.started;
+  cancel_hold_progress(hold_progress_kind_t::chop_overwrite);
+  const uint8_t occupied = chop_occupied_pads();
+  if (occupied != prompt.occupied || (occupied && elapsed < chop_hold_ms)) {
+    prompt.occupied = occupied;
+    request_wave_draw();
+    return;
+  }
+  prompt = {};
+  if (!chop_edit_sample(fn == 0)) {
+    processing_screen_visible = false;
+    draw_all();
+    update_all_leds();
+    show_status_message("CHOP FAILED", 1800, true);
+  }
+}
+
 static void handle_fn_button(int fn, bool press)
 {
   if (fn < 0 || fn >= 3) { return; }
@@ -30786,6 +30899,10 @@ static void handle_fn_button(int fn, bool press)
     fn_modal_release_mask &= (uint8_t)~fn_mask;
     fn_pressed[fn] = false;
     request_fn_draw(fn);
+    return;
+  }
+  if (chop_prompt.active) {
+    handle_chop_choice(fn, press);
     return;
   }
   // Physical menu input is normally consumed before this function.  This
@@ -30889,19 +31006,10 @@ static void handle_fn_button(int fn, bool press)
       if (edit_chop_tap_cut_active) {
         finish_tap_cut_capture();
       } else if (!preview_next_chop_slice()) {
-        show_edit_notice(edit_chop_fit_mode == chop_fit_mode_t::fit_bgm
-          ? edit_notice_t::chop_needs_bgm : edit_notice_t::none,
-          edit_notice_duration_msec);
+        show_status_message("CHECK CUT POINTS", 1400, true);
       }
     } else if (edit_chop_page && fn == 1) {
-      if (!chop_edit_sample()) {
-        processing_screen_visible = false;
-        show_status_message(edit_chop_fit_mode == chop_fit_mode_t::fit_bgm
-          && !audio_beat.isValid() && !loop_length_fixed
-            ? "NOTHING TO FIT" : "CHOP FAILED: NO MEMORY", 1800, false);
-        draw_all();
-        update_all_leds();
-      }
+      open_chop_prompt();
     } else if (edit_chop_page) {
       sampler_audio_t::stop((uint8_t)edit_pad);
       edit_chop_page = false;
@@ -31132,6 +31240,25 @@ static void process_bitmask(uint32_t bitmask, uint32_t event_msec) {
     release_menu_ktsynth_preview();
   }
   released_edge &= ~menu_consumed_releases;
+  if (chop_prompt.active) {
+    // Consume unrelated keys through release, even if Cancel closes the dialog.
+    const uint32_t choices = (1u << fn_to_button(0)) | (1u << fn_to_button(1))
+                           | (1u << fn_to_button(2));
+    menu_consumed_release_mask |= pressed_edge & ~choices;
+    for (int btn = 0; btn < 15; ++btn) {
+      if (!(released_edge & (1u << btn))) { continue; }
+      const int pad = button_to_pad(btn);
+      if (pad >= 0) { pad_release(pad); }
+    }
+    for (int fn : {2, 0, 1}) {
+      const uint32_t mask = 1u << fn_to_button(fn);
+      if ((pressed_edge | released_edge) & mask) {
+        handle_fn_button(fn, (pressed_edge & mask) != 0);
+        if (!chop_prompt.active) { break; }
+      }
+    }
+    return;
+  }
   if (source_save_active()) {
     menu_consumed_release_mask |= pressed_edge;
     if (pressed_edge & ((1u << fn_to_button(2)) | bb::SIDE_2)) { answer_source_save(false); }
@@ -31266,7 +31393,7 @@ static void process_bitmask(uint32_t bitmask, uint32_t event_msec) {
       if (menu_visible) { return; }
     } else if (pad == -1) {
       handle_fn_button(button_to_fn(btn), press);
-      if (source_save_active()) { return; }
+      if (chop_prompt.active || source_save_active()) { return; }
     }
   }
 
@@ -31282,6 +31409,7 @@ static void process_bitmask(uint32_t bitmask, uint32_t event_msec) {
 }
 
 static void process_touch(uint32_t value) {
+  if (chop_prompt.active) { return; }
   bool pressed = value & 1;
   int x = ((int16_t)(value & 0xFFFF)) >> 1;
   int y = ((int16_t)(value >> 16)) >> 1;
@@ -35514,9 +35642,10 @@ static bool save_sample_kit_to_storage(kp::storage_base_t& storage, const char* 
     *offset_frames = (uint32_t)(slot.pcm - data);
     const uint32_t bytes = frames * sizeof(int16_t);
     for (const auto& asset : assets) {
+      // Only shared sources should share a render after reloading the kit.
+      // Identical independent copies may have different Pitch and Beat Sync.
       if (asset.size == bytes && asset.sample_rate == slot.sample_rate
-       && (asset.data == reinterpret_cast<const uint8_t*>(data)
-        || memcmp(asset.data, data, bytes) == 0)) { return asset.id; }
+       && asset.data == reinterpret_cast<const uint8_t*>(data)) { return asset.id; }
     }
     const uint32_t id = (uint32_t)assets.size() + 1u;
     assets.push_back({id, reinterpret_cast<const uint8_t*>(data), bytes,

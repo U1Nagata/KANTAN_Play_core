@@ -113,6 +113,15 @@ struct sample_slot_t {
   // PCM duration / original duration. FIT may already have resampled the asset.
   uint32_t chop_fit_q16 = 65536;
   uint32_t chop_boundary_frame = UINT32_MAX; // Logical cut, relative to this Slot's PCM.
+  // Only the output is owned. pcm/frames identify a borrowed Slice range in
+  // the shared source; this cache moves with its Pad and is never serialized.
+  mutable sample_asset_t slice_render;
+  bool privateSlicePitch() const { return isChopSlice() && pitch_q8 != 256; }
+  sample_asset_t* renderAsset() const { return privateSlicePitch() ? &slice_render : asset; }
+  uint32_t renderSourceFrames() const { return privateSlicePitch() ? frames : asset->frames; }
+  bool renderRangeMatches() const {
+    return !privateSlicePitch() || (slice_render.pcm == pcm && slice_render.frames == frames);
+  }
   uint16_t source_bpm_x100 = 0;
   bool beat_sync_enabled = true;
   // 登録時に作る縮小波形。Pad再描画時のPCM全走査を避ける。
@@ -253,6 +262,8 @@ public:
   static bool loadRecordedPcmOwned(uint8_t index, const char* display_name,
                                    int16_t* pcm_data, uint32_t frames, uint32_t sample_rate);
 
+  // Reserve a prepared phrase immediately before assigning the first shared slice.
+  static sample_asset_t* adoptChopPcm(int16_t* pcm, uint32_t frames, const bool* targets);
   // Chop確定用。既存Assetの一部分を新しいPadへ割り当てる。PCMはコピーせず、
   // Assetの参照数で寿命を管理するため、複数のLong素材を安全に共存できる。
   static bool loadSharedSlice(uint8_t index, const char* display_name,

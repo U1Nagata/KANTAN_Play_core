@@ -46,7 +46,7 @@ assert 'const int y = cy + 9;' in nav
 assert 'icon_t::exit_door, cx, cy + 8, 8' in nav
 assert 'cx - 8, cy - 2, 16, 4' in nav and 'cx - 2, cy - 8, 4, 16' in nav
 assert 'draw_icon(d, icon_t::touch,' in SOURCE and 'd.drawString("TOUCH",' not in SOURCE
-assert 'const int dir = ok ? 1 : -1;' in nav
+assert 'if (ok || back || chop)' in nav and 'const int dir = back ? -1 : 1;' in nav
 assert 'fg = btn == 4 ? menu_exit_label_color : menu_back_label_color;' in SOURCE
 
 for english, japanese in {

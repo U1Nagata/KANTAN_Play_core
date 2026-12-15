@@ -15,6 +15,8 @@ grid = app[app.index("static constexpr const int32_t grid_y "):app.index("static
 source_policy = app[app.index("static bool source_is_backed("):app.index("static void draw_source_save(")]
 save_state = app[app.index("enum class source_save_t"):app.index("static void answer_source_save(bool save);")]
 save_response = app[app.index("static void answer_source_save(bool save)\n{"):app.index("static void write_u16_le(uint8_t* out, uint16_t value)\n{")]
+pool = (root / "main/sampler/sampler_pool.cpp").read_text()
+clone = pool[pool.index("bool sampler_pool_t::clone("):pool.index("void sampler_pool_t::erase(")]
 source = r'''
 #include <cassert>
 #include <cmath>
@@ -114,7 +116,17 @@ void commit_edit() { ++commits; }
 void exit_edit(bool) {}
 void draw_all() {}
 void update_all_leds() {}
-''' + pad_order + views + transport + chop + service + grid + source_policy + save_state + save_response + r'''
+sample_asset_t cloned_asset;
+sample_asset_t* pool_create_asset(uint32_t count) {
+  cloned_asset = {};
+  cloned_asset.pcm = (int16_t*)malloc(count * sizeof(int16_t));
+  cloned_asset.frames = count;
+  return &cloned_asset;
+}
+void pool_retain_asset(sample_asset_t* asset) { ++asset->references; }
+void sampler_pool_t::analyzeBaseNote(uint8_t) {}
+void build_waveform_cache(sample_slot_t&) {}
+''' + clone + pad_order + views + transport + chop + service + grid + source_policy + save_state + save_response + r'''
 }
 int main() {
   using namespace sampler_ns;
@@ -532,6 +544,49 @@ int main() {
     if(clipped.pcm[i-1]<=0 && clipped.pcm[i]>0) ++waves;
   assert(std::abs(waves*48000.0/clipped.frames - 440)<1);
   assert(pcm==original);
+  // One edited slice, one neutral neighbour, one shared original.
+  third.pitch_q8 = 384;
+  third.beat_anchor_enabled = true;
+  third.beat_anchor_frame = third.start_frame + 1200;
+  third.chop_slice_index = 1;
+  assert(fit_chop_groups_to_beat(true));
+  assert(asset.stretched == cache && sample_playback_view(second).pitch == 256);
+  assert(sample_playback_pitch(third) == 277 && third.slice_render.stretched);
+  auto shifted = sample_playback_view(third);
+  assert(shifted.pitch == 384 && std::abs(shifted.frames/1.5 - clipped.frames) < 2);
+  assert(std::abs(shifted.offset(1200)/1.5 - clipped.offset(1200)) < 2);
+  waves = 0;
+  for (unsigned i=1;i<shifted.frames;++i)
+    if(shifted.pcm[i-1]<=0 && shifted.pcm[i]>0) ++waves;
+  assert(std::abs(waves*48000.0*1.5/shifted.frames - 660)<2);
+  // A copy is a raw trim with independent audio and a rebased Beat Point.
+  auto& copy = sampler_pool_t::slot[3];
+  assert(sampler_pool_t::clone(3,2));
+  assert(copy.asset != third.asset && copy.pcm != third.pcm && !copy.isChopSlice());
+  assert(copy.beatSyncAvailable() && copy.beat_sync_enabled && copy.source_bpm_x100 == 6000);
+  assert(copy.pitch_q8 == 384 && !copy.slice_render.stretched && !copy.file_path[0]);
+  assert(copy.beatAnchorValid() && copy.beat_anchor_frame == 1200 && copy.start_frame == 0);
+  assert(copy.frames == third.playFrames() && !memcmp(copy.pcm,third.pcm+4800,copy.bytes()));
+  assert(finish_pad_render(copy,bpm) && sample_playback_view(copy).pitch == 384);
+  // Regular pads use the precise BPM ratio; slice tempo is rounded to Q8.
+  assert(sample_playback_view(copy).frames == (86400*3/2*120 + 65)/130);
+  assert(sample_playback_pitch(copy) == sample_playback_pitch(third));
+  auto* before = third.pcm;
+  third.pcm -= 100;
+  assert(!stretch_ready(third,bpm));
+  assert(fit_chop_groups_to_beat(true) && third.slice_render.pcm == third.pcm);
+  assert(copy.pcm[0] == before[4800]);
+  third.pcm = before;
+  free(copy.asset->stretched); free(copy.pcm); copy = {};
+  third.source_bpm_x100 = 12000;
+  third.chop_fit_q16 = 49152;
+  assert(sampler_pool_t::clone(3,2) && copy.source_bpm_x100 == 16000);
+  free(copy.pcm); copy = {};
+  third.source_bpm_x100 = 0;
+  third.chop_fit_q16 = 65536;
+  third.pitch_q8 = 256;
+  assert(fit_chop_groups_to_beat(false) && !third.slice_render.stretched);
+  assert(asset.stretched == cache && pcm == original);
   tick(); tick();
   assert(asset.stretched==cache);
   // Another slot must not retire the cache needed by the second slice.
@@ -557,6 +612,30 @@ int main() {
   assert(pcm==original);
   bpm=12000;
   assert(fit_chop_groups_to_beat(true) && !asset.stretched);
+  // Two different pitches at native tempo still need separate renders.
+  second.pitch_q8 = 128;
+  third.pitch_q8 = 512;
+  assert(fit_chop_groups_to_beat(true));
+  assert(!asset.stretched && second.slice_render.stretched != third.slice_render.stretched);
+  assert(sample_playback_view(second).frames == second.playFrames()/2);
+  assert(sample_playback_view(third).frames == third.playFrames()*2);
+  assert(sample_playback_pitch(second)==256 && sample_playback_pitch(third)==256);
+  bpm = 13000;
+  update_chop_speeds(bpm);
+  begin_tempo_pitch_lock();
+  finish();
+  assert(stretch_ready(second,bpm) && stretch_ready(third,bpm));
+  assert(sample_playback_pitch(second)==277 && sample_playback_pitch(third)==277);
+  bpm = 12000;
+  second.pitch_q8 = third.pitch_q8 = 256;
+  assert(fit_chop_groups_to_beat(true));
+  assert(!second.slice_render.stretched && !third.slice_render.stretched && pcm==original);
+  available = 0;
+  third.pitch_q8 = 512;
+  assert(!fit_chop_groups_to_beat(false));
+  assert(sample_playback_view(third).pitch==256 && sample_playback_pitch(third)==256);
+  assert(!sampler_pool_t::clone(3,2) && !copy.isValid() && third.asset==&asset);
+
 }
 '''
 with tempfile.TemporaryDirectory() as directory:
@@ -564,4 +643,4 @@ with tempfile.TemporaryDirectory() as directory:
     subprocess.run(["c++", "-std=c++17", "-I", str(root), "-x", "c++", "-", "-o", str(binary)],
                    input=source, text=True, check=True)
     subprocess.run([str(binary)], check=True)
-print("PASS: offline stretch, shared Chop source, tempo folding, pitch, memory, playback, tempo batches and save confirmation")
+print("PASS: independent slice pitch, copy, offline stretch, shared Chop source, tempo folding, pitch, memory, playback, tempo batches and save confirmation")

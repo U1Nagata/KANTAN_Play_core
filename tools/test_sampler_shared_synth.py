@@ -22,6 +22,7 @@ PREAMBLE = r'''
 #include "main/sampler/sampler_ktsynth.hpp"
 struct { void delay(int) {} } M5;
 namespace sampler_ns {
+sample_slot_t sampler_pool_t::slot[def::pad::pad_count];
 sample_slot_t sampler_pool_t::synth_source[sampler_pool_t::synth_source_count];
 synth_layer_slot_t sampler_pool_t::synth_layer2[sampler_pool_t::synth_source_count];
 uint8_t sampler_pool_t::synth_layer_count[sampler_pool_t::synth_source_count] = { 1, 1, 1 };
@@ -40,6 +41,9 @@ int main(int argc, char** argv) {
   const size_t beat_pcm = 48000u * 20u * sizeof(int16_t);
   sampler_pool_t::setAudioBeatBytes(beat_pcm);
   assert(sampler_pool_t::freeBytes() == sampler_pool_t::pool_budget_bytes - beat_pcm);
+  sampler_pool_t::slot[3].slice_render.stretched_frames = 1234;
+  assert(sampler_pool_t::freeBytes() == sampler_pool_t::pool_budget_bytes - beat_pcm - 2468);
+  sampler_pool_t::slot[3].slice_render = {};
   sampler_pool_t::setAudioBeatBytes(0);
   assert(sampler_pool_t::loadSynthKtSynth(0, "Alto Sax", bytes.data(), bytes.size()));
   auto& source = sampler_pool_t::synth_source[0];
