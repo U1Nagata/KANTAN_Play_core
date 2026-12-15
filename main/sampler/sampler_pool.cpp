@@ -1179,6 +1179,25 @@ bool sampler_pool_t::loadPcmOwned(uint8_t index, const char* display_name,
   return load_pcm_owned_for_pad(index, display_name, pcm_data, frames, sample_rate, 8192);
 }
 
+bool sampler_pool_t::loadMixedPcm(uint8_t from, uint8_t to, int16_t* pcm, uint32_t frames, uint32_t rate)
+{
+  if (from >= def::pad::pad_count || to >= def::pad::pad_count || from == to
+   || !slot[from].isValid() || !slot[to].isValid() || !pcm || frames < 16
+   || !rate || rate > 48000 || frames > rate * max_sample_sec) { return false; }
+  bool targets[def::pad::pad_count] = {};
+  targets[from] = targets[to] = true;
+  auto* asset = adoptChopPcm(pcm, frames, targets);
+  if (!asset) { return false; }
+  normalize_pcm_for_pad(pcm, frames, 8192);
+  erase(from);
+  erase(to);
+  initialize_asset_sample_slot(slot[to], asset, 0, frames, rate, "MIX");
+  analyzeBaseNote(to);
+  analyzeSynthSustain(to);
+  build_waveform_cache(slot[to]);
+  return true;
+}
+
 bool sampler_pool_t::loadPcmOwnedPreserved(uint8_t index, const char* display_name,
                                            int16_t* pcm_data, uint32_t frames, uint32_t sample_rate)
 {

@@ -1712,6 +1712,14 @@ static constexpr uint8_t loop_timeline_dirty_span_max = 8;
 static loop_timeline_dirty_span_t loop_timeline_dirty_spans[loop_timeline_dirty_span_max] = {};
 static uint8_t loop_timeline_dirty_span_count = 0;
 static int sample_move_source_pad = -1;
+struct sample_mix_prompt_t {
+  int source = -1;
+  int target = -1;
+  uint32_t source_revision = 0;
+  uint32_t target_revision = 0;
+  bool active() const { return source >= 0; }
+};
+static sample_mix_prompt_t sample_mix_prompt;
 static performance_page_t sample_move_source_page = performance_page_t::sample;
 // 空Padへ移動した直後だけ、元Padを押したまま移動先をもう一度タップすると
 // 元の位置へ複写できる。Mix後は音の意味が変わるため、この状態には入らない。
@@ -16243,6 +16251,20 @@ static void service_sampler_sd_error(void)
   show_status_message("SD CARD ERROR - LOAD IN SYSTEM", 3200, true);
 }
 
+static void draw_confirmation_buttons()
+{
+  auto& d = M5.Display;
+  for (int fn = 1; fn <= 2; ++fn) {
+    const int y = grid_y + fn * row_pitch;
+    const bool ok = fn == 1;
+    const uint32_t color = ok ? menu_ok_bg : menu_back_bg;
+    d.fillRoundRect(fn_x, y, fn_w, cell_h, 6, color);
+    d.drawRoundRect(fn_x, y, fn_w, cell_h, 6, 0x606078u);
+    draw_menu_label(d, ok ? "OK" : "Back", fn_x + fn_w / 2, y + cell_h / 2,
+                    ok ? menu_ok_label_color : menu_back_label_color, color);
+  }
+}
+
 // A session WAV is already a valid source. Built-ins do not require SD.
 // Check storage only at a user decision, never on every encoder step.
 static bool source_is_backed(const sample_slot_t& slot)
@@ -16307,15 +16329,7 @@ static void draw_source_save(bool failed = false)
     d.drawString(missing ? (ja ? "SDカードを挿入してください" : "Insert SD card")
                          : (ja ? "保存に失敗しました" : "Save failed"), cx, cy + 48);
   }
-  for (int fn = 1; fn <= 2; ++fn) {
-    const int y = grid_y + fn * row_pitch;
-    const bool ok = fn == 1;
-    const uint32_t color = ok ? menu_ok_bg : menu_back_bg;
-    d.fillRoundRect(fn_x, y, fn_w, cell_h, 6, color);
-    d.drawRoundRect(fn_x, y, fn_w, cell_h, 6, 0x606078u);
-    draw_menu_label(d, ok ? "OK" : "Back", fn_x + fn_w / 2, y + cell_h / 2,
-                    ok ? menu_ok_label_color : menu_back_label_color, color);
-  }
+  draw_confirmation_buttons();
   d.endWrite();
 }
 
@@ -17507,7 +17521,7 @@ static void process_assigned_input(int16_t target, bool pressed,
     if (!pressed && pad >= 0 && pad < (int)def::pad::pad_count) { pad_release(pad); }
     return;
   }
-  if (source_save_active() || tempo_lock.active() || target == (int16_t)midi_assign_target_t::none) { return; }
+  if (sample_mix_prompt.active() || source_save_active() || tempo_lock.active() || target == (int16_t)midi_assign_target_t::none) { return; }
   if (target >= (int16_t)midi_assign_target_t::pad_base
    && target < (int16_t)midi_assign_target_t::pad_base + (int)def::pad::pad_count) {
     int pad = target - (int16_t)midi_assign_target_t::pad_base;
@@ -17728,7 +17742,7 @@ static void process_external_midi_input(uint8_t message_budget = 12)
   while (processed < message_budget && M5.micros() - started_usec < 500
       && midi.popMessage(&message)) {
     ++processed;
-    if (source_save_active() || tempo_lock.active()) { continue; }
+    if (sample_mix_prompt.active() || source_save_active() || tempo_lock.active()) { continue; }
     if (message.type == kp::system_registry_t::reg_midi_input_t::NOTE_MESSAGE) {
       process_external_midi_note(message.status, message.number, message.value);
     } else if (message.type == kp::system_registry_t::reg_midi_input_t::CC_MESSAGE) {
@@ -27655,8 +27669,7 @@ static bool sample_mix_to_pad(uint8_t from, uint8_t to)
   int16_t dst_tune_cents = dst.synth_tune_cents;
   sampler_audio_t::stop(from);
   sampler_audio_t::stop(to);
-  sampler_pool_t::erase(from);
-  bool ok = sampler_pool_t::loadPcmOwned(to, "MIX", mixed, out_frames, out_rate);
+  bool ok = sampler_pool_t::loadMixedPcm(from, to, mixed, out_frames, out_rate);
   if (!ok) {
     free(mixed);
     return false;
@@ -27682,7 +27695,7 @@ static bool sample_mix_to_pad(uint8_t from, uint8_t to)
   remap_synth_pad_references(from, to);
   set_rec_wave_pad(to);
   draw_recording_processing_frame("SAVING");
-  if (save_session_pad(to)) { save_resume_kit(); }
+  save_session_pad(to);
   return true;
 }
 
@@ -27913,6 +27926,68 @@ static bool copy_moved_sample_back(void)
   return copied;
 }
 
+static void ask_sample_mix(int src, int target)
+{
+  sample_mix_prompt = {src, target, sampler_pool_t::slot[src].waveform_revision,
+                       sampler_pool_t::slot[target].waveform_revision};
+  // The gesture ends here. Neither release should enter Edit or start a new move.
+  pads[src].pressed = pads[target].pressed = false;
+  cancel_sample_move();
+  ui_surface_exclusive = true;
+  wait_wave_transfer_job();
+  wait_ui_dirty_transfers();
+  auto& d = M5.Display;
+  const int cx = d.width() / 2;
+  const bool ja = sampler_menu_is_japanese();
+  const unsigned from = pad_display_number(src), to = pad_display_number(target);
+  char line[80];
+  d.startWrite();
+  d.fillScreen(0x101018u);
+  d.setFont(&fonts::efontJA_16_b);
+  d.setTextDatum(m5gfx::textdatum_t::middle_center);
+  d.setTextColor(0xFFFFFFu, 0x101018u);
+  d.setTextSize(1);
+  d.drawString(ja ? "重ねて良いですか？" : "Mix these samples?", cx, 35);
+  snprintf(line, sizeof(line), "P%u + P%u  >>  P%u", from, to, to);
+  d.setTextSize(1.5f);
+  d.setTextColor(0x70D8FFu, 0x101018u);
+  d.drawString(line, cx, 82);
+  d.setTextSize(1);
+  d.setTextColor(0xFFB050u, 0x101018u);
+  snprintf(line, sizeof(line), ja ? "P%u は空になります" : "P%u will be cleared", from);
+  d.drawString(line, cx, 125);
+  snprintf(line, sizeof(line), ja ? "P%u に上書きします" : "P%u will be overwritten", to);
+  d.drawString(line, cx, 148);
+  draw_confirmation_buttons();
+  d.endWrite();
+}
+
+static void answer_sample_mix(bool confirm)
+{
+  const auto pending = sample_mix_prompt;
+  if (!pending.active()) { return; }
+  sample_mix_prompt = {};
+  ui_surface_exclusive = false;
+  const int src = pending.source, target = pending.target;
+  const bool unchanged = current_page == performance_page_t::sample
+    && current_mode == sampler_mode_t::mode_sound
+    && sampler_pool_t::slot[src].waveform_revision == pending.source_revision
+    && sampler_pool_t::slot[target].waveform_revision == pending.target_revision;
+  const bool mixed = confirm && unchanged && sample_mix_to_pad(src, target);
+  processing_screen_visible = false;
+  if (mixed) { save_resume_kit(); }
+  draw_all();
+  update_all_leds();
+  if (!confirm) { return; }
+  if (!mixed) {
+    show_status_message(sampler_menu_is_japanese() ? "重ねられません" : "Mix failed", 1400, true);
+    return;
+  }
+  char line[24];
+  snprintf(line, sizeof(line), "MIXED INTO P%u", (unsigned)pad_display_number(target));
+  show_status_message(line, 1200, true);
+}
+
 static bool execute_sample_move_or_mix(int target)
 {
   int src = sample_move_source_pad;
@@ -27920,11 +27995,14 @@ static bool execute_sample_move_or_mix(int target)
   const bool beat_move = sample_move_source_page == performance_page_t::drum;
   const bool target_was_empty = beat_move ? !beat_pool_t::slot[target].isValid()
                                           : !sampler_pool_t::slot[target].isValid();
+  if (!beat_move && !target_was_empty) {
+    ask_sample_mix(src, target);
+    return true;
+  }
   bool ok = beat_move
     ? (target_was_empty ? beat_move_to_empty((uint8_t)src, (uint8_t)target)
                         : beat_mix_to_pad((uint8_t)src, (uint8_t)target))
-    : (target_was_empty ? sample_move_to_empty((uint8_t)src, (uint8_t)target)
-                        : sample_mix_to_pad((uint8_t)src, (uint8_t)target));
+    : sample_move_to_empty((uint8_t)src, (uint8_t)target);
   if (processing_screen_visible) {
     // ミックスは全画面の待機表示を使うため、完了・失敗どちらでも通常UIを
     // 一度だけ完全復帰する。dirty領域だけではヘッダーが残るためここで戻す。
@@ -28649,9 +28727,7 @@ static void pad_press(int pad, uint8_t velocity) {
     if (!music_transport_pad_press(pad)) { request_pad_draw(pad); }
     return;
   }
-  // On the Sampler SOUND surface, pressing any destination while a filled
-  // source Pad is still down is the complete Move/Mix gesture. There is no
-  // hold timer: the simultaneous two-Pad chord is the deliberate safety gate.
+  // Empty destinations move immediately. Mixing two Samples requires OK.
   if (sample_move_source_pad < 0 && sample_move_copy_source_pad < 0) {
     const int source = held_sample_move_source(pad);
     if (source >= 0 && begin_sample_move_immediately(source)) {
@@ -30687,7 +30763,7 @@ static bool any_performance_pad_pressed(void)
 
 static void process_encoder_delta(uint8_t encoder, int8_t delta)
 {
-  if (chop_prompt.active || source_save_active() || tempo_lock.active() || delta == 0) { return; }
+  if (sample_mix_prompt.active() || chop_prompt.active || source_save_active() || tempo_lock.active() || delta == 0) { return; }
   // Learn captures the physical turn before ENC3's UI-direction correction,
   // so Left/Right names always match the hand movement on the hardware.
   if (learn_capture_encoder_target(encoder, delta)) { return; }
@@ -31259,6 +31335,12 @@ static void process_bitmask(uint32_t bitmask, uint32_t event_msec) {
     }
     return;
   }
+  if (sample_mix_prompt.active()) {
+    menu_consumed_release_mask |= pressed_edge;
+    if (pressed_edge & (1u << fn_to_button(2))) { answer_sample_mix(false); }
+    else if (pressed_edge & (1u << fn_to_button(1))) { answer_sample_mix(true); }
+    return;
+  }
   if (source_save_active()) {
     menu_consumed_release_mask |= pressed_edge;
     if (pressed_edge & ((1u << fn_to_button(2)) | bb::SIDE_2)) { answer_source_save(false); }
@@ -31390,6 +31472,7 @@ static void process_bitmask(uint32_t bitmask, uint32_t event_msec) {
     int pad = button_to_pad(btn);
     if (pad >= 0) {
       press ? pad_press(pad) : pad_release(pad);
+      if (sample_mix_prompt.active()) { menu_consumed_release_mask |= pressed_edge; return; }
       if (menu_visible) { return; }
     } else if (pad == -1) {
       handle_fn_button(button_to_fn(btn), press);
@@ -31415,11 +31498,14 @@ static void process_touch(uint32_t value) {
   int y = ((int16_t)(value >> 16)) >> 1;
 
   static bool sample_record_touch_down = false;
-  if (source_save_active()) {
+  if (sample_mix_prompt.active() || source_save_active()) {
     const bool edge = pressed && !sample_record_touch_down;
     sample_record_touch_down = pressed;
     const int fn = source_save_button_at(x, y);
-    if (edge && fn >= 0) { answer_source_save(fn == 1); }
+    if (edge && fn >= 0) {
+      if (sample_mix_prompt.active()) { answer_sample_mix(fn == 1); }
+      else { answer_source_save(fn == 1); }
+    }
     return;
   }
   if (tempo_lock.active()) {
@@ -38796,7 +38882,7 @@ static void update(void)
 #endif
 
   service_sampler_cpu_clock(msec);
-  if (source_save_active()) { return; }
+  if (sample_mix_prompt.active() || source_save_active()) { return; }
   if (tempo_lock.active()) {
     service_tempo_pitch_lock(msec);
     return;

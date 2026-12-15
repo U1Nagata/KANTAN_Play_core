@@ -1,13 +1,13 @@
 {
   "name": "KANTAN Sampler",
-  "version": "0.9.29",
+  "version": "0.9.30",
   "new_install_prompt_erase": true,
   "builds": [
     {
       "chipFamily": "ESP32-S3",
       "parts": [
         {
-          "path": "firmware/KANTAN_Sampler_CoreS3_full.bin?v=0.9.29",
+          "path": "firmware/KANTAN_Sampler_CoreS3_full.bin?v=0.9.30",
           "offset": 0
         }
       ]

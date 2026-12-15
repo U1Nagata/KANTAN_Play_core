@@ -257,6 +257,8 @@ public:
   // PSRAM上に確保済みのPCM16 monoをスロットへ登録し、所有権を引き取る。
   // 成功時のみ pcm_data をプールが解放する。失敗時は呼び出し元が解放すること。
   static bool loadPcmOwned(uint8_t index, const char* display_name, int16_t* pcm_data, uint32_t frames, uint32_t sample_rate);
+  // Reserve the replacement before releasing either input.
+  static bool loadMixedPcm(uint8_t from, uint8_t to, int16_t* pcm, uint32_t frames, uint32_t rate);
   static bool loadPcmOwnedPreserved(uint8_t index, const char* display_name,
                                     int16_t* pcm_data, uint32_t frames, uint32_t sample_rate);
   static bool loadRecordedPcmOwned(uint8_t index, const char* display_name,
