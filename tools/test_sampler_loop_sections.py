@@ -36,6 +36,7 @@ def main() -> None:
         menu.group(1),
         '"Quantize"',
         '"Clear Rec"',
+        '"Clear Loop"',
         '"Add Loop Section"',
         '"Delete Loop Section"',
         '"Save as Beat"',
@@ -77,7 +78,7 @@ def main() -> None:
         "refresh_loop_playback_events();",
         "dispatch_due_loop_events(loop_prev_pos_ms, pos);",
     )
-    assert "if (loop_wrapped) { commit_pending_loop_section_at_boundary(); }" in service
+    assert re.search(r"if \(loop_wrapped\)\s*\{\s*commit_pending_loop_section_at_boundary\(\);\s*if \(!loop_playing\) \{ return; \}", service)
     print("PASS: stopped switches are immediate; playing switches commit before head dispatch")
 
     activate = function(source, "static void activate_loop_section(")
@@ -125,6 +126,17 @@ def main() -> None:
     assert "is_part_pattern_event(event)" in clear
     assert "loop_events.swap(patterns);" in clear
     assert "loop_sections" not in clear
+    assert "if (!loop_length_fixed) { loop_playing = false; }" in activate
+    for sig in ("static bool loop_undo_current_page(", "static void delete_part_pattern(",
+                "static void loop_clear_page_events(", "static void loop_remove_page_pad_events("):
+        assert "loop_reset_recording_state_if_empty();" in function(source, sig)
+    answer = function(source, "static void answer_loop_clear(")
+    ordered(answer, "if (confirm)", "prompt.section == current_loop_section",
+            "prompt.revision == loop_events_revision", "clear_section_content(prompt.whole)")
+    assert "loop_clear_prompt.active" in function(source, "static void process_bitmask(")
+    assert "loop_clear_prompt.active" in function(source, "static void process_touch(")
+    assert '"Clear Patterns"' in source and '"Clear Pattern"' not in source
+    print("PASS: section clear confirmation and final-event reset paths")
     print("PASS: Clear Rec affects only the current section and retains Pattern layer 0")
 
     save = function(source, "static bool save_kit_to_storage(")

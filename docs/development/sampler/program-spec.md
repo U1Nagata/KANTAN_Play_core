@@ -328,9 +328,11 @@ LEDは `system_registry->rgbled_control.setColor()` で制御します。
   - デコードタスクはCore 0で動かし、I2Sタスク側はロックなしでリングから1フレームを取得する
   - 再生開始前に約1/3秒を先読みする。WAVのシークはサンプル位置、MP3は推定ビットレートによる近似位置を使う
   - File Editor開始前はプレイヤーとSDストリームを終了し、ファイル管理と再生が同じハンドルを競合しないようにする
-- Rec: `Quantize` / `Clear Rec` / `Add Loop Section` / `Delete Loop Section` / `Save as Beat`
+- Loop: `Quantize` / `Clear Rec` / `Clear Loop` / `Add Loop Section` / `Delete Loop Section` / `Save as Beat`
   - Note Off Gridは独立したUIを持たず、Note Gridの2倍の分割数へ自動追随する。内部値は16 / 32 / 64 / 128 / 256としてProject/Resumeへ保持する
-  - `Clear Rec` はユーザーが記録したSampler / Bass / Melody / Chord / Beatの演奏レイヤーだけを消去する。Audio Beat、Patternのプリセットレイヤー、Beat Kit、Tempo、Beat Repeatは維持する
+  - `Clear Rec` はユーザーが記録したSampler / Bass / Melody / Chord / Beatの演奏レイヤーだけを消去する。伴奏パターンと音源は維持する。演奏記録も伴奏もなくなった場合はループ長を未確定に戻す
+  - `Clear Loop`（ループを空にする）は現在のセクションの演奏記録と伴奏パターンを消去する。セクション自体、各キット、シンセ音色、キー、スケールは残す。Audio Beatは単一セクションでは割り当てを解除し、複数セクションでは共有音源とループ長を維持する。SDのファイルは削除しない
+  - `Clear Loop`と`Clear Patterns`は対象セクションと消去内容を確認し、OKで実行、Backで中止。確認中に対象や記録が変わった場合は実行しない
   - `Add Loop Section`の下に`Duplicate Current Loop`と`Add Blank Loop`を置く。前者は現在Section全体、後者は現在のPattern Beatだけを引き継いだユーザー演奏なしのSectionを、どちらも現在位置の直後へ挿入する。最大4 Section
   - 追加結果は`S1 DUPLICATED AS S2`、`S1 PATTERN > BLANK S2`などコピー元と追加先が分かるメッセージで通知する。`Delete Loop Section`は2回押しで確定し、最低1 Sectionを残す
   - Projectは `/sampler/projects/` に保存する完全な楽曲状態。Sampler波形、Beat、Recシーケンス、Key/Scale/Fine Tuning、各パート設定、FX、Mixer状態を1セットとして保存する。
@@ -338,7 +340,8 @@ LEDは `system_registry->rgbled_control.setColor()` で制御します。
   - SD上のWAVパスがあるサンプルを復元対象とする。録音直後の未保存PCMをWAVとして書き出す処理は未実装
   - `Import Sample`: `/sampler/samples/` のWAV/MP3をファイル名順に一覧表示する。試聴可能な行ではFn1をスピーカーアイコンへ切り替え、最大2秒のプレビューを再生／停止する。OKは試聴せず割り当て先Padの選択へ進む
   - 割り当て先Pad選択中は全Padボタンを演奏画面と同じ波形付きPad表示にし、Fn3位置をBackとして使う
-- Beat: `Select Beat` / `Select Kit` / `Tempo & Groove` / `Clear Pattern` / `Beat Volume` / `Beat Repeat` / `File Editor`
+- Beat Setting: `Select Beat` / `Select Kit` / `Pattern` / `Beat Volume` / `Beat Repeat` / `File Editor` / `Pad Label`
+  - `Pattern` → `Clear Patterns`（伴奏パターンを消去）は現在のセクションのBeat・Bass・Melody・Chordのパターンをまとめて消す。自分で演奏記録したドラムやシンセの操作は残す。記録が残る場合は長さとテンポを維持し、全体を1周としてRepeatを1にする。空のシンセパートはFREE ONになる
   - `Select Beat` は `Built-in`、`SD Card`、`Sampler Pad` の3経路に分ける。内蔵は組み込みPattern、SDは`/sampler/loops/` のWAV/MP3/MID/MIDIを表示する
   - Select BeatのPattern/MIDI行でFn1を押すと、候補を本来のTempoで1周だけ試聴する。MIDIにTempo情報がない場合は120 BPMとする。現在のTempo / Beat Repeatは適用しない
   - Pattern試聴は現在のLoopと生演奏を停止し、最大20秒のモノラル一時PCM（8秒以下は32kHz、8秒超は16kHz）へオフライン合成して専用Voiceで再生する。現在のBeat Pool、Kit、Recイベントは書き換えない
@@ -737,8 +740,8 @@ EDITは非破壊です。PCMデータ自体は書き換えず、スロットの�
   - Sample/Beat Kit、各Synth音色、Key/Scale、Quantize/Note Grid、FX/Mixer、Audio Beat PCM、MusicはProject全体で共有する。Audio Beat PCMとそのTransportはSectionごとに複製しない
   - 停止中のENC3選択は即時、再生中は次のLoop境界で切り替える。ヘッダーは現在Sectionと予約先を`S1 > S3`形式で表示し、現在Sectionへ戻す選択で予約を解除する
   - 境界では旧Sectionの記録済みNoteを安全に閉じ、物理的に押下中のライブ発音は維持する。Section確定後に再生スナップショットを更新してから先頭イベントを走査し、0msイベントを欠落／二重発火させない
-  - Duplicateは現在Section全体、BlankはPattern Beatのlayer 0だけを引き継ぎ、現在Sectionの直後へ挿入する。Deleteは2.5秒以内の2回押しで確定する。再生中の追加先選択と削除はLoop境界で確定する
-  - Undo履歴は現在Loop Section専用で、Section切替時に破棄する。`Clear Rec`は現在Sectionのlayer 1以降だけを消し、Pattern Beatのlayer 0を残す
+  - Duplicateは現在Section全体、Blankはドラムのlayer 0と各シンセのパターンを引き継ぎ、現在Sectionの直後へ挿入する。Deleteは2.5秒以内の2回押しで確定する。再生中の追加先選択と削除はLoop境界で確定する
+  - Undo履歴は現在Loop Section専用で、Section切替時に破棄する。`Clear Rec`は現在Sectionの演奏記録を消し、ドラムのlayer 0と各シンセのパターンを残す
 - ループ長:
   - 新規ループ記録時は最初のPad押下から `END` Fn押下までの長さで確定
   - Pattern Beatは2小節または4小節を推奨。新規作成・MIDI取り込み時は1パターン最大20秒。本体の新規パターン記録は20秒で長さが確定し、ループ記録を継続する。ビートなしの自由演奏にはこの上限を適用しない

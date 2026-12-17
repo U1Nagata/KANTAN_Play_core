@@ -61,7 +61,8 @@ beat_format_t beat_format = beat_format_t::pattern;
 struct {
   uint8_t loop_repeats = 2;
   uint32_t fitted_length_msec = 0;
-  bool isValid() const { return false; }
+  bool valid = false;
+  bool isValid() const { return valid; }
 } audio_beat;
 std::vector<loop_event_t> loop_events;
 struct loop_events_guard_t {};
@@ -77,8 +78,12 @@ uint32_t loop_length_msec = 3500, beat_pattern_base_length_msec, beat_tempo_refe
 ${functionBody('static bool beat_rec_has_user_events(')}
 ${functionBody('static void capture_beat_rec(')}
 char beat_name[24];
-void clear_audio_beat() {}
-void loop_reset_recording_state() { loop_events.clear(); loop_layer_seq = 1; }
+void clear_audio_beat() { audio_beat.valid = false; }
+void loop_reset_recording_state() {
+  loop_events.clear(); loop_layer_seq = 1;
+  loop_length_fixed = audio_beat.isValid();
+  loop_length_msec = loop_length_fixed ? 3500 : 4000;
+}
 void stop_beat_voices() {}
 void reset_part_pattern_inputs() {}
 void auto_configure_loop_grid(uint32_t) {}
@@ -107,6 +112,7 @@ ${source.slice(source.indexOf('static constexpr beat_pattern_hit_t builtin_patte
 ${functionBody('static uint8_t builtin_beat_pattern_index(')}
 ${functionBody('static bool load_builtin_beat_pattern(uint8_t preset, size_t retained_events)\n{')}
 ${functionBody('static bool load_midi_beat_file(const char* path, const char* display_name,\n                                uint8_t start_note, bool* skipped_notes, int bass_channel,')}
+${functionBody('static void reset_empty_pattern_metadata()')}
 ${functionBody('static void clear_rec_data(void)\n{')}
 bool loop_service_busy = false, loop_playing = false, session_state_save_pending = false;
 int current_loop_section = 0, bass_confirm_section = -1, loop_swing_amount = 0;
@@ -120,7 +126,8 @@ bool loop_event_is_pitch_bend(loop_event_type_t) { return false; }
 void request_wave_draw() {}
 void request_grid_draw() {}
 uint32_t loop_start_msec, loop_prev_pos_ms;
-uint32_t audio_beat_length_ms() { return 0; }
+uint32_t audio_beat_length_ms() { return 3500; }
+${functionBody('static void loop_reset_recording_state_if_empty(void)\n{')}
 uint32_t loop_pos_ms(uint32_t) { return 0; }
 void play_audio_beat_at(uint32_t) {}
 void refresh_sample_grid_loop_intervals() {}
@@ -143,6 +150,13 @@ struct { int short_voice = -1, phrase_voice = -1; uint16_t phrase_layer = 0; } p
 uint8_t bass_imported_root_note = 0xff;
 uint16_t synth_sounding_layer[5][12] = {}, bass_phrase_layer = 0;
 void release_synth_trigger(performance_page_t, uint8_t, int) {}
+uint8_t loop_section_count = 1;
+int pending_loop_section = -1, pending_loop_section_delete = -1, loop_section_delete_confirm = -1;
+constexpr performance_page_t pattern_parts[] = {performance_page_t::bass,performance_page_t::melody,performance_page_t::chord};
+void stop_all_audio(bool) { loop_playing = false; }
+void request_all_fn_draw();
+${functionBody('static bool is_backing_pattern(')}
+${functionBody('static void clear_section_content(')}
 ${functionBody('static bool confirm_part_pattern(')}
 ${functionBody('static void delete_part_pattern(performance_page_t part)\n{')}
 ${functionBody('static void set_part_pattern(performance_page_t part)\n{')}
@@ -518,6 +532,51 @@ int main() {
   beat_format = beat_format_t::none;
   service_pattern_capture_limit(30100);
   assert(!loop_length_fixed && loop_display_length_ms(30100) == 30000);
+
+  // Imported drums and synth patterns share the backing layer, while live
+  // drum hits, root gestures, linked fills and ordinary notes must survive.
+  const auto drums = performance_page_t::drum;
+  const auto basspart = performance_page_t::bass;
+  beat_format = beat_format_t::pattern;
+  loop_length_fixed = true; loop_length_msec = 8000;
+  beat_tempo_bpm_x2 = 240; audio_beat.loop_repeats = 4;
+  loop_events = {{drums, 1, note_on, 0, 0}, {drums, 2, note_on, 500, 1},
+                 {performance_page_t::sample, 2, note_on, 900, 2},
+                 {basspart, 2, note_on, 600, 3, bass_root_flag},
+                 {basspart, 2, note_on, 700, 3, bass_fill_flag | linked_fill_flag}};
+  for (auto part : pattern_parts) {
+    free_play_for(part) = false;
+    loop_events.emplace_back(part, 1, note_on, 0, 4, bass_pattern_flag);
+    loop_events.emplace_back(part, 1, note_off, 100, 4, bass_pattern_flag);
+  }
+  loop_section_count = 2;
+  clear_section_content(false);
+  assert(loop_events.size()==4 && loop_events.front().layer==1 && loop_events.back().pos_ms==700);
+  for (auto part : pattern_parts) assert(part_in_free_play(part) && !free_play_for(part));
+  assert(loop_length_fixed && loop_length_msec==8000 && beat_tempo_bpm_x2==240);
+  assert(beat_pattern_base_length_msec==8000 && audio_beat.loop_repeats==1);
+  clear_rec_data();
+  assert(loop_events.empty() && !loop_length_fixed && !beat_pattern_base_length_msec);
+  loop_section_count = 1;
+  loop_events = {{drums, 0, note_on, 0, 0},{chord, 0, note_on, 10, 1, bass_pattern_flag}};
+  loop_length_fixed = true;
+  clear_section_content(false);
+  assert(loop_events.empty() && !loop_length_fixed && bass_free && melody_free && chord_free);
+  loop_events = {{melody,0,note_on,0,2,bass_pattern_flag},{melody,0,note_off,80,2,bass_pattern_flag}};
+  loop_length_fixed = true;
+  delete_part_pattern(melody); delete_part_pattern(melody);
+  assert(loop_events.empty() && !loop_length_fixed);
+  loop_events = {{drums,0,note_on,0,1}};
+  loop_length_fixed = true;
+  clear_section_content(true);
+  assert(loop_events.empty() && !loop_length_fixed);
+  audio_beat.valid = true; beat_format = beat_format_t::audio; loop_section_count = 2;
+  loop_events = {{melody,2,note_on,0,4}};
+  clear_section_content(true);
+  assert(loop_events.empty() && audio_beat.valid && loop_length_fixed && loop_length_msec==3500);
+  loop_section_count = 1;
+  clear_section_content(true);
+  assert(!audio_beat.valid && !loop_length_fixed);
 
 }`;
   const dir = mkdtempSync(join(tmpdir(), 'midi-beat-test-'));

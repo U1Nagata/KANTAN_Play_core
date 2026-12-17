@@ -2261,7 +2261,7 @@ static void load_builtin_samples(void);
 static bool load_builtin_beat_pattern(uint8_t preset, size_t retained_events = 0);
 static bool select_builtin_beat_kit(beat_drum_kit_t kit);
 static bool start_new_pattern_beat(void);
-static bool clear_beat_pattern(void);
+static void answer_loop_clear(bool confirm);
 static void clear_rec_data(void);
 static void set_beat_repeat(uint8_t repeats);
 static uint16_t infer_pattern_bpm_x2(uint32_t base_length_msec);
@@ -9021,6 +9021,7 @@ enum class menu_action_t : uint8_t {
   beat_half_time,
   beat_double_time,
   beat_clear_pattern,
+  loop_clear_all,
   background_clear,
   loop_clear,
   loop_section_duplicate,
@@ -9295,6 +9296,7 @@ static constexpr const sampler_menu_item_t menu_project_items[] = {
 static constexpr const sampler_menu_item_t menu_loop_items[] = {
   { "Quantize",          menu_item_kind_t::value,   menu_page_t::root,             menu_value_t::loop_quantize, menu_action_t::none },
   { "Clear Rec",         menu_item_kind_t::action,  menu_page_t::root,             menu_value_t::none,          menu_action_t::loop_clear },
+  { "Clear Loop",        menu_item_kind_t::action,  menu_page_t::root,             menu_value_t::none,          menu_action_t::loop_clear_all },
   { "Add Loop Section",  menu_item_kind_t::submenu, menu_page_t::loop_section_add, menu_value_t::none,          menu_action_t::none },
   { "Delete Loop Section", menu_item_kind_t::action, menu_page_t::root,            menu_value_t::none,          menu_action_t::loop_section_delete },
   { "Save as Beat",      menu_item_kind_t::action,  menu_page_t::root,             menu_value_t::none,          menu_action_t::loop_save_as_bgm },
@@ -9351,7 +9353,7 @@ static constexpr const sampler_menu_item_t menu_beat_tempo_apply_items[] = {
 static constexpr const sampler_menu_item_t menu_beat_pattern_items[] = {
   { "Pattern Half",   menu_item_kind_t::action, menu_page_t::root, menu_value_t::none, menu_action_t::beat_half_time },
   { "Pattern Double", menu_item_kind_t::action, menu_page_t::root, menu_value_t::none, menu_action_t::beat_double_time },
-  { "Clear Pattern", menu_item_kind_t::action, menu_page_t::root, menu_value_t::none, menu_action_t::beat_clear_pattern,
+  { "Clear Patterns", menu_item_kind_t::action, menu_page_t::root, menu_value_t::none, menu_action_t::beat_clear_pattern,
     sampler_menu_item_t::visibility_t::pattern_beat },
 };
 
@@ -16356,6 +16358,60 @@ static void ask_source_save(source_save_t action)
   draw_source_save();
 }
 
+struct loop_clear_prompt_t {
+  bool active = false;
+  bool whole = false;
+  uint8_t section = 0;
+  uint8_t count = 0;
+  uint32_t revision = 0;
+  bool audio = false;
+};
+static loop_clear_prompt_t loop_clear_prompt;
+
+static void ask_loop_clear(bool whole)
+{
+  auto& prompt = loop_clear_prompt;
+  {
+    loop_events_guard_t guard;
+    prompt = {true, whole, current_loop_section, loop_section_count, loop_events_revision,
+              audio_beat.isValid()};
+  }
+  const bool ja = sampler_menu_is_japanese();
+  ui_surface_exclusive = true;
+  wait_wave_transfer_job();
+  wait_ui_dirty_transfers();
+  auto& d = M5.Display;
+  const int cx = d.width() / 2;
+  d.startWrite();
+  d.fillScreen(0x101018u);
+  d.setFont(&fonts::efontJA_16_b);
+  d.setTextSize(1);
+  d.setTextDatum(m5gfx::textdatum_t::middle_center);
+  d.setTextColor(0x70D8FFu, 0x101018u);
+  char title[32];
+  snprintf(title, sizeof(title), "S%u  /  %s", (unsigned)prompt.section + 1,
+           whole ? "Clear Loop" : "Clear Patterns");
+  d.drawString(title, cx, 23);
+  d.setTextColor(0xFFFFFFu, 0x101018u);
+  if (!whole) {
+    d.drawString(ja ? "伴奏パターンを消去しますか？" : "Clear backing patterns?", cx, 61);
+    d.drawString("Beat / Bass / Melody / Chord", cx, 91);
+    d.drawString(ja ? "録音した演奏は残ります" : "Keep recorded notes", cx, 131);
+  } else {
+    d.drawString(ja ? "ループを空にしますか？" : "Clear this loop?", cx, 57);
+    d.drawString(ja ? "演奏とパターンを消去" : "Erase notes and patterns", cx, 88);
+    d.setTextColor(0xFFB050u, 0x101018u);
+    if (prompt.audio && prompt.count > 1) {
+      d.drawString(ja ? "共有Audio Beatと長さは維持" : "Keep shared beat and length", cx, 128);
+    } else {
+      if (prompt.audio) { d.drawString(ja ? "Audio Beatの割当を解除" : "Remove Audio Beat", cx, 120); }
+      d.drawString(ja ? "長さをリセットします" : "Reset loop length", cx, 145);
+    }
+  }
+  draw_confirmation_buttons();
+  d.endWrite();
+}
+
 static void menu_execute_action(menu_action_t action)
 {
   switch (action) {
@@ -16506,8 +16562,9 @@ static void menu_execute_action(menu_action_t action)
                            : "PATTERN LIMIT", 1600, false);
     break; }
   case menu_action_t::beat_clear_pattern:
-    show_status_message(clear_beat_pattern() ? "Pattern cleared" : "Beat error", 1600, false);
-    break;
+  case menu_action_t::loop_clear_all:
+    ask_loop_clear(action == menu_action_t::loop_clear_all);
+    return;
   case menu_action_t::background_clear:
     clear_active_beat();
     show_status_message("Beat cleared", 1600, false);
@@ -17535,7 +17592,7 @@ static void process_assigned_input(int16_t target, bool pressed,
     if (!pressed && pad >= 0 && pad < (int)def::pad::pad_count) { pad_release(pad); }
     return;
   }
-  if (sample_mix_prompt.active() || source_save_active() || tempo_lock.active() || target == (int16_t)midi_assign_target_t::none) { return; }
+  if (loop_clear_prompt.active || sample_mix_prompt.active() || source_save_active() || tempo_lock.active() || target == (int16_t)midi_assign_target_t::none) { return; }
   if (target >= (int16_t)midi_assign_target_t::pad_base
    && target < (int16_t)midi_assign_target_t::pad_base + (int)def::pad::pad_count) {
     int pad = target - (int16_t)midi_assign_target_t::pad_base;
@@ -17756,7 +17813,7 @@ static void process_external_midi_input(uint8_t message_budget = 12)
   while (processed < message_budget && M5.micros() - started_usec < 500
       && midi.popMessage(&message)) {
     ++processed;
-    if (sample_mix_prompt.active() || source_save_active() || tempo_lock.active()) { continue; }
+    if (loop_clear_prompt.active || sample_mix_prompt.active() || source_save_active() || tempo_lock.active()) { continue; }
     if (message.type == kp::system_registry_t::reg_midi_input_t::NOTE_MESSAGE) {
       process_external_midi_note(message.status, message.number, message.value);
     } else if (message.type == kp::system_registry_t::reg_midi_input_t::CC_MESSAGE) {
@@ -18296,6 +18353,7 @@ static void loop_clear_page_events(performance_page_t page)
     pitch_bend_record_layer[(uint8_t)page] = 0;
   }
   loop_undo_history[(uint8_t)page].clear();
+  if (loop_length_fixed && !audio_beat.isValid()) { loop_reset_recording_state_if_empty(); }
   invalidate_loop_timeline_cache();
   request_wave_draw();
   request_all_fn_draw();
@@ -18366,6 +18424,16 @@ static void loop_reset_recording_state(void)
   invalidate_loop_timeline_cache();
 }
 
+static void reset_empty_pattern_metadata()
+{
+  if (beat_format != beat_format_t::pattern) { return; }
+  snprintf(beat_name, sizeof(beat_name), "NEW PATTERN");
+  beat_pattern_base_length_msec = 0;
+  beat_tempo_bpm_x2 = beat_tempo_reference_bpm_x2 = 0;
+  beat_tempo_reference_base_length_msec = 0;
+  audio_beat.loop_repeats = 1;
+}
+
 static void loop_reset_recording_state_if_empty(void)
 {
   if (!loop_events.empty()) { return; }
@@ -18376,6 +18444,7 @@ static void loop_reset_recording_state_if_empty(void)
     return;
   }
 
+  if (loop_length_fixed) { reset_empty_pattern_metadata(); }
   // A completely empty pattern has no length. This single reset path is used
   // by per-Pad delete, part clear and menu Clear Pattern, so the next hit
   // always starts a new capture consistently.
@@ -18401,6 +18470,7 @@ static void clear_rec_data(void)
     }
   }
 
+  if (patterns.empty() && !audio_beat.isValid()) { reset_empty_pattern_metadata(); }
   loop_reset_recording_state();
   if (!patterns.empty()) {
     {
@@ -23532,6 +23602,7 @@ static bool chop_edit_sample(bool fit_to_bgm)
       }), loop_events.end());
   }
   loop_undo_history[(uint8_t)performance_page_t::sample].clear();
+  loop_reset_recording_state_if_empty();
   invalidate_loop_timeline_cache();
 
   bool ok = true;
@@ -26097,6 +26168,9 @@ static void activate_loop_section(uint8_t target)
     current_loop_section = target;
   }
   restore_active_loop_section_pattern_metadata();
+  // Entering a cleared section must wait for the first hit, not start the
+  // twenty-second capture timer at the preceding section's loop boundary.
+  if (!loop_length_fixed) { loop_playing = false; }
   loop_prev_pos_ms = loop_playing && loop_length_fixed && loop_length_msec
     ? loop_length_msec - 1u : 0u;
   loop_start_msec = M5.millis();
@@ -26201,6 +26275,9 @@ static void delete_active_loop_section_now(void)
     current_loop_section = std::min<uint8_t>(removed, loop_section_count - 1u);
   }
   restore_active_loop_section_pattern_metadata();
+  // Entering a cleared section must wait for the first hit, not start the
+  // twenty-second capture timer at the preceding section's loop boundary.
+  if (!loop_length_fixed) { loop_playing = false; }
   loop_prev_pos_ms = loop_playing && loop_length_fixed && loop_length_msec
     ? loop_length_msec - 1u : 0u;
   loop_start_msec = M5.millis();
@@ -26994,6 +27071,7 @@ static bool loop_undo_current_page(void)
         return e.page == current_page && e.layer == layer;
       }), loop_events.end());
   }
+  loop_reset_recording_state_if_empty();
   invalidate_loop_timeline_cache();
   request_wave_draw();
   return true;
@@ -30541,7 +30619,10 @@ static void service_loop(uint32_t now)
   // Commit page selection/deletion before rebuilding and dispatching the
   // playback snapshot. The old page is closed at the boundary and the new
   // page's 0ms events are then seen exactly once by the normal wrap scan.
-  if (loop_wrapped) { commit_pending_loop_section_at_boundary(); }
+  if (loop_wrapped) {
+    commit_pending_loop_section_at_boundary();
+    if (!loop_playing) { return; }
+  }
   if (pattern_section != current_loop_section) {
     if (pattern_section != UINT8_MAX) {
       reset_part_pattern_inputs();
@@ -30804,7 +30885,7 @@ static bool any_performance_pad_pressed(void)
 
 static void process_encoder_delta(uint8_t encoder, int8_t delta)
 {
-  if (sample_mix_prompt.active() || chop_prompt.active || source_save_active() || tempo_lock.active() || delta == 0) { return; }
+  if (loop_clear_prompt.active || sample_mix_prompt.active() || chop_prompt.active || source_save_active() || tempo_lock.active() || delta == 0) { return; }
   // Learn captures the physical turn before ENC3's UI-direction correction,
   // so Left/Right names always match the hand movement on the hardware.
   if (learn_capture_encoder_target(encoder, delta)) { return; }
@@ -31376,6 +31457,12 @@ static void process_bitmask(uint32_t bitmask, uint32_t event_msec) {
     }
     return;
   }
+  if (loop_clear_prompt.active) {
+    menu_consumed_release_mask |= pressed_edge;
+    if (pressed_edge & ((1u << fn_to_button(2)) | bb::SIDE_2)) { answer_loop_clear(false); }
+    else if (pressed_edge & (1u << fn_to_button(1))) { answer_loop_clear(true); }
+    return;
+  }
   if (sample_mix_prompt.active()) {
     menu_consumed_release_mask |= pressed_edge;
     if (pressed_edge & (1u << fn_to_button(2))) { answer_sample_mix(false); }
@@ -31539,12 +31626,13 @@ static void process_touch(uint32_t value) {
   int y = ((int16_t)(value >> 16)) >> 1;
 
   static bool sample_record_touch_down = false;
-  if (sample_mix_prompt.active() || source_save_active()) {
+  if (loop_clear_prompt.active || sample_mix_prompt.active() || source_save_active()) {
     const bool edge = pressed && !sample_record_touch_down;
     sample_record_touch_down = pressed;
     const int fn = source_save_button_at(x, y);
     if (edge && fn >= 0) {
-      if (sample_mix_prompt.active()) { answer_sample_mix(fn == 1); }
+      if (loop_clear_prompt.active) { answer_loop_clear(fn == 1); }
+      else if (sample_mix_prompt.active()) { answer_sample_mix(fn == 1); }
       else { answer_source_save(fn == 1); }
     }
     return;
@@ -33096,36 +33184,87 @@ static bool start_new_pattern_beat(void)
   return true;
 }
 
-static bool clear_beat_pattern(void)
+// Layer zero holds the imported/preset drums. Played drums, root gestures
+// and their linked fills are user recordings even on a pattern-enabled part.
+static bool is_backing_pattern(const loop_event_t& event)
 {
-  // Clear the performed Pattern, not its Pad kit. If the current Beat is
-  // Audio (or empty), switch to the built-in Pattern kit without discarding
-  // the other parts' recorded events.
-  if (beat_format != beat_format_t::pattern) {
-    clear_audio_beat();
-    if (!load_builtin_beat_sounds()) {
-      beat_pool_t::clear();
-      beat_format = beat_format_t::none;
-      beat_name[0] = 0;
-      return false;
+  return (event.page == performance_page_t::drum && event.layer == 0)
+      || is_part_pattern_event(event);
+}
+
+static void clear_section_content(bool whole)
+{
+  stop_all_audio(false);
+  if (whole && audio_beat.isValid() && loop_section_count == 1) { clear_audio_beat(); }
+  if (whole) {
+    loop_reset_recording_state();
+    reset_empty_pattern_metadata();
+  } else {
+    {
+      loop_events_guard_t guard;
+      loop_events.erase(std::remove_if(loop_events.begin(), loop_events.end(),
+                                       is_backing_pattern), loop_events.end());
     }
-    beat_format = beat_format_t::pattern;
-    beat_pattern_base_length_msec = 0;
-    beat_tempo_bpm_x2 = 0;
-    beat_tempo_reference_bpm_x2 = 0;
-    beat_tempo_reference_base_length_msec = 0;
-    snprintf(beat_name, sizeof(beat_name), "NEW PATTERN");
+    // A retained performance is a single complete cycle. Keep its real BPM
+    // even if the former backing was repeated two or four times.
+    if (loop_events.empty()) {
+      loop_reset_recording_state_if_empty();
+    } else {
+      snprintf(beat_name, sizeof(beat_name), "NEW PATTERN");
+      audio_beat.loop_repeats = 1;
+      beat_pattern_base_length_msec = loop_length_msec;
+      beat_tempo_reference_base_length_msec = loop_length_msec;
+      beat_tempo_reference_bpm_x2 = beat_tempo_bpm_x2;
+    }
   }
-  loop_clear_page_events(performance_page_t::drum);
-  beat_pattern_base_length_msec = 0;
-  beat_tempo_bpm_x2 = 0;
-  beat_tempo_reference_bpm_x2 = 0;
-  beat_tempo_reference_base_length_msec = 0;
-  audio_beat.loop_repeats = 1;
-  loop_reset_recording_state_if_empty();
+  for (auto part : pattern_parts) {
+    part_pattern[(int)part] = {};
+    // FREE is stored project-wide. Empty parts already force FREE ON via
+    // part_in_free_play(), so preserve the preference of other sections.
+    if (loop_section_count == 1) { free_play_for(part) = true; }
+  }
+  pending_loop_section = -1;
+  pending_loop_section_delete = -1;
+  loop_section_delete_confirm = bass_confirm_section = -1;
+  update_loop_layer_sequence();
+  store_active_loop_section_pattern_metadata();
   advance_loop_events_revision();
   invalidate_loop_timeline_cache();
-  return true;
+  request_all_fn_draw();
+  request_wave_draw();
+}
+
+static void answer_loop_clear(bool confirm)
+{
+  const auto prompt = loop_clear_prompt;
+  if (!prompt.active) { return; }
+  loop_clear_prompt = {};
+  ui_surface_exclusive = false;
+  bool applied = false;
+  if (confirm) {
+#if !defined(M5UNIFIED_PC_BUILD)
+    // Keep a queued section switch from changing the target during commit.
+    while (__atomic_exchange_n(&loop_service_busy, true, __ATOMIC_ACQUIRE)) { vTaskDelay(1); }
+#endif
+    if (prompt.section == current_loop_section && prompt.count == loop_section_count
+     && prompt.revision == loop_events_revision && prompt.audio == audio_beat.isValid()
+     && (prompt.whole || beat_format == beat_format_t::pattern)) {
+      clear_section_content(prompt.whole);
+      applied = true;
+    }
+#if !defined(M5UNIFIED_PC_BUILD)
+    __atomic_store_n(&loop_service_busy, false, __ATOMIC_RELEASE);
+#endif
+  }
+  if (applied) { save_resume_kit(); }
+  draw_menu_header(true);
+  draw_menu(true);
+  if (!confirm) { return; }
+  const bool ja = sampler_menu_is_japanese();
+  const char* message = !applied ? (ja ? "変更あり・再確認" : "Changed - try again")
+    : prompt.whole ? (ja ? "ループを消去しました" : "Loop cleared")
+                   : (ja ? "パターンを消去しました" : "Patterns cleared");
+  show_status_message(message, 1600, true);
 }
 
 static void set_beat_repeat(uint8_t repeats)
@@ -35351,7 +35490,10 @@ static void delete_part_pattern(performance_page_t part)
     }
     if (pattern.short_voice >= 0) { release_synth_trigger(part, (uint8_t)pattern.short_voice, 4); }
     pattern = {};
-    free_play_for(part) = true;
+    // FREE is stored project-wide. Empty parts already force FREE ON via
+    // part_in_free_play(), so preserve the preference of other sections.
+    if (loop_section_count == 1) { free_play_for(part) = true; }
+    loop_reset_recording_state_if_empty();
     request_fn_draw(2);
   }
 #if !defined(M5UNIFIED_PC_BUILD)
@@ -38283,6 +38425,7 @@ static void service_sampler_web_command(void)
       migrate_imported_bass_events(loop_events);
       normalize_synth_note_off_positions_unlocked(loop_length_msec);
     }
+    loop_reset_recording_state_if_empty();
     update_loop_layer_sequence();
     advance_loop_events_revision();
     invalidate_loop_timeline_cache();
@@ -38926,7 +39069,7 @@ static void update(void)
 
   service_sampler_cpu_clock(msec);
   service_pattern_capture_limit(msec);
-  if (sample_mix_prompt.active() || source_save_active()) { return; }
+  if (loop_clear_prompt.active || sample_mix_prompt.active() || source_save_active()) { return; }
   if (tempo_lock.active()) {
     service_tempo_pitch_lock(msec);
     return;

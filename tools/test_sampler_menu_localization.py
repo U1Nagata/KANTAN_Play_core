@@ -65,6 +65,8 @@ for english, japanese in {
     "Chord Setting": "コード設定",
     "Loop": "演奏ループ",
     "Clear Rec": "録音した演奏を消去",
+    "Clear Loop": "ループを空にする",
+    "Clear Patterns": "伴奏パターンを消去",
     "Delete Loop Section": "セクションを削除",
     "Learn": "割り当て設定",
 }.items():
