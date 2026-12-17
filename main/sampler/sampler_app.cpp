@@ -47,6 +47,7 @@
 #include "../file_manage.hpp"
 
 #include "sampler_define.hpp"
+#include "sampler_logo.hpp"
 #include "sampler_audio.hpp"
 #include "sampler_amy_engine.hpp"
 #include "sampler_amy_probe.hpp"
@@ -2263,7 +2264,7 @@ static bool select_builtin_beat_kit(beat_drum_kit_t kit);
 static bool start_new_pattern_beat(void);
 static void answer_loop_clear(bool confirm);
 static void clear_rec_data(void);
-static void set_beat_repeat(uint8_t repeats);
+static void set_beat_repeat(uint8_t repeats, bool keep_grid = false);
 static uint16_t infer_pattern_bpm_x2(uint32_t base_length_msec);
 static bool apply_pattern_tempo_bpm_x2(uint16_t requested_bpm_x2);
 static bool begin_pending_tempo_scope(uint16_t original_bpm_x2,
@@ -3088,7 +3089,7 @@ static fn_action_style_t fn_action_style(int fn)
       return { "FIT", chop_tempo_color, 0x103B50u };
     }
     if (fn == 1) { return { "KEEP", button_green_label, 0x104436u }; }
-    return { "Cancel", menu_back_label_color, menu_back_bg };
+    return { "Back", menu_back_label_color, menu_back_bg };
   }
   if (fn == 0) { return {}; }
   const bool post_chop = post_chop_prompt_active || post_chop_fn2_engaged || post_chop_fn3_engaged;
@@ -4043,12 +4044,25 @@ static uint32_t loop_repeat_grid_pos_ms(uint32_t index, uint32_t length_ms,
   return (start + distance / 2u) % length_ms;
 }
 
+// Recalculate dependent timing without changing the selected Note Grid.
+static void refresh_loop_grid_timing(uint32_t length_ms)
+{
+  sync_loop_note_off_grid();
+  sampler_audio_t::setFxQuantizeStepMs(loop_quantize_step_ms(length_ms));
+  refresh_sample_grid_loop_intervals();
+}
+
 // Keep the playable subdivision near a 120 BPM eighth note without
 // exposing BPM to the user. Quantize enable remains a separate preference;
 // this only selects the resolution used when it is enabled.
 static void auto_configure_loop_grid(uint32_t length_ms)
 {
   if (length_ms == 0) { return; }
+  if (!loop_length_fixed) {
+    // An empty section's placeholder length is not a tempo reference.
+    refresh_loop_grid_timing(length_ms);
+    return;
+  }
   static constexpr uint32_t target_step_ms = 250;
   uint8_t best_index = 0;
   uint32_t best_error = UINT32_MAX;
@@ -4063,9 +4077,7 @@ static void auto_configure_loop_grid(uint32_t length_ms)
     }
   }
   loop_quantize_option_index = best_index;
-  sync_loop_note_off_grid();
-  sampler_audio_t::setFxQuantizeStepMs(loop_quantize_step_ms(length_ms));
-  refresh_sample_grid_loop_intervals();
+  refresh_loop_grid_timing(length_ms);
 }
 
 static uint8_t sample_loop_grid_index(uint8_t half_steps)
@@ -5223,9 +5235,7 @@ static void set_loop_quantize_option(uint8_t index, bool requantize_existing)
   uint8_t count = loop_quantize_option_count();
   if (index >= count) { index = count ? count - 1 : 0; }
   loop_quantize_option_index = index;
-  sync_loop_note_off_grid();
-  sampler_audio_t::setFxQuantizeStepMs(loop_quantize_step_ms(loop_display_length_ms(M5.millis())));
-  refresh_sample_grid_loop_intervals();
+  refresh_loop_grid_timing(loop_display_length_ms(M5.millis()));
   if (requantize_existing && loop_quantize_enabled && loop_length_fixed) {
     loop_events_guard_t guard;
     for (auto& e : loop_events) {
@@ -8418,9 +8428,7 @@ static void draw_menu_label(m5gfx::LovyanGFX& d, const char* label, int cx, int 
     d.setTextDatum(m5gfx::textdatum_t::middle_center);
     d.setTextColor(fg, bg);
     d.setTextSize(1);
-    if (!strcmp(label, "Cancel")) { d.setTextSize(0.83f, 1.0f); }
     d.drawString(label, cx, cy - (exit ? 10 : (back || chop) ? 8 : 0));
-    d.setTextSize(1);
   }
   if (ok || back || chop) {
     const int dir = back ? -1 : 1;
@@ -12243,9 +12251,16 @@ static void draw_wait_screen_frame(bool& static_drawn, uint8_t& frame,
     d.drawRect(1, 1, d.width() - 2, d.height() - 2, accent);
     d.setFont(&fonts::efontJA_16_b);
     d.setTextDatum(m5gfx::textdatum_t::middle_center);
-    d.setTextSize(1, 2);
-    d.setTextColor(0xFFFFFFu, bg);
-    d.drawString(def::app::app_name, cx, cy - 58);
+    // drawPng aligns inside a destination rectangle, unlike drawString.
+    // Use the top-left corner of the native 196 x 26 logo explicitly.
+    const int logo_x = cx - 196 / 2;
+    const int logo_y = cy - 58 - 26 / 2;
+    if (!d.drawPng(sampler_logo_png, sizeof(sampler_logo_png), logo_x, logo_y)) {
+      d.setTextSize(1, 2);
+      d.setTextColor(0xFFFFFFu, bg);
+      d.drawString(def::app::app_name, cx, cy - 58);
+    }
+    d.releasePngMemory();
     d.setTextSize(1);
     d.setTextColor(0xA0C8E8u, bg);
     char version[20];
@@ -26406,7 +26421,8 @@ static void loop_finish_length_capture(uint32_t now)
   if (elapsed < loop_min_length_ms) { elapsed = loop_min_length_ms; }
   loop_length_msec = elapsed;
   loop_length_fixed = true;
-  auto_configure_loop_grid(loop_length_msec);
+  // Quantize the first take on the same grid the player selected before REC.
+  refresh_loop_grid_timing(loop_length_msec);
   loop_capture_zero_until_msec = 0;
   quantize_loop_events_to_length(loop_length_msec);
   if (beat_format == beat_format_t::pattern) {
@@ -26419,7 +26435,7 @@ static void loop_finish_length_capture(uint32_t now)
     beat_tempo_reference_bpm_x2 = beat_tempo_bpm_x2;
     beat_tempo_reference_base_length_msec = beat_pattern_base_length_msec;
     audio_beat.loop_repeats = 1;
-    if (requested_repeats > 1) { set_beat_repeat(requested_repeats); }
+    if (requested_repeats > 1) { set_beat_repeat(requested_repeats, true); }
   }
   invalidate_loop_timeline_cache();
   loop_prev_pos_ms = loop_length_msec - 1;
@@ -31457,22 +31473,17 @@ static void process_bitmask(uint32_t bitmask, uint32_t event_msec) {
     }
     return;
   }
-  if (loop_clear_prompt.active) {
+  if (loop_clear_prompt.active || sample_mix_prompt.active() || source_save_active()) {
+    // Match menu OK on a fresh dial press. A simultaneous Back always wins.
     menu_consumed_release_mask |= pressed_edge;
-    if (pressed_edge & ((1u << fn_to_button(2)) | bb::SIDE_2)) { answer_loop_clear(false); }
-    else if (pressed_edge & (1u << fn_to_button(1))) { answer_loop_clear(true); }
-    return;
-  }
-  if (sample_mix_prompt.active()) {
-    menu_consumed_release_mask |= pressed_edge;
-    if (pressed_edge & (1u << fn_to_button(2))) { answer_sample_mix(false); }
-    else if (pressed_edge & (1u << fn_to_button(1))) { answer_sample_mix(true); }
-    return;
-  }
-  if (source_save_active()) {
-    menu_consumed_release_mask |= pressed_edge;
-    if (pressed_edge & ((1u << fn_to_button(2)) | bb::SIDE_2)) { answer_source_save(false); }
-    else if (pressed_edge & (1u << fn_to_button(1))) { answer_source_save(true); }
+    const uint32_t back_mask = (1u << fn_to_button(2)) | (sample_mix_prompt.active() ? 0u : bb::SIDE_2);
+    const bool back = (pressed_edge & back_mask) != 0;
+    const bool ok = (pressed_edge & ((1u << fn_to_button(1)) | bb::ENC2_PUSH)) != 0;
+    if (back || ok) {
+      if (loop_clear_prompt.active) { answer_loop_clear(!back); }
+      else if (sample_mix_prompt.active()) { answer_sample_mix(!back); }
+      else { answer_source_save(!back); }
+    }
     return;
   }
   if (tempo_lock.active()) {
@@ -33267,7 +33278,7 @@ static void answer_loop_clear(bool confirm)
   show_status_message(message, 1600, true);
 }
 
-static void set_beat_repeat(uint8_t repeats)
+static void set_beat_repeat(uint8_t repeats, bool keep_grid)
 {
   repeats = repeats <= 1 ? 1 : repeats <= 2 ? 2 : 4;
   const uint8_t previous_repeats = audio_beat.loop_repeats <= 1 ? 1
@@ -33372,8 +33383,8 @@ static void set_beat_repeat(uint8_t repeats)
   loop_start_msec = now - position;
   loop_prev_pos_ms = position;
   store_active_loop_section_pattern_metadata();
-  auto_configure_loop_grid(loop_length_msec);
-  sampler_audio_t::setFxQuantizeStepMs(loop_quantize_step_ms(loop_length_msec));
+  if (keep_grid) { refresh_loop_grid_timing(loop_length_msec); }
+  else { auto_configure_loop_grid(loop_length_msec); }
   advance_loop_events_revision();
   invalidate_loop_timeline_cache();
   request_wave_draw();

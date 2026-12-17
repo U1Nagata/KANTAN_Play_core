@@ -13,6 +13,8 @@ def block(start, end):
     return app[i:app.index(end, i)]
 
 
+prompt = block("static fn_action_style_t fn_action_style(int fn)", "  if (fn == 0) { return {}; }")
+assert 'return { "Back", menu_back_label_color, menu_back_bg };' in prompt
 commit = block("static bool chop_edit_sample(", "static void handle_edit_function_pad(")
 assert commit.index("stretch::render_hop") < commit.index("adoptChopPcm") < commit.index("loop_events.erase")
 assert commit.index("adoptChopPcm") < commit.index("prepare_pad_for_new_sample")
@@ -116,4 +118,4 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(["c++", "-std=c++17", "-I", str(src), "-x", "c++", "-", "-o", str(exe)],
                    input=code, text=True, check=True)
     subprocess.run([str(exe)], check=True)
-print("PASS: CHOP release, Cancel, hold threshold, empty pads, FIT availability and pitch")
+print("PASS: CHOP release, Back, hold threshold, empty pads, FIT availability and pitch")

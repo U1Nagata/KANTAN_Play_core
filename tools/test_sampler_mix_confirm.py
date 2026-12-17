@@ -60,9 +60,16 @@ void ask_sample_mix(int a, int b) {
 }
 ''' + block('static void answer_sample_mix(bool confirm)', 'static bool begin_sample_move_immediately(') + r'''
 int fn_to_button(int fn) { return (2-fn)*5+4; }
+namespace bb { constexpr uint32_t ENC2_PUSH = 0x20000000, SIDE_2 = 0x10000; }
+struct { bool active; } loop_clear_prompt;
+bool saving;
+int loop_answer, save_answer;
+bool source_save_active() { return saving; }
+void answer_loop_clear(bool ok) { loop_clear_prompt.active = false; loop_answer = ok ? 1 : -1; }
+void answer_source_save(bool ok) { saving = false; save_answer = ok ? 1 : -1; }
 uint32_t menu_consumed_release_mask;
 void press(uint32_t pressed_edge) {
-''' + block('  if (sample_mix_prompt.active()) {\n    menu_consumed_release_mask', '  if (source_save_active()) {\n    menu_consumed_release_mask') + r'''
+''' + block('  if (loop_clear_prompt.active || sample_mix_prompt.active() || source_save_active()) {\n', '  if (tempo_lock.active()) {') + r'''
 }
 int main(){
   const auto ok = 1u << fn_to_button(1), back = 1u << fn_to_button(2);
@@ -84,6 +91,24 @@ int main(){
   sampler_pool_t::slot[3].waveform_revision = 1;
   start(); press(ok); press(ok);
   assert(mixed_count==1 && saves==1 && (menu_consumed_release_mask & ok));
+  start(); press(bb::ENC2_PUSH | back);
+  assert(!sample_mix_prompt.active() && mixed_count==1);
+  start(); press(bb::ENC2_PUSH);
+  assert(mixed_count==2 && saves==2 && (menu_consumed_release_mask & bb::ENC2_PUSH));
+  loop_clear_prompt.active = true;
+  press(0); // Release of the opening press is not a new edge.
+  assert(loop_clear_prompt.active && !loop_answer);
+  press(bb::ENC2_PUSH);
+  assert(loop_answer==1);
+  loop_clear_prompt.active = true;
+  press(bb::ENC2_PUSH | back);
+  assert(loop_answer==-1);
+  saving = true;
+  press(bb::ENC2_PUSH);
+  assert(save_answer==1);
+  saving = true;
+  press(bb::ENC2_PUSH | bb::SIDE_2);
+  assert(save_answer==-1);
   sampler_pool_t::slot[3].waveform_revision = 0;
   sample_move_source_pad = 1;
   assert(execute_sample_move_or_mix(3) && moved_count==1 && !sample_mix_prompt.active());
@@ -97,4 +122,4 @@ with tempfile.TemporaryDirectory() as tmp:
     exe = Path(tmp) / 'mix'
     subprocess.run(['c++', '-std=c++17', '-x', 'c++', '-', '-o', exe], input=code, text=True, check=True)
     subprocess.run([exe], check=True)
-print('PASS: mix confirmation, Back priority, stale destination, one OK, Move/Copy and Beat')
+print('PASS: dial OK for loop/mix/save, Back priority, stale destination, one OK, Move/Copy and Beat')

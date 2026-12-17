@@ -86,13 +86,13 @@ void loop_reset_recording_state() {
 }
 void stop_beat_voices() {}
 void reset_part_pattern_inputs() {}
-void auto_configure_loop_grid(uint32_t) {}
+static void auto_configure_loop_grid(uint32_t);
 uint32_t loop_events_revision = 0;
 void advance_loop_events_revision() { ++loop_events_revision; }
 void invalidate_loop_timeline_cache() {}
 void store_active_loop_section_pattern_metadata() {}
-uint32_t loop_quantize_step_ms(uint32_t) { return 125; }
-namespace sampler_audio_t { void setFxQuantizeStepMs(uint32_t) {} }
+static uint32_t loop_quantize_step_ms(uint32_t);
+namespace sampler_audio_t { unsigned step; void setFxQuantizeStepMs(uint32_t ms) { step = ms; } void stopAll() {} }
 uint8_t display_order_to_pad(uint8_t order) { return order; }
 constexpr uint32_t loop_default_length_ms = 4000;
 void update_loop_layer_sequence() {
@@ -131,7 +131,12 @@ ${functionBody('static void loop_reset_recording_state_if_empty(void)\n{')}
 uint32_t loop_pos_ms(uint32_t) { return 0; }
 void play_audio_beat_at(uint32_t) {}
 void refresh_sample_grid_loop_intervals() {}
-${functionBody('static void set_beat_repeat(uint8_t repeats)\n{')}
+bool loop_quantize_enabled = true;
+uint8_t loop_quantize_option_index = 2, loop_note_off_quantize_option_index = 3;
+${source.match(/static constexpr const uint32_t loop_quantize_step_options\[\] = .*;/)[0]}
+${source.slice(source.indexOf('static uint8_t loop_quantize_option_count(void)\n{'), source.indexOf('static uint8_t sample_loop_grid_index(uint8_t half_steps)\n{'))}
+static void set_beat_repeat(uint8_t, bool = false);
+${functionBody('static void set_beat_repeat(uint8_t repeats, bool keep_grid)\n{')}
 void release_other_mono_notes(performance_page_t, uint8_t) {}
 int pad_display_number(uint8_t pad) { return pad + 1; }
 int performance_notes(performance_page_t, uint8_t pad, uint8_t* note, int, int) {
@@ -247,10 +252,17 @@ uint32_t loop_capture_zero_until_msec = 0;
 ${functionBody('static uint32_t loop_display_length_ms(uint32_t now)')}
 ${functionBody('static uint32_t loop_record_pos_ms(uint32_t now)')}
 void request_all_fn_draw() {}
-void loop_finish_length_capture(uint32_t now) {
-  loop_length_msec = loop_display_length_ms(now);
-  loop_length_fixed = true;
-}
+void clear_synth_runtime() {}
+void clear_sample_grid_loops() {}
+void normalize_synth_note_off_positions_unlocked(uint32_t) {}
+uint16_t infer_pattern_bpm_x2(uint32_t) { return 240; }
+${functionBody('static uint32_t loop_quantize_grid_pos_ms(uint32_t index, uint32_t length_ms,\n                                          uint32_t steps, uint8_t swing_amount)\n{')}
+${functionBody('static uint32_t loop_quantize_grid_pos_ms(uint32_t index, uint32_t length_ms,\n                                          uint32_t steps)\n{')}
+${functionBody('static uint32_t weighted_quantize_loop_pos_ms(uint32_t pos_ms, uint32_t length_ms, uint32_t steps)\n{')}
+${functionBody('static uint32_t quantize_loop_pos_ms(uint32_t pos_ms, uint32_t length_ms)\n{')}
+${functionBody('static uint32_t quantize_loop_note_off_pos_ms(uint32_t pos_ms, uint32_t length_ms)\n{')}
+${functionBody('static void quantize_loop_events_to_length(uint32_t length_ms)\n{')}
+${functionBody('static void loop_finish_length_capture(uint32_t now)\n{')}
 ${functionBody('static void service_pattern_capture_limit(uint32_t now)')}
 int main() {
   kp::file = {'M','T','h','d',0,0,0,6,0,1,0,3,0,96};
@@ -521,10 +533,15 @@ int main() {
   loop_start_msec = 100;
   loop_playing = loop_record_enabled = true;
   loop_length_fixed = false;
+  audio_beat.loop_repeats = 1;
+  loop_quantize_option_index = 2;
+  loop_swing_amount = 0;
+  loop_events = {{melody,1,note_on,630,1}};
   service_pattern_capture_limit(20099);
   assert(!loop_length_fixed && loop_record_pos_ms(20101) == 19999);
   service_pattern_capture_limit(20104);
   assert(loop_length_fixed && loop_length_msec == 20000);
+  assert(loop_quantize_steps() == 32 && loop_events.front().pos_ms == 625);
   loop_length_msec = 80000;
   service_pattern_capture_limit(90000);
   assert(loop_length_msec == 80000);
@@ -532,6 +549,39 @@ int main() {
   beat_format = beat_format_t::none;
   service_pattern_capture_limit(30100);
   assert(!loop_length_fixed && loop_display_length_ms(30100) == 30000);
+
+  // Empty sections, manual END and preselected Repeat must preserve Note Grid.
+  for (unsigned index=0; index<5; ++index) {
+    loop_length_fixed = false;
+    loop_quantize_option_index = index;
+    auto_configure_loop_grid(4000);
+    const unsigned steps = 8u << index;
+    assert(loop_quantize_steps() == steps);
+    loop_events = {{melody,1,note_on,4000/steps+1,1},{melody,1,note_off,6000/steps,1}};
+    loop_finish_length_capture(4100);
+    assert(loop_quantize_steps() == steps && loop_note_off_quantize_steps() == 2*steps);
+    // Note On rounds the pair midpoint; Note Off floors the finer grid.
+    assert(loop_events[0].pos_ms == (8000/steps + 1)/2 && loop_events[1].pos_ms == 6000/steps);
+    assert(sampler_audio_t::step == 4000/steps);
+  }
+  beat_format = beat_format_t::pattern;
+  loop_length_fixed = false;
+  loop_quantize_enabled = false;
+  loop_events = {{melody,1,note_on,137,1}};
+  audio_beat.loop_repeats = 2;
+  loop_finish_length_capture(4100);
+  assert(loop_length_msec == 8000 && loop_quantize_steps() == 128);
+  assert(loop_events.front().pos_ms == 137 && !loop_quantize_enabled);
+  loop_quantize_enabled = true;
+
+  loop_length_fixed = false;
+  loop_quantize_option_index = 2;
+  loop_swing_amount = 60;
+  audio_beat.loop_repeats = 1;
+  loop_events = {{melody,1,note_on,143,1}};
+  loop_finish_length_capture(4100);
+  assert(loop_events.front().pos_ms == 150 && loop_swing_amount == 60);
+  loop_swing_amount = 0;
 
   // Imported drums and synth patterns share the backing layer, while live
   // drum hits, root gestures, linked fills and ordinary notes must survive.

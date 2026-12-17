@@ -328,6 +328,7 @@ LEDは `system_registry->rgbled_control.setColor()` で制御します。
   - デコードタスクはCore 0で動かし、I2Sタスク側はロックなしでリングから1フレームを取得する
   - 再生開始前に約1/3秒を先読みする。WAVのシークはサンプル位置、MP3は推定ビットレートによる近似位置を使う
   - File Editor開始前はプレイヤーとSDストリームを終了し、ファイル管理と再生が同じハンドルを競合しないようにする
+- ループ・伴奏パターンの消去、サンプルの重ね合わせ、テンポやピッチ変更に伴うSD保存の確認画面では、下ダイヤルの押し込みでもOKを選べる。Backと同時に押した場合はBackを優先する
 - Loop: `Quantize` / `Clear Rec` / `Clear Loop` / `Add Loop Section` / `Delete Loop Section` / `Save as Beat`
   - Note Off Gridは独立したUIを持たず、Note Gridの2倍の分割数へ自動追随する。内部値は16 / 32 / 64 / 128 / 256としてProject/Resumeへ保持する
   - `Clear Rec` はユーザーが記録したSampler / Bass / Melody / Chord / Beatの演奏レイヤーだけを消去する。伴奏パターンと音源は維持する。演奏記録も伴奏もなくなった場合はループ長を未確定に戻す
@@ -368,7 +369,8 @@ LEDは `system_registry->rgbled_control.setColor()` で制御します。
   - Tempoは読み込み時のPattern基準に対し50〜200%へ制限する。Backは画面進入時の値へ戻す。複数Sectionがある場合、OKの直後に`Apply Tempo Change`を表示し、`All Sections`、`This Section`の順で適用範囲を選ぶ
   - `This Section`は現在Sectionだけ、`All Sections`は変更前後の時間比率を全Sectionへ適用する。全Sectionを同じBPMまたは同じLoop長にはせず、SectionごとのBeat RepeatとLoop長の比率を維持する。BackはTempo変更自体を取り消す
   - Tempo変更では対象SectionのRecイベントを新しいLoop長へ比例変換する。Note Gridと各イベントのグリッド位置は変えない。`Tempo Half` / `Tempo Double`も同じ適用範囲選択を使う
-  - 新しいLoop長が確定した時は、1 Gridが約125msになるよう `8 / 16 / 32 / 64 / 128` からNote Gridを自動選択する。Note Offは常にその半分の間隔（分割数は2倍）とし、Note Grid 128の場合は内部で256分割を使う
+  - 空のループや長さ未確定のセクションでは、選択済みのNote GridとSwingを維持する。初回RECのEND操作またはPattern Beatの20秒自動確定時に、QuantizeがONならその設定で演奏を補正する。事前にBeat Repeatを設定した場合も分割数を維持する
+  - Beat読み込み時は、1 Gridが約250msになるよう `8 / 16 / 32 / 64 / 128` からNote Gridを自動選択する。Note Offは常にその半分の間隔（分割数は2倍）とし、Note Grid 128の場合は内部で256分割を使う
   - Audio Beatの実ファイル長とBeat Repeatを掛けた全体長を基準にし、Repeat変更時もNote GridとNote Off Gridを再計算する。QuantizeのOn/Offは自動変更しない
   - Loop停止やRecデータの削除はメインUIで行うため、Recメニューには重複配置しない
 - Input Assign: `Learn` / `Assign List` / `Clear All`
