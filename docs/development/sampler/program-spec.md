@@ -341,7 +341,7 @@ LEDは `system_registry->rgbled_control.setColor()` で制御します。
 - Beat: `Select Beat` / `Select Kit` / `Tempo & Groove` / `Clear Pattern` / `Beat Volume` / `Beat Repeat` / `File Editor`
   - `Select Beat` は `Built-in`、`SD Card`、`Sampler Pad` の3経路に分ける。内蔵は組み込みPattern、SDは`/sampler/loops/` のWAV/MP3/MID/MIDIを表示する
   - Select BeatのPattern/MIDI行でFn1を押すと、候補を本来のTempoで1周だけ試聴する。MIDIにTempo情報がない場合は120 BPMとする。現在のTempo / Beat Repeatは適用しない
-  - Pattern試聴は現在のLoopと生演奏を停止し、最大8秒の32kHz / mono一時PCMへオフライン合成して専用Voiceで再生する。現在のBeat Pool、Kit、Recイベントは書き換えない
+  - Pattern試聴は現在のLoopと生演奏を停止し、最大20秒のモノラル一時PCM（8秒以下は32kHz、8秒超は16kHz）へオフライン合成して専用Voiceで再生する。現在のBeat Pool、Kit、Recイベントは書き換えない
   - 現在のPattern KitがRAMにある場合はそのPCMを読み取り専用で利用し、不足Padだけ内蔵WAVを直接参照する。試聴停止、カーソル移動、Back / Exit、自然終了で一時PCMを解放する
   - Audio Beat（WAV/MP3）と`Sampler Pad`の選択行ではFn1で最大2秒を試聴／停止する。Pattern/MIDIは専用の一時PCMで試聴する。いずれもカーソル移動、Back、OKで必ず停止する
   - `Select Kit` はPattern Beat表示時だけ現れ、`Acoustic` / `Dance` / `Chiptune` のドラム音色セットを選ぶ。Audio Beatには適用しない
@@ -615,6 +615,8 @@ Fn:
 - Pad 1 `Chop`: Chopページを開く
 - Pad 2 `Synth`: Attackを残し、波形途中をSustain LoopしてReleaseさせる音作りページへ移動
 - Pad 3 `Time`: Beat Point、Beat Sync、Chop Sliceの境界を編集するページを開く。Pad 1〜3には、各ページを開けるときだけラベル右下に二重矢印を表示する
+  - TimeのPad 7（Sync）で通常サンプルのテンポ追従を切り替える。BPM付きは初期ON、BPMなしの音源・本体録音は初期OFF。Chop Sliceはグループで追従するため個別切り替え不可
+  - 元BPMがない場合、初回ON時のテンポを基準にする。テンポ未確定時はWAIT BPMと表示し、最初に確定したテンポを採用する。OFFで元の速さに戻り、再度ONにすると同じ基準を使用する。基準BPMと設定はキット・プロジェクトに保存する
 - Pad 4（ゴミ箱アイコン）: 2回押して削除し、EDIT終了
 - Pad 5 `Hold`: 1回目は選択のみ。選択中にENC2を正方向へ回すとOn、逆方向へ回すとOff。同じPadをもう一度押してもOn/Offを切り替えられる
 - Pad 6 `Rep`: Repeat方式を選択。`None / Whole Sample / 8 / 4 / 2 / 1 / 0.5`。Whole SampleはBeatやNote Gridに同期せず、編集済みのStart/End範囲をオーディオボイス内で連続再生する
@@ -739,6 +741,8 @@ EDITは非破壊です。PCMデータ自体は書き換えず、スロットの�
   - Undo履歴は現在Loop Section専用で、Section切替時に破棄する。`Clear Rec`は現在Sectionのlayer 1以降だけを消し、Pattern Beatのlayer 0を残す
 - ループ長:
   - 新規ループ記録時は最初のPad押下から `END` Fn押下までの長さで確定
+  - Pattern Beatは2小節または4小節を推奨。新規作成・MIDI取り込み時は1パターン最大20秒。本体の新規パターン記録は20秒で長さが確定し、ループ記録を継続する。ビートなしの自由演奏にはこの上限を適用しない
+  - Repeatは1・2・4回。元のテンポでは最長80秒。テンポ変更後の長さや既存プロジェクトの復元には20秒制限を適用しない
   - 未確定時の表示基準は4000ms
   - 最短長は250ms
 - 最大イベント数: 各Loop Section 512、最大4 Section。再生タスクの固定スナップショット／索引は現在Section 512イベント分だけを保持する

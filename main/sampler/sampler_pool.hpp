@@ -123,7 +123,7 @@ struct sample_slot_t {
     return !privateSlicePitch() || (slice_render.pcm == pcm && slice_render.frames == frames);
   }
   uint16_t source_bpm_x100 = 0;
-  bool beat_sync_enabled = true;
+  bool beat_sync_enabled = false;
   // 登録時に作る縮小波形。Pad再描画時のPCM全走査を避ける。
   // PCMアドレスは削除後の読み込みで再利用されるため、描画キャッシュは
   // この世代番号で別の音声であることを判定する。保存データには含めない。
@@ -143,6 +143,22 @@ struct sample_slot_t {
   }
   bool isChopSlice(void) const {
     return chop_group_id != 0 && chop_slice_count != 0 && chop_native_loop_msec != 0;
+  }
+  void setSourceTempo(uint16_t bpm) {
+    source_bpm_x100 = bpm;
+    beat_sync_enabled = bpm != 0;
+  }
+  bool awaitsSyncTempo() const {
+    return beat_sync_enabled && !source_bpm_x100 && !isChopSlice();
+  }
+  // Untagged PCM is at its original speed when Sync is first enabled.
+  // Retain that reference across OFF/ON, just as with a file tempo tag.
+  bool bindSyncTempo(uint32_t bpm) {
+    if (!awaitsSyncTempo() || !bpm) { return false; }
+    while (bpm < 2000) { bpm *= 2; }
+    while (bpm > 48000) { bpm = bpm / 2 + bpm % 2; }
+    source_bpm_x100 = (uint16_t)bpm;
+    return true;
   }
   bool beatSyncAvailable(void) const { return source_bpm_x100 != 0 && !isChopSlice(); }
   uint16_t playbackTempoQ8(uint32_t transport_bpm_x100) const {

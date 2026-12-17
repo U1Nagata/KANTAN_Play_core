@@ -990,7 +990,7 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
     hasArp ? el('small',{},'Import timing, note length and velocity only. Play the pitches on the pads. Preview plays drums and bass only.') : null,
     hasRange ? [el('label',{class:'kit-name'},'Start Bar',startBar),
       el('label',{class:'kit-name'},'Bars',bars),
-      el('small',{},'Up to 48 seconds. Choose a range with a constant tempo.')] : null,
+      el('small',{},'2 or 4 bars recommended. Choose up to 20 seconds at a constant tempo.')] : null,
     el('p',{},PREVIEW || state.midiBassPattern === true
       ? 'This replaces the current Beat. A selected Bass track becomes the Bass pattern. Recorded performances are kept.'
       : 'This replaces the current Beat and clears the current section’s recorded loop.'),

@@ -62,14 +62,17 @@ assert "slot.choke_enabled = !slot.choke_enabled;" in root_actions.split("case 8
 timing_handler = handler.split("if (edit_timing_page)", 1)[1].split("if (chop_edit_control_locked", 1)[0]
 assert "mark_edit_beat_anchor_from_preview()" in timing_handler
 assert "edit_param = 14;" in timing_handler
-assert "number != 7 || !slot.beatSyncAvailable()" in timing_handler
+assert "number != 7 || slot.isChopSlice()" in timing_handler
 assert "slot.beat_sync_enabled = !slot.beat_sync_enabled;" in timing_handler
-assert "sync_locked = edit_timing_page && number == 7 && !edited.beatSyncAvailable()" in draw
+assert "sync_locked = edit_timing_page && number == 7 && edited.isChopSlice()" in draw
 assert '"Beat Point", "BEAT SYNC"' in APP
-assert "bool beat_sync_enabled = true;" in POOL
+assert "bool beat_sync_enabled = false;" in POOL
 assert "if (beat_sync_enabled && beatSyncAvailable() && transport_bpm_x100)" in POOL
 assert 'object["beatSyncEnabled"] = slot.beat_sync_enabled;' in APP
-assert 'slot.beat_sync_enabled = object["beatSyncEnabled"] | true;' in APP
+assert 'slot.beat_sync_enabled = object["beatSyncEnabled"] | (slot.source_bpm_x100 != 0);' in APP
+assert "slot.bindSyncTempo(transport_bpm_x100())" in timing_handler
+assert APP.count("setSourceTempo(read_source_tempo(data, size))") == 2
+assert "slot.setSourceTempo(source.bpm_x100)" in APP
 assert "edit_param_slice_start" in timing_handler and "edit_param_slice_end" in timing_handler
 assert "draw_edit_detail_wave(c, slot)" in APP
 assert "preview_chop_edit_edge();" in APP

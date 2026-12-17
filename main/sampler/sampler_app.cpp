@@ -381,6 +381,7 @@ struct parsed_beat_pattern_t {
   bool skipped_notes = false;
   bool bass_overflow = false;
   bool drum_overflow = false;
+  bool too_long = false;
   std::vector<beat_pattern_event_t> events;
   std::vector<bass_note_t> bass_notes, melody_notes, chord_notes;
   size_t synth_count() const { return bass_notes.size() + melody_notes.size() + chord_notes.size(); }
@@ -1009,6 +1010,7 @@ static performance_page_t edit_source_page = performance_page_t::sample;
 static constexpr uint8_t edit_param_volume = 2;
 static uint8_t edit_param = edit_param_volume;  // 0=Start ... 13=Tune, 14=Beat Anchor
 static constexpr uint8_t edit_param_beat_sync = 15;
+static bool pending_sample_sync = false;
 static constexpr uint8_t edit_param_slice_start = 16;
 static constexpr uint8_t edit_param_slice_end = 17;
 static bool edit_synth_page = false;
@@ -2578,8 +2580,8 @@ static constexpr const uint32_t external_probe_frames = recording_external_sampl
 static constexpr const uint32_t loop_default_length_ms = 4000;  // 未確定時の表示用
 static constexpr const uint32_t loop_min_length_ms = 250;
 static constexpr const uint32_t audio_beat_max_sec = 20;
-static constexpr const uint32_t pattern_beat_max_sec = 8;
-static constexpr uint32_t midi_beat_max_ms = 48000;
+// Per source cycle, before Repeat or subsequent tempo changes.
+static constexpr uint32_t pattern_beat_max_ms = 20000;
 static constexpr const size_t audio_beat_max_wav_file_size =
   (size_t)sampler_audio_t::sample_rate * 2 /* stereo */ * sizeof(float) * audio_beat_max_sec + 65536;
 static constexpr const uint32_t loop_quantize_step_options[] = { 8, 16, 32, 64, 128 };
@@ -2924,7 +2926,7 @@ static uint32_t edit_pad_background(int pad)
 {
   const uint8_t number = pad_display_number((uint8_t)pad);
   const auto& edited = edit_sample_slot_const();
-  if (edit_timing_page && number == 7 && !edited.beatSyncAvailable()) { return 0x18181Eu; }
+  if (edit_timing_page && number == 7 && edited.isChopSlice()) { return 0x18181Eu; }
   if (!edit_timing_page && chop_edit_control_locked(edited, number, edit_synth_page, edit_chop_page)) {
     // Choke remains visibly enabled because Chop timing always requires it.
     if (!edit_synth_page && !edit_chop_page && number == 8) {
@@ -3896,7 +3898,8 @@ static uint32_t loop_display_length_ms(uint32_t now)
   if (loop_playing && loop_record_enabled && !loop_length_fixed) {
     uint32_t elapsed = now - loop_start_msec;
     if (elapsed < loop_min_length_ms) { elapsed = loop_min_length_ms; }
-    return elapsed;
+    return beat_format == beat_format_t::pattern
+      ? std::min(elapsed, pattern_beat_max_ms) : elapsed;
   }
   return loop_length_fixed ? loop_length_msec : loop_default_length_ms;
 }
@@ -3949,7 +3952,9 @@ static uint32_t loop_record_pos_ms(uint32_t now)
 {
   if (loop_playing && loop_record_enabled && !loop_length_fixed) {
     if ((int32_t)(now - loop_capture_zero_until_msec) < 0) { return 0; }
-    return now - loop_start_msec;
+    const uint32_t elapsed = now - loop_start_msec;
+    return beat_format == beat_format_t::pattern
+      ? std::min<uint32_t>(elapsed, pattern_beat_max_ms - 1) : elapsed;
   }
   return loop_pos_ms(now);
 }
@@ -6758,11 +6763,18 @@ static bool draw_edit_detail_wave(M5Canvas& canvas, const sample_slot_t& slot)
     }
   } else if (!slot.isChopSlice()) {
     if (slot.beatSyncAvailable()) {
-      const char* state = stretch_ready(slot, transport_bpm_x100()) ? "LOCK"
-                        : slot.beat_sync_enabled ? "ON" : "OFF";
+      const char* state = !slot.beat_sync_enabled ? "OFF"
+                        : stretch_ready(slot, transport_bpm_x100()) ? "LOCK" : "ON";
       snprintf(title, sizeof(title), "Beat Sync %s  %.2f BPM", state, slot.source_bpm_x100 / 100.0);
     } else {
-      snprintf(title, sizeof(title), "Beat Sync  NO BPM");
+      const uint32_t bpm = transport_bpm_x100();
+      if (slot.awaitsSyncTempo()) {
+        snprintf(title, sizeof(title), "Beat Sync ON  /  WAIT BPM");
+      } else if (bpm) {
+        snprintf(title, sizeof(title), "Sync OFF  /  Use %.2f BPM", bpm / 100.0);
+      } else {
+        snprintf(title, sizeof(title), "Beat Sync OFF");
+      }
     }
   } else {
     snprintf(title, sizeof(title), "Slice %u / %u", slot.chop_slice_index + 1u, (unsigned)slot.chop_slice_count);
@@ -6953,7 +6965,7 @@ static void draw_wave(void) {
                     : edit_param == 11 ? button_orange : edit_param == 12 ? 0x70B8FFu
                     : edit_param == 13 ? 0xC090FFu
                     : edit_param == edit_param_beat_sync
-                      ? (slot.beatSyncAvailable() ? 0x50C8D8u : 0x808088u) : 0xE8C040u;
+                      ? (slot.isChopSlice() ? 0x808088u : 0x50C8D8u) : 0xE8C040u;
     char value[24];
     if (edit_param == 0) {
       snprintf(value, sizeof(value), "%.2fs", slot.sample_rate ? (float)slot.playStart() / slot.sample_rate : 0.0f);
@@ -6999,7 +7011,7 @@ static void draw_wave(void) {
       if (slot.beatSyncAvailable()) {
         snprintf(value, sizeof(value), "%.2f BPM", slot.source_bpm_x100 / 100.0);
       } else {
-        snprintf(value, sizeof(value), "NO BPM");
+        snprintf(value, sizeof(value), "%s", slot.awaitsSyncTempo() ? "WAIT BPM" : "OFF");
       }
     } else if (edit_param == 11) {
       snprintf(value, sizeof(value), "%s", slot.choke_enabled ? "ON" : "OFF");
@@ -7788,7 +7800,7 @@ static void draw_pad_content(m5gfx::LovyanGFX& d, int pad, int origin_x = 0, int
     bool synth_assignment = false;
     bool focused = false;
     bool trash = false;
-    const bool sync_locked = edit_timing_page && number == 7 && !edited.beatSyncAvailable();
+    const bool sync_locked = edit_timing_page && number == 7 && edited.isChopSlice();
     const bool edge_locked = edit_timing_page && edited.isChopSlice() && (number == 9 || number == 10)
                           && !chop_edge_editable((uint8_t)edit_pad, number == 9);
     if (edit_timing_page) {
@@ -15850,7 +15862,9 @@ static void select_background_wav(void)
     if (!parse_midi_beat_file(pending_beat_path, &pattern, 0, pending_midi_beat_notes,
                              &has_channel_10)) {
       pending_beat_source = pending_beat_source_t::none;
-      show_status_message("Bad MIDI pattern", 1600, true);
+      show_status_message(pattern.too_long
+        ? (sampler_menu_is_japanese() ? "パターンは20秒まで" : "Pattern max 20 sec")
+        : "Bad MIDI pattern", 2000, true);
       return;
     }
     pending_midi_beat_file_cursor = menu_cursor;
@@ -20164,6 +20178,19 @@ static bool fit_chop_groups_to_beat(bool show_wait)
 static void service_sample_stretch(uint32_t now)
 {
   if (tap_tempo_active || tempo_scope_pending || tempo_lock.active()) { return; }
+  // A first free recording may establish the tempo while playback is
+  // running. Bind only metadata here, before the idle-only render checks.
+  if (pending_sample_sync && !processing_screen_visible && !ui_surface_exclusive) {
+    const uint32_t first_bpm = transport_bpm_x100();
+    if (first_bpm) {
+      pending_sample_sync = false;
+      for (auto& slot : sampler_pool_t::slot) {
+        if (!slot.isValid() || !slot.bindSyncTempo(first_bpm)) { continue; }
+        session_state_save_pending = true;
+        if (edit_timing_page) { request_wave_draw(); }
+      }
+    }
+  }
   static uint32_t next_check = 0;
   static uint32_t previous_bpm = 0;
   if (edit_pad < 0) { pitch_preview = pitch_preview_t::idle; }
@@ -23610,7 +23637,7 @@ static void handle_edit_function_pad(int pad)
     const bool edge_button = number == 9 || number == 10;
     if (edge_button) {
       if (!chop_edge_editable((uint8_t)edit_pad, number == 9)) { return; }
-    } else if (number != 3 && (number != 7 || !slot.beatSyncAvailable())) { return; }
+    } else if (number != 3 && (number != 7 || slot.isChopSlice())) { return; }
     if (loop_playing) {
       show_edit_notice(edit_notice_t::stop_loop_to_edit_sample, edit_notice_duration_msec);
       return;
@@ -23633,7 +23660,11 @@ static void handle_edit_function_pad(int pad)
     } else {
       stop_edit_preview_if_playing();
       slot.beat_sync_enabled = !slot.beat_sync_enabled;
-      if (slot.beat_sync_enabled) { stretch_preferred_pad = edit_pad; }
+      if (slot.beat_sync_enabled) {
+        slot.bindSyncTempo(transport_bpm_x100());
+        if (slot.awaitsSyncTempo()) { pending_sample_sync = true; }
+        stretch_preferred_pad = edit_pad;
+      }
       edit_param = edit_param_beat_sync;
     }
     invalidate_sample_pad_grid_cache((uint8_t)edit_pad);
@@ -26322,6 +26353,16 @@ static void loop_finish_length_capture(uint32_t now)
   clear_synth_runtime();
   sampler_audio_t::stopAll();
   clear_sample_grid_loops();
+}
+
+// Keep finalization on the input/UI task, just like pressing END.
+static void service_pattern_capture_limit(uint32_t now)
+{
+  if (beat_format != beat_format_t::pattern || !loop_playing || !loop_record_enabled
+   || loop_length_fixed || (int32_t)(now - loop_start_msec) < (int32_t)pattern_beat_max_ms) { return; }
+  loop_finish_length_capture(now);
+  request_wave_draw();
+  request_all_fn_draw();
 }
 
 static void loop_handle_top_button(void)
@@ -32059,7 +32100,7 @@ static bool load_audio_memory_to_pad(uint8_t pad, const char* source_path, const
         : sampler_pool_t::loadPcmOwned(pad, display_name ? display_name : "", pcm,
                                        frames, sampler_audio_t::sample_rate));
     if (!ok && pcm) { free(pcm); }
-    if (ok && !beat_target) { sampler_pool_t::slot[pad].source_bpm_x100 = read_source_tempo(data, size); }
+    if (ok && !beat_target) { sampler_pool_t::slot[pad].setSourceTempo(read_source_tempo(data, size)); }
     sampler_pool_t::setProgressCallback(nullptr);
     return ok;
   }
@@ -32068,7 +32109,7 @@ static bool load_audio_memory_to_pad(uint8_t pad, const char* source_path, const
     : beat_target
     ? beat_pool_t::loadWav(pad, display_name ? display_name : "", data, size)
     : sampler_pool_t::loadWav(pad, display_name ? display_name : "", data, size);
-  if (ok && !beat_target && !ktsynth) { sampler_pool_t::slot[pad].source_bpm_x100 = read_source_tempo(data, size); }
+  if (ok && !beat_target && !ktsynth) { sampler_pool_t::slot[pad].setSourceTempo(read_source_tempo(data, size)); }
   sampler_pool_t::setProgressCallback(nullptr);
   return ok;
 }
@@ -33048,8 +33089,7 @@ static bool start_new_pattern_beat(void)
   beat_tempo_reference_bpm_x2 = 0;
   beat_tempo_reference_base_length_msec = 0;
   audio_beat.loop_repeats = 1;
-  // No duration is imposed. The first live Beat hit starts capture and Fn1
-  // fixes the loop end, exactly like recording without an Audio Beat.
+  // First hit starts capture. END or the 20-second limit fixes one cycle.
   loop_length_fixed = false;
   loop_length_msec = loop_default_length_ms;
   loop_record_enabled = true;
@@ -34151,10 +34191,13 @@ static bool parse_midi_beat_data(const uint8_t* data, size_t file_size, parsed_b
     if (window_start > max_tick || window_end > UINT32_MAX) { return false; }
   }
   const uint64_t loop_ticks = window_end - window_start;
-  const uint64_t duration_ms = loop_ticks * tempo_us / ((uint64_t)division * 1000u);
-  if (selection.bars && duration_ms > midi_beat_max_ms) { return false; }
-  pattern->length_ms = (uint32_t)std::clamp<uint64_t>(duration_ms, loop_min_length_ms,
-    selection.bars ? midi_beat_max_ms : pattern_beat_max_sec * 1000u);
+  // Reject an overlong selection instead of compressing every event into
+  // the limit. Compare before rounding so even fractional excess is caught.
+  const uint64_t duration = loop_ticks * tempo_us;
+  const uint64_t units_per_ms = (uint64_t)division * 1000u;
+  pattern->too_long = duration > pattern_beat_max_ms * units_per_ms;
+  if (pattern->too_long) { return false; }
+  pattern->length_ms = std::max<uint32_t>(duration / units_per_ms, loop_min_length_ms);
   pattern->bpm_x2 = (uint16_t)std::clamp<uint32_t>(
     (120000000u + tempo_us / 2u) / std::max<uint32_t>(1, tempo_us), 40u, 480u);
   pattern->events.clear();
@@ -34354,7 +34397,7 @@ static bool load_midi_beat_file(const char* path, const char* display_name,
 static bool play_menu_pattern_preview(const char* source, uint8_t start_note,
                                       int bass_channel, bool web, const midi_beat_selection_t& selection)
 {
-  static constexpr uint32_t preview_max_ms = 8000;
+  static constexpr uint32_t high_rate_preview_ms = 8000;
   if (!source || !source[0]) { return false; }
 
   parsed_beat_pattern_t pattern;
@@ -34372,10 +34415,9 @@ static bool play_menu_pattern_preview(const char* source, uint8_t start_note,
   if (!web) { stop_all_audio(false); }
   if (selection.bars && (pattern.drum_overflow || pattern.bass_overflow ||
       pattern.event_count() > loop_event_max)) { return false; }
-  const uint32_t duration_ms = selection.bars ? pattern.length_ms
-    : std::min<uint32_t>(pattern.length_ms, preview_max_ms);
-  // Keep the preview buffer bounded even when a slow MIDI spans 48 seconds.
-  const uint32_t preview_rate = duration_ms <= preview_max_ms ? 32000 : 16000;
+  const uint32_t duration_ms = pattern.length_ms;
+  // Preview the full cycle at a lower rate for long patterns.
+  const uint32_t preview_rate = duration_ms <= high_rate_preview_ms ? 32000 : 16000;
   const uint32_t output_frames = std::max<uint32_t>(16,
     (uint32_t)(((uint64_t)duration_ms * preview_rate) / 1000u));
   int16_t* output = (int16_t*)audio_pcm_alloc((size_t)output_frames * sizeof(int16_t));
@@ -34535,7 +34577,7 @@ static void apply_builtin_sample_preset_to_slot(sample_slot_t& slot,
   const auto frame_at_ms = [&slot](uint32_t ms) {
     return (uint32_t)(((uint64_t)slot.sample_rate * ms) / 1000u);
   };
-  slot.source_bpm_x100 = source.bpm_x100;
+  slot.setSourceTempo(source.bpm_x100);
   if (source.beat_anchor_ms >= 0) {
     const uint32_t anchor = frame_at_ms((uint16_t)source.beat_anchor_ms);
     slot.beat_anchor_enabled = anchor < slot.frames;
@@ -35650,8 +35692,8 @@ static bool make_kit_asset_directory(kp::storage_base_t& storage, const char* ki
 
 static void save_chop_metadata(JsonObject object, const sample_slot_t& slot)
 {
-  if (slot.source_bpm_x100) {
-    object["sourceBpmX100"] = slot.source_bpm_x100;
+  if (slot.source_bpm_x100) { object["sourceBpmX100"] = slot.source_bpm_x100; }
+  if (slot.source_bpm_x100 || slot.awaitsSyncTempo()) {
     object["beatSyncEnabled"] = slot.beat_sync_enabled;
   }
   if (!slot.isChopSlice()) { return; }
@@ -35668,7 +35710,7 @@ static void load_chop_metadata(JsonObjectConst object, sample_slot_t& slot)
 {
   const uint16_t bpm = object["sourceBpmX100"] | slot.source_bpm_x100;
   slot.source_bpm_x100 = bpm >= 2000 && bpm <= 48000 ? bpm : 0;
-  slot.beat_sync_enabled = object["beatSyncEnabled"] | true;
+  slot.beat_sync_enabled = object["beatSyncEnabled"] | (slot.source_bpm_x100 != 0);
   slot.chop_group_id = object["chopGroup"] | 0u;
   slot.chop_slice_index = object["chopIndex"] | 0u;
   slot.chop_slice_count = object["chopCount"] | 0u;
@@ -35691,6 +35733,7 @@ static void load_chop_metadata(JsonObjectConst object, sample_slot_t& slot)
     // Chop group. Older projects may have persisted this as false.
     slot.choke_enabled = true;
   }
+  if (slot.awaitsSyncTempo()) { pending_sample_sync = true; }
 }
 
 static bool save_json_document(kp::storage_base_t& storage, const char* path,
@@ -38169,7 +38212,7 @@ static void service_sampler_web_command(void)
       }
       save_resume_kit();
     } else {
-      sampler_web_beat_load_error = "Could not load Beat. Check the MIDI mapping, file and pattern length.";
+      sampler_web_beat_load_error = "Could not load Beat. Check the file, MIDI mapping and length (max 20 seconds).";
     }
     return;
   }
@@ -38882,6 +38925,7 @@ static void update(void)
 #endif
 
   service_sampler_cpu_clock(msec);
+  service_pattern_capture_limit(msec);
   if (sample_mix_prompt.active() || source_save_active()) { return; }
   if (tempo_lock.active()) {
     service_tempo_pitch_lock(msec);

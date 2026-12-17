@@ -29,8 +29,8 @@ test('MIDI mapping, Bass, Melody/Chord rhythm import, migration and Clear Rec', 
 #include <string>
 constexpr uint8_t beat_velocity_default = 110;
 constexpr size_t loop_event_max = 512;
-constexpr uint32_t loop_min_length_ms = 10, pattern_beat_max_sec = 8;
-constexpr uint32_t midi_beat_max_ms = 48000;
+constexpr uint32_t loop_min_length_ms = 250;
+${source.match(/static constexpr uint32_t pattern_beat_max_ms = \d+;/)[0]}
 constexpr uint8_t beat_midi_note_map[] = {36,40,37,39,41,43,45,42,70,49,51,46};
 namespace def::pad { constexpr uint8_t pad_count = 12; }
 namespace kp {
@@ -229,6 +229,15 @@ void track(std::initializer_list<uint8_t> data) {
   kp::file.insert(kp::file.end(), {'M','T','r','k',0,0,0,(uint8_t)data.size()});
   kp::file.insert(kp::file.end(), data);
 }
+uint32_t loop_capture_zero_until_msec = 0;
+${functionBody('static uint32_t loop_display_length_ms(uint32_t now)')}
+${functionBody('static uint32_t loop_record_pos_ms(uint32_t now)')}
+void request_all_fn_draw() {}
+void loop_finish_length_capture(uint32_t now) {
+  loop_length_msec = loop_display_length_ms(now);
+  loop_length_fixed = true;
+}
+${functionBody('static void service_pattern_capture_limit(uint32_t now)')}
 int main() {
   kp::file = {'M','T','h','d',0,0,0,6,0,1,0,3,0,96};
   track({0,0x99,38,110,96,0x99,41,90,96,0x99,61,99,96,0xff,0x2f,0});
@@ -476,6 +485,40 @@ int main() {
   assert(load_midi_beat_file("test", "Bar range", 36, nullptr, 1, 3, selection));
   assert(loop_length_msec == 12000 && audio_beat.loop_repeats == 1);
   assert(std::count_if(loop_events.begin(), loop_events.end(), is_bass_pattern_event) == 2);
+  // A four-bar source at 48 BPM is exactly 20 s. Both import paths
+  // must retain the length and reject excess without replacing the loop.
+  kp::file = {'M','T','h','d',0,0,0,6,0,0,0,1,0,96};
+  track({0,0xff,0x51,3,0x13,0x12,0xd0,0,0x99,36,100,0x8c,0,0xff,0x2f,0});
+  midi_beat_selection_t window{};
+  window.bars = 4;
+  assert(parse_midi_beat_file("test", &pattern, 36, nullptr, nullptr, -2, {}));
+  assert(!pattern.too_long && pattern.length_ms == 20000);
+  assert(load_midi_beat_file("test", "20s", 36, nullptr, -2, 0, window));
+  set_beat_repeat(4);
+  assert(loop_length_msec == 80000);
+  ++kp::file[28]; // 1 extra microsecond per quarter
+  assert(!parse_midi_beat_file("test", &pattern, 36, nullptr, nullptr, -2, {}));
+  assert(pattern.too_long);
+  assert(!load_midi_beat_file("test", "Over", 36, nullptr, -2, 0, window));
+  assert(loop_length_msec == 80000);
+  window.bars = 2;
+  assert(parse_midi_beat_file("test", &pattern, 36, nullptr, nullptr, -2, window));
+  assert(!pattern.too_long && pattern.length_ms == 10000);
+  loop_start_msec = 100;
+  loop_playing = loop_record_enabled = true;
+  loop_length_fixed = false;
+  service_pattern_capture_limit(20099);
+  assert(!loop_length_fixed && loop_record_pos_ms(20101) == 19999);
+  service_pattern_capture_limit(20104);
+  assert(loop_length_fixed && loop_length_msec == 20000);
+  loop_length_msec = 80000;
+  service_pattern_capture_limit(90000);
+  assert(loop_length_msec == 80000);
+  loop_length_fixed = false;
+  beat_format = beat_format_t::none;
+  service_pattern_capture_limit(30100);
+  assert(!loop_length_fixed && loop_display_length_ms(30100) == 30000);
+
 }`;
   const dir = mkdtempSync(join(tmpdir(), 'midi-beat-test-'));
   try {
