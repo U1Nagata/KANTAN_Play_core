@@ -619,9 +619,11 @@ Fn:
 
 - Pad 1 `Chop`: Chopページを開く
 - Pad 2 `Synth`: Attackを残し、波形途中をSustain LoopしてReleaseさせる音作りページへ移動
-- Pad 3 `Time`: Beat Point、Beat Sync、Chop Sliceの境界を編集するページを開く。Pad 1〜3には、各ページを開けるときだけラベル右下に二重矢印を表示する
+- Pad 3 `Time`: Beat Point、再生速度、Beat Sync、Chop Sliceの境界を編集するページを開く。Pad 1〜3には、各ページを開けるときだけラベル右下に二重矢印を表示する
+  - TimeのPad 5（50%）で半速、Pad 6（200%）で倍速にする。選択中のPadを再度押すと100%に戻る。Fn1で試聴できる。変換用の空き容量が足りない場合は「NO MEM」を表示して変更前の設定を維持する
+  - 倍率はSync OFFでは原速、ONではテンポ追従後の速度を基準に適用する。Chopの場合はグループの追従速度を基準に選択したSliceだけに適用する。元音源とBeat Pointの保存位置を保ち、Pitchで指定した音程を維持する。倍率はキットとプロジェクトの各Padに `speedPercent` として保存し、省略時は100%とする
   - TimeのPad 7（Sync）で通常サンプルのテンポ追従を切り替える。BPM付きは初期ON、BPMなしの音源・本体録音は初期OFF。Chop Sliceはグループで追従するため個別切り替え不可
-  - 元BPMがない場合、初回ON時のテンポを基準にする。テンポ未確定時はWAIT BPMと表示し、最初に確定したテンポを採用する。OFFで元の速さに戻り、再度ONにすると同じ基準を使用する。基準BPMと設定はキット・プロジェクトに保存する
+  - 元BPMがない場合、初回ON時のテンポを基準にする。テンポ未確定時はWAIT BPMと表示し、最初に確定したテンポを採用する。OFFでテンポ追従だけを解除し、再度ONにすると同じ基準を使用する。基準BPMと設定はキット・プロジェクトに保存する
 - Pad 4（ゴミ箱アイコン）: 2回押して削除し、EDIT終了
 - Pad 5 `Hold`: 1回目は選択のみ。選択中にENC2を正方向へ回すとOn、逆方向へ回すとOff。同じPadをもう一度押してもOn/Offを切り替えられる
 - Pad 6 `Rep`: Repeat方式を選択。`None / Whole Sample / 8 / 4 / 2 / 1 / 0.5`。Whole SampleはBeatやNote Gridに同期せず、編集済みのStart/End範囲をオーディオボイス内で連続再生する
@@ -835,10 +837,17 @@ Loop再生中に別モードへ移動しても再生は継続します。停止�
 - Project／Resumeには `bendUp / bendDown / bendCenter` のイベント名で保存する。旧Projectの `on / off` イベントとの互換性を維持する
 - RangeはProject／Resumeの`synth.melody.pitchBendRange`と`synth.bass.pitchBendRange`へ保存する。項目のない旧データは`1 Semitone`として読み込む
 
+#### Sectionごとのミキサー
+
+- MIXERの見出しに現在のSection番号を表示する。Beat、Sample、Bass、Melody、Chord、Musicのミキサー音量とミュートをSectionごとに保持し、停止しても維持する。各パート設定の音量はProject共通。
+- セクションの追加時はDuplicate、Blankともに現在のミックスを引き継ぐ。再生中に予約したSectionはループ終端で切り替え、先頭イベントの発音前にミックスを反映する。
+- Pad 9〜12はProject共通のMIX A〜D。420ms未満で離すと即座に現在のSectionへコピーし、420ms以上で離すと現在のミックスを保存する。選択中の文字を点灯し、音量やミュートの変更で解除する。MIXを再保存しても、以前に呼び出した他のSectionの音量・ミュートは変えない。
+- Pad 8は固定の2行表示「APPLY / S1-S4」。Sectionが1つのときはグレーアウトし、2つ以上のときは420ms以上長押しして離すと現在のミックスを全既存Sectionにコピーする。操作中にSectionが切り替わった場合は長押しを取り消す。
+
 Project／Resume永続化:
 
 - Project形式v11は`loop.activeSection`と最大4件の`loop.sections[]`を保存する。各要素は`timing`（`lengthMs` / `lengthFixed` / `beatRepeat` / `swingAmount`）、`pattern`メタデータ、`events[]`を持ち、イベントのPerformance Partは`part`キーへ保存する
-- Project直下のLoop長／Swingは旧データ互換と初期値として残し、各Sectionの実値は`sections[].timing`を優先する。Quantize/Grid、Audio Beat `background`、Synth/Key、FX/Mixer、MusicはProject共有で1回だけ保存する
+- Project直下のLoop長／Swingは旧データ互換と初期値として残し、各Sectionの実値は`sections[].timing`を優先する。Quantize/Grid、Audio Beat `background`、Synth/Key、FX、MusicはProject共有で1回だけ保存する。各Sectionのミックスを `loop.sections[].mixer` に保存し、旧データではProject直下の `mixer` を初期値に使う。直下には互換用の現在のミックスと共通の `scenes` を保存する
 - v10の`loop.events[]`とイベント内`page`キーは旧Performance Part表現として読み、S1へ移行する。各Sectionは読込時も512イベントで打ち切る
 - 最大4 SectionのオブジェクトJSONを安全に読むためProject／Resume JSON上限は512KiBとする
 

@@ -67,7 +67,12 @@ assert "slot.beat_sync_enabled = !slot.beat_sync_enabled;" in timing_handler
 assert "sync_locked = edit_timing_page && number == 7 && edited.isChopSlice()" in draw
 assert '"Beat Point", "BEAT SYNC"' in APP
 assert "bool beat_sync_enabled = false;" in POOL
-assert "if (beat_sync_enabled && beatSyncAvailable() && transport_bpm_x100)" in POOL
+assert "closest(beat_sync_enabled ? bpm : 0, source_bpm_x100)" in POOL
+assert 'number == 5 ? "50%" : "200%"' in draw
+assert "speed == old_speed ? 100 : speed" in timing_handler
+assert "slot.speed_percent = old_speed;" in timing_handler
+assert 'object["speedPercent"] = slot.speed_percent;' in APP
+assert 'object["speedPercent"] | 100' in APP
 assert 'object["beatSyncEnabled"] = slot.beat_sync_enabled;' in APP
 assert 'slot.beat_sync_enabled = object["beatSyncEnabled"] | (slot.source_bpm_x100 != 0);' in APP
 assert "slot.bindSyncTempo(transport_bpm_x100())" in timing_handler

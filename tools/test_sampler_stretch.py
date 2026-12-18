@@ -42,7 +42,7 @@ bool sampler_cpu_has_active_voice() { return active_voice; }
 struct sampler_music_player_t { static bool isPlaying() { return false; } };
 int screens, closes;
 void menu_close() { ++closes; }
-void stop_all_audio(bool reset) { assert(!reset); loop_playing = false; }
+void stop_all_audio() { loop_playing = false; }
 void wait_ui_dirty_transfers() {}
 void draw_wait_screen_frame(bool& drawn, uint8_t&, const char*, const char*, unsigned) {
   if (!drawn) { ++screens; drawn = true; }
@@ -154,6 +154,39 @@ int main() {
   asset.references = 1;
   slot.asset = &asset;
   slot.sample_rate = 48000;
+  // Speed is independent of BPM metadata, folding, and the voice Pitch.
+  available = 1024 * 1024;
+  for (unsigned source : {0u, 12000u}) {
+    slot.setSourceTempo(source);
+    for (bool sync : {false, true}) {
+      slot.beat_sync_enabled = sync;
+      for (unsigned speed : {50u, 200u}) {
+        slot.speed_percent = speed;
+        assert(reserve_time_render(slot,bpm));
+        assert(finish_pad_render(slot,bpm));
+        const auto view = sample_playback_view(slot);
+        const double rate = (source && sync ? 130.0 / 120.0 : 1.0) * speed / 100;
+        assert(std::abs(view.frames - slot.frames / rate) < 1);
+        assert(view.pitch == 256 && std::abs(sample_playback_pitch(slot) - rate * 256) <= .5);
+        assert(std::abs(view.offset(12000) - 12000 / rate) < 1);
+        assert(stretch_target_frames(slot,6500)==view.frames);
+        unsigned cycles = 0;
+        for (unsigned i=1; i<view.frames; ++i)
+          if(view.pcm[i-1]<=0 && view.pcm[i]>0) ++cycles;
+        assert(std::abs(48000.0 * cycles / view.frames - 440) < 2);
+      }
+    }
+  }
+  const auto previous = asset.stretched;
+  available = 0;
+  slot.speed_percent = 50;
+  assert(!reserve_time_render(slot,bpm) && asset.stretched == previous);
+  slot.speed_percent = 200;
+  assert(stretch_ready(slot,bpm) && pcm==original);
+  slot.speed_percent = 100;
+  slot.setSourceTempo(0);
+  retire_stale_stretches(bpm,false);
+  assert(!asset.stretched);
   // New recordings and files without tempo tags start unsynced.
   assert(!slot.beat_sync_enabled && !stretch_target_frames(slot, 13000));
   slot.setSourceTempo(0);
@@ -570,6 +603,20 @@ int main() {
     if(clipped.pcm[i-1]<=0 && clipped.pcm[i]>0) ++waves;
   assert(std::abs(waves*48000.0/clipped.frames - 440)<1);
   assert(pcm==original);
+  // An individual speed edit keeps adjacent slices on the shared cache.
+  for (unsigned speed : {50u,200u}) {
+    third.speed_percent = speed;
+    assert(reserve_time_render(third,bpm) && finish_pad_render(third,bpm));
+    const auto scaled = sample_playback_view(third);
+    assert(asset.stretched == cache && sample_playback_view(second).pcm == cache);
+    assert(third.slice_render.pcm == third.pcm && scaled.pitch == 256);
+    assert(std::abs(scaled.frames - clipped.frames * 100.0 / speed) <= 2);
+    assert(std::abs(scaled.offset(1200) - clipped.offset(1200) * 100.0 / speed) <= 2);
+    assert(sample_playback_pitch(third) == (277 * speed + 50) / 100);
+  }
+  third.speed_percent = 100;
+  assert(fit_chop_groups_to_beat(false) && !third.slice_render.stretched);
+  assert(sample_playback_view(third).pcm == clipped.pcm && pcm == original);
   // One edited slice, one neutral neighbour, one shared original.
   third.pitch_q8 = 384;
   third.beat_anchor_enabled = true;
@@ -638,6 +685,19 @@ int main() {
   assert(pcm==original);
   bpm=12000;
   assert(fit_chop_groups_to_beat(true) && !asset.stretched);
+  // A speed and pitch change can cancel the need for a render entirely.
+  third.speed_percent = 200;
+  third.pitch_q8 = 512;
+  assert(reserve_time_render(third,bpm) && stretch_ready(third,bpm));
+  assert(!third.slice_render.stretched && sample_playback_view(third).pitch==512);
+  assert(sample_playback_pitch(third)==512);
+  third.pitch_q8 = 384;
+  assert(reserve_time_render(third,bpm) && finish_pad_render(third,bpm));
+  assert(sample_playback_view(third).frames == third.playFrames()*3/4);
+  assert(sample_playback_view(third).pitch == 384 && sample_playback_pitch(third)==512);
+  assert(sampler_pool_t::clone(3,2) && copy.speed_percent==200 && !copy.slice_render.stretched);
+  free(copy.pcm); copy = {};
+  third.speed_percent = 100;
   // Two different pitches at native tempo still need separate renders.
   second.pitch_q8 = 128;
   third.pitch_q8 = 512;
@@ -669,4 +729,4 @@ with tempfile.TemporaryDirectory() as directory:
     subprocess.run(["c++", "-std=c++17", "-I", str(root), "-x", "c++", "-", "-o", str(binary)],
                    input=source, text=True, check=True)
     subprocess.run([str(binary)], check=True)
-print("PASS: independent slice pitch, copy, offline stretch, shared Chop source, tempo folding, pitch, memory, playback, tempo batches and save confirmation")
+print("PASS: 50/200% speed, independent slice pitch, copy, offline stretch, shared Chop source, tempo folding, pitch, memory, playback, tempo batches and save confirmation")

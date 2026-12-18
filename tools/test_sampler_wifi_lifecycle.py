@@ -55,7 +55,7 @@ def test_sampler_arena() -> None:
     resume = function_body(source, "static void service_performance_ui_arena(")
 
     ordered(suspend, "performance_ui_arena_suspended = true",
-            "clear_menu_preview()", "stop_all_audio(false)",
+            "clear_menu_preview()", "stop_all_audio()",
             "releaseUnusedSynthSustainCacheMemory()")
     assert "loop_events.empty() && loop_events.capacity() != 0" in suspend
     assert "std::vector<loop_event_t>().swap(loop_events)" in suspend

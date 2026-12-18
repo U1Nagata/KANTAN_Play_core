@@ -72,6 +72,7 @@ struct sample_slot_t {
   uint32_t end_frame = 0;    // 0ならサンプル末尾
   uint16_t volume_q8 = 256;  // 256 = 100%
   uint16_t pitch_q8 = 256;   // 256 = 100%, 128 = 50%, 512 = 200%
+  uint8_t speed_percent = 100; // Time, applied after automatic half/double-time matching
   uint8_t base_note = 60;    // C4。外部MIDI Pad音源の基準ノート
   bool base_note_auto = true;
   bool synth_sustain_auto = false;
@@ -116,11 +117,14 @@ struct sample_slot_t {
   // Only the output is owned. pcm/frames identify a borrowed Slice range in
   // the shared source; this cache moves with its Pad and is never serialized.
   mutable sample_asset_t slice_render;
-  bool privateSlicePitch() const { return isChopSlice() && pitch_q8 != 256; }
-  sample_asset_t* renderAsset() const { return privateSlicePitch() ? &slice_render : asset; }
-  uint32_t renderSourceFrames() const { return privateSlicePitch() ? frames : asset->frames; }
+  bool privateRender() const {
+    return isChopSlice() ? (pitch_q8 != 256 || speed_percent != 100)
+                         : (speed_percent != 100 && asset && asset->references > 1);
+  }
+  sample_asset_t* renderAsset() const { return privateRender() ? &slice_render : asset; }
+  uint32_t renderSourceFrames() const { return privateRender() ? frames : asset->frames; }
   bool renderRangeMatches() const {
-    return !privateSlicePitch() || (slice_render.pcm == pcm && slice_render.frames == frames);
+    return !privateRender() || (slice_render.pcm == pcm && slice_render.frames == frames);
   }
   uint16_t source_bpm_x100 = 0;
   bool beat_sync_enabled = false;
@@ -161,13 +165,15 @@ struct sample_slot_t {
     return true;
   }
   bool beatSyncAvailable(void) const { return source_bpm_x100 != 0 && !isChopSlice(); }
-  uint16_t playbackTempoQ8(uint32_t transport_bpm_x100) const {
-    uint32_t tempo = isChopSlice() ? chop_tempo_q8 : 256u;
-    if (beat_sync_enabled && beatSyncAvailable() && transport_bpm_x100) {
-      tempo = sample_tempo_ratio_t::closest(transport_bpm_x100, source_bpm_x100).q8();
-    }
-    return tempo;
+  sample_tempo_ratio_t playbackRatio(uint32_t bpm) const {
+    auto ratio = isChopSlice() ? sample_tempo_ratio_t{chop_tempo_q8, 256u}
+      : sample_tempo_ratio_t::closest(beat_sync_enabled ? bpm : 0, source_bpm_x100);
+    // Folding again after this step would undo the user's explicit choice.
+    if (speed_percent == 50) { ratio.source *= 2; }
+    if (speed_percent == 200) { ratio.target *= 2; }
+    return ratio;
   }
+  uint16_t playbackTempoQ8(uint32_t bpm) const { return playbackRatio(bpm).q8(); }
   uint16_t samplerPlaybackPitchQ8(uint32_t transport_bpm_x100 = 0) const {
     const uint32_t combined = ((uint32_t)pitch_q8 * playbackTempoQ8(transport_bpm_x100) + 128u) >> 8;
     return (uint16_t)(combined < 32u ? 32u : combined > 2048u ? 2048u : combined);

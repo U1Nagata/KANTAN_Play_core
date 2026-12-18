@@ -158,7 +158,7 @@ void release_synth_trigger(performance_page_t, uint8_t, int) {}
 uint8_t loop_section_count = 1;
 int pending_loop_section = -1, pending_loop_section_delete = -1, loop_section_delete_confirm = -1;
 constexpr performance_page_t pattern_parts[] = {performance_page_t::bass,performance_page_t::melody,performance_page_t::chord};
-void stop_all_audio(bool) { loop_playing = false; }
+void stop_all_audio() { loop_playing = false; }
 void request_all_fn_draw();
 ${functionBody('static bool is_backing_pattern(')}
 ${functionBody('static void clear_section_content(')}
