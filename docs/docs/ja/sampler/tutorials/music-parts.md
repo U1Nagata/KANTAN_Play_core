@@ -75,7 +75,7 @@ Bass、Melody、ChordのSOUND画面では、Pad 9の `Sound` から音源を選�
 ## KeyとScaleを変える
 
 1. 下のダイヤルを押してメニューを開きます
-2. `Music` → `Key / Scale`へ進みます
+2. `Music Setting` → `Key / Scale`へ進みます
 3. `Key`で曲の中心音を選びます
 4. `Scale`で使う音の並びを選びます
 

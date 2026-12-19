@@ -26,7 +26,8 @@ Beat統合後の実機確認を、原因を切り分けやすい順番で行う�
 
 - 組み込み `FOUR ON FLOOR / DISCO / POP / ROCK / HOUSE / HIP HOP / BREAK / FUNK / REGGAE` を選べる
 - 各Patternの速度とリズムが明確に異なり、1周の先頭で不自然な間や二重発音がない
-- `New Pattern` はイベントなしで始まり、最初の演奏からLoop長を決められる
+- Pattern Beatで`Loop` → `Clear Loop`を確定後、キットを保って最初の演奏からLoop長を決められる
+- `Beat Setting` → `Pattern` → `Clear Patterns`は伴奏のみ消し、手打ちしたドラムを残す。どちらの確認画面もBackなら変更しない
 - WAV/MP3を選ぶとAudio Beatになり、Pattern音源が解放される
 - MID/MIDIを選ぶとPattern Beatになり、Audio Beatが解放される
 
@@ -63,7 +64,7 @@ Beat統合後の実機確認を、原因を切り分けやすい順番で行う�
 - Locationを切り替えると、選択したDevice PresetまたはSDフォルダーのSampleだけが並ぶ
 - Device PresetとSD上のWAV/MP3を選択中のPadへ割り当てられる
 - SampleのStart / End、Pitch、Volumeなどの編集UIを表示しない
-- Beat / Rec / Projectなど本体の演奏状態を変える設定UIを表示しない
+- Beat PatternのAssignは確認後にパターンを置き換える。Pad AssignmentのAssignは演奏記録を維持する
 - MIDIファイルをアップロードできる
 - 各タブでSDファイルをUpload / Download / Rename / Deleteできる
 

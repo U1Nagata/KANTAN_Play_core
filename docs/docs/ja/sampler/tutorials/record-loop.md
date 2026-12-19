@@ -33,10 +33,10 @@ RECモードでは、パッドを押したタイミングを記録し、同じ�
 
 ## Loop Sectionで曲を展開する
 
-Loop Sectionは、同じ音色やTempoのままRecとパターンビートだけを切り替える曲展開用の区間です。1〜4 Section使えます。
+Loop Sectionは、音色を共有しながら演奏やパターンビートを切り替える曲展開用の区間です。1〜4 Section使えます。
 
-1. 下のダイヤルでメニューを開き、`Rec` → `Add Loop Section`を選びます
-2. 現在の演奏を土台にするなら`Duplicate Current Loop`、パターンビートだけを残して新しく演奏するなら`Add Blank Loop`を選びます
+1. 下のダイヤルでメニューを開き、「演奏ループ」→「ループセクション追加」（`Loop` → `Add Loop Section`）を選びます
+2. 現在の演奏を土台にするなら「現在のループを複製」（`Duplicate Current Loop`）、パターンビートだけを残して新しく演奏するなら「空のループを追加」（`Add Blank Loop`）を選びます
 3. 新しいSectionは現在位置の直後へ追加されます。ENC3でSectionを選び、Recへ音を足す／消すことで別展開を作ります
 
 追加後は`S1 DUPLICATED AS S2`のようにコピー元と追加先が表示されます。停止中はすぐ切り替わります。
@@ -44,7 +44,7 @@ Loop Sectionは、同じ音色やTempoのままRecとパターンビートだけ
 現在Sectionへ戻すと予約を解除できます。ENC2はこれまでどおりPerformance Partを選びます。
 
 `Delete Loop Section`は2回押しで確定します。最低1 Sectionは残り、再生中の削除は次のLoop先頭で実行されます。
-`Clear Rec`は現在Loop Sectionの追加演奏だけを消し、パターンビート本体は残します。
+`Clear Rec`は現在のセクションのビート以外の演奏記録を消します。手打ちしたドラムと伴奏パターンは残ります。[消去する内容の違い](beat-settings.md#new-beat)もご覧ください。
 
 ## 4. 間違えたらUndoする { #undo }
 

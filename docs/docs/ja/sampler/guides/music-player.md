@@ -13,7 +13,7 @@ File Editorの`Music`タブを開き、WAVまたはMP3をUploadします。Music
 ## 2. 曲を読み込む
 
 1. 本体で右側の下のダイヤルを押し、メニューを開きます
-2. `Music` → `Music Track` → `Load Music`へ進みます
+2. `Music Setting` → `Music Track` → `Load Music`へ進みます
 3. 再生したいWAV / MP3を選びます
 4. 読み込みと解析が終わるまで待ちます
 

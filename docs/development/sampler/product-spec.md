@@ -121,19 +121,22 @@ KANTAN Samplerは、DAWを小さくした機械ではなく、音を録り、鳴
 Audio BeatとPattern Beatは排他的で、同時に2レイヤーとして扱いません。新しいBeatを選ぶと、
 必要に応じて既存Recを新しい長さへ追随、現在のTempoを維持、またはRecを消去できます。
 
+ビートの選択は`BEAT`パートの`Beat Setting` → `Select Beat`、または全パート共通の`Music Setting` → `Select Beat`から行います。候補は`Built-in` / `SD Card` / `Sampler Pad`です。
+テンポは`Music Setting` → `Tempo (BPM)` → `Set BPM`、目盛りは`Music Setting` → `Grid / Swing` → `Note Grid`、入力補正は`Loop` → `Quantize`で調整します。
+
 #### Pattern Beat
 
-- 内蔵パターン: Disco / Pop / Rock / House / Hip Hop / Break / Funk / Reggae
-- 内蔵Kit: Acoustic / Dance / Chiptune
+- 内蔵パターン: Four On Floor / Disco / Pop / Rock / House / Hip Hop / Break / Funk / Reggae
+- `Beat Setting` → `Select Kit`で音色セットを選択。Load Beat Kit / Save Beat Kit / Acoustic / Dance / Chiptune。オーディオビートではSelect Kit、Pattern、Pad Labelは非表示。
 - SDからStandard MIDI File（`.mid` / `.midi`）を読み込み可能
 - MIDI読み込みではGM、または半音順（開始ノート24・36・48・60）を選択して試聴可能。一部のノートを取り込めなかった場合は読み込み後に通知
 - BEAT Padには割り当てた音源名の先頭を1行で表示。英字は最大5文字、全角を含む名前は最大3文字。編集画面ではフルネームを表示
 - Pad演奏で新しいPatternを作成可能
 - PatternはNoteごとのVelocity `1〜127`を保持。未指定および本体Pad入力は110、127をAccentとして使用
-- Tap Tempoと0.5 BPM単位の微調整
+- `Set BPM`で4回以上のタップと0.5 BPM単位の微調整
 - Swing: 0 / 25 / 50 / 75 / 100%。100%は3連符相当
-- Half Speed / Double Speed
-- Half Time / Double Time
+- `Tempo Half` / `Tempo Double`
+- `Beat Setting` → `Pattern` → `Pattern Half` / `Pattern Double`
 - Beat Repeat: 1 / 2 / 4
 
 #### Audio Beat
@@ -143,7 +146,7 @@ Audio BeatとPattern Beatは排他的で、同時に2レイヤーとして扱い
 - 最大20秒。読み込み時のBeat Repeat初期値は1回
 - Audio BeatとSampler音源の常駐PCM合計は5MiB以内
 - Beat Repeatを含む長さをRecの基準に使用
-- Half Speed / Double Speedに対応。速度とともに音程も変化
+- `Tempo Half` / `Tempo Double`に対応。速度とともに音程も変化
 - Sampler Padの現在のStart / End / Reverse範囲からBeatを作成可能
 - 音程情報が十分な素材ではKeyを推定し、Bass / Melody / Chordへ反映
 - ドラムのみなど判定が不確かな素材では、現在のKeyを変更しない
@@ -375,16 +378,18 @@ MelodyのFn2を押している間、タッチ面または本体の傾きで演�
 
 Recには1〜4個の`Loop Section`があります。Loop Sectionは従来の`BEAT / SAMPLER / BASS / MELODY / CHORD`
 というPerformance Partとは別の、曲展開用の区間です。各Loop SectionはRecとPattern Beatを持ち、
-Sampleや各パートの音色、Key、Loop長、Tempo/Groove、FX/Mixer、Audio Beat、MusicはProject全体で共有します。
+パターンのループ長、テンポ、Swingはセクションごとに保持します。音色、Key、Audio Beat、MusicはProject全体で共有します。
 
 - 通常演奏中はENC2でPerformance Part、ENC3でLoop Sectionを選択
 - 停止中は即時切替。再生中は次のLoop先頭へ予約し、画面に`S1 > S3`のように表示
 - 予約後に現在Sectionへ戻すと予約解除
-- Recメニューは`Quantize / Clear Rec / Add Loop Section / Delete Loop Section / Save as Beat`
+- `Loop`メニューは`Quantize / Clear Rec / Clear Loop / Add Loop Section / Delete Loop Section / Save as Beat`
 - `Add Loop Section`には、現在Section全体を直後へ複製する`Duplicate Current Loop`と、現在のPattern Beatだけを引き継いでユーザー演奏なしのSectionを直後へ作る`Add Blank Loop`がある
 - 追加時はコピー元と追加先をメッセージで表示する。最大4 Section。再生中は追加先への移動をLoop境界へ予約
 - Deleteは2回押しで確定し、最低1 Sectionを残す。再生中はLoop境界で削除
-- `Clear Rec`は現在Loop Sectionのユーザー演奏だけを消し、Pattern Beat本体は残す
+- `Clear Rec`は現在セクションのビート以外の演奏記録を消す。手打ちしたビートと各伴奏パターンは残す
+- `Beat Setting` → `Pattern` → `Clear Patterns`はBeat / Bass / Melody / Chordの伴奏パターンを消し、手打ちの演奏記録は残す
+- `Loop` → `Clear Loop`は現在のセクションの演奏記録と伴奏を消し、キットは残す。Audio Beatは単一セクションなら解除、複数なら共有音源と長さを維持する。Clear LoopとClear Patternsは対象セクションを確認して実行する
 
 - Beatがある場合はBeatの長さをLoop基準にする
 - BeatもRecも空の場合は、最初の演奏からFn1 `END`までを新しいLoop長にする
@@ -407,7 +412,7 @@ Sampleや各パートの音色、Key、Loop長、Tempo/Groove、FX/Mixer、Audio
 Delete履歴はパートごとに保持し、Sectionを移動した時に破棄します。Fn3を短く押して離すとUndo、
 長押しすると現在パートの記録を全消去します。個別Pad Deleteを行った場合はUndoを実行しません。
 
-`Clear Rec`は現在Loop Sectionの記録シーケンスだけを消し、現在のBeat音源、Pattern Kit、Tempo、Beat Repeatを維持します。
+`Clear Rec`は現在Loop Sectionのビート以外の記録シーケンスだけを消し、現在のBeat音源、Pattern Kit、Tempo、Beat Repeatを維持します。
 
 ## FXモード
 
@@ -503,7 +508,7 @@ Sample KitはBeat、Rec、FX、Mixer、Key / Scaleを置き換えません。音
 
 - Sampler波形と編集設定
 - Beat形式、AudioまたはPattern音源
-- 最大4個のLoop Section、各SectionのRec／Pattern Beat、選択中Section、共有Loop長
+- 最大4個のLoop Section、各SectionのRec／Pattern Beat、選択中Section、各SectionのLoop長
 - Key / Scale / Fine Tuning
 - Bass / Melody / Chordの音源、Octave、Volume
 - FX値とTarget

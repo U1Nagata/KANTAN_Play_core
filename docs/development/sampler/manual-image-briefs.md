@@ -23,7 +23,7 @@
 | `EDIT-01` | Sampleを編集する | Edit全画面。波形、Start、End、Vol、Pitch、Fn1 / Fn2 / Fn3が読める |
 | `EDIT-02` | Sampleを編集する | 波形上のStart / End境界と、選択中の境界 |
 | `FILE-01` | File Editor | Sampleタブ。Assignment target、Location、Play、Assignが同時に見える |
-| `BEAT-01` | Beatを選ぶ | Beatメニューで`Select Beat`を選んだ状態 |
+| `BEAT-01` | Beatを選ぶ | `Beat Setting`で`Select Beat`を選んだ状態 |
 | `BEAT-02` | Beatを選ぶ | 内蔵Beat一覧とFn1 Preview表示 |
 | `LOOP-01` | 演奏をRecする | SAMPLER + REC。Beat再生中、Recイベントなし |
 | `LOOP-02` | 演奏をRecする | Samplerイベントを2〜4個記録したREC画面 |
@@ -39,7 +39,7 @@
 | `SYNTH-02` | Sampleから楽器を作る | Sample SynthのSustain、In、Out、Relと波形上の区間 |
 | `SAMPLE-ADV-01` | Sampleの応用操作 | Hold、Repeat、Reverse、Chokeの状態が分かるSample Edit画面 |
 | `SAMPLE-ADV-02` | Sampleの応用操作 | `MOVE / MIX`と移動先の選び方が分かる画面 |
-| `BEAT-SET-01` | Beatとタイミングを調整する | Tap Tempoの入力画面とOK / Back |
+| `BEAT-SET-01` | Beatとタイミングを調整する | `Music Setting` → `Tempo (BPM)` → `Set BPM`の入力画面とOK / Back |
 | `MUSIC-PART-01` | 音楽パートを演奏する | BASSまたはMELODYの12 Padと音名 |
 | `MUSIC-PART-02` | 音楽パートを演奏する | CHORDの7コードと5 Modifier |
 | `PERF-REC-01` | 演奏全体をWAVへ録音する | Performance Recording待機中のヘッダーとFn1 |

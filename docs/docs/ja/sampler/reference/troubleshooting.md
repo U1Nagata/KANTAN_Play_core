@@ -23,7 +23,7 @@ Mute中でも手で押したパッドは鳴ります。手で押して鳴るがL
 - RECモードか確認する
 - パートが`MUSIC`ではなく、BEAT / SAMPLER / BASS / MELODY / CHORDのいずれかか確認する
 - Rec済み演奏がMuteされていないか確認する
-- `Rec` → `Quantize`をONにし、タイミングを確認する
+- `Loop` → `Quantize`をONにし、タイミングを確認する
 - `REC FULL`が出た場合は、不要なイベントを消すかProjectを分ける
 
 ## Undoできない
