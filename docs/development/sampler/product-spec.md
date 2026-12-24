@@ -31,7 +31,7 @@ Webサイトとマニュアルは、次の意味で用語を統一します。
 | `Rec` | Pad演奏を記録し、Loop再生する機能 |
 | `Loop` | Recで記録した演奏データとその繰り返し再生。Beat素材の名称には使わない |
 | `Music` | Music Playerで再生する曲全体のWAV / MP3。Beatとは別の音源 |
-| `Sample Repeat` | 1つのSample PadをWhole SampleまたはGrid単位で反復する再生方式 |
+| `Sample Repeat` | 1つのSample PadをFullまたはGrid単位で反復する再生方式 |
 | `Sustain Loop` | Sample Synthで波形の一部を循環再生し、音を伸ばす機能 |
 
 SDカードの`/sampler/loops/`や旧Projectの`loop.background`など、互換性のために残る
@@ -264,7 +264,7 @@ Editでは次を使用できます。
 - Volume
 - Pitch
 - Hold
-- Repeat: None / Whole Sample / 8 / 4 / 2 / 1 / 0.5 Grid
+- Repeat: OFF / Full / 8 / 4 / 2 / 1 / 0.5 Grid
 - Reverse
 - Choke Group
 - Synth

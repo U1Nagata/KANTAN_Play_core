@@ -1846,7 +1846,7 @@ static int8_t fx_index_for_pad_number(uint8_t number)
 }
 static constexpr const char* sample_repeat_grid_labels[] = { "8 Grid", "4 Grid", "2 Grid", "1 Grid", "0.5 Grid" };
 static constexpr size_t loop_repeat_option_count = sizeof(loop_repeat_half_steps) / sizeof(loop_repeat_half_steps[0]);
-static constexpr const char* whole_sample_repeat_label = "Whole Sample";
+static constexpr const char* whole_sample_repeat_label = "Full";
 enum class pad_repeat_mode_t : uint8_t { none, grid, half_grid };
 static pad_repeat_mode_t pad_repeat_mode = pad_repeat_mode_t::none;
 static uint32_t pad_repeat_start_msec[def::pad::pad_count] = {};
@@ -4107,7 +4107,7 @@ static uint8_t sample_loop_grid_index(uint8_t half_steps)
   return 1;  // 4 steps
 }
 
-// Repeat selector order: None, Whole Sample, then musical grid values.
+// Repeat selector order: OFF, Full, then musical grid values.
 // Keeping Whole Sample separate from loop_grid_half_steps avoids treating a
 // sample-duration loop as a malformed Note Grid value when Kits are restored.
 static int sample_repeat_option_index(const sample_slot_t& slot)
@@ -4118,7 +4118,7 @@ static int sample_repeat_option_index(const sample_slot_t& slot)
 
 static const char* sample_repeat_label(const sample_slot_t& slot)
 {
-  if (!slot.loop_enabled) { return "None"; }
+  if (!slot.loop_enabled) { return "OFF"; }
   if (slot.loop_whole_sample) { return whole_sample_repeat_label; }
   return sample_repeat_grid_labels[sample_loop_grid_index(slot.loop_grid_half_steps)];
 }
@@ -19871,26 +19871,14 @@ static void edit_value_add(int diff)
   edit_notice = edit_notice_t::none;
   edit_notice_until_msec = 0;
   if (edit_param == 4) {
-    bool repeat_disabled = false;
-    if (slot.synth_sustain_mode != sample_sustain_mode_t::off) {
-      // Sustain owns the continuous internal loop. Whole Sample is omitted
-      // here, while rhythmic Grid Repeat remains available as a retrigger.
-      int index = slot.loop_enabled && !slot.loop_whole_sample
-        ? sample_loop_grid_index(slot.loop_grid_half_steps) : -1;
-      index = std::clamp(index + (int)diff, -1, (int)loop_repeat_option_count - 1);
-      slot.loop_enabled = index >= 0;
-      repeat_disabled = index < 0;
-      slot.loop_whole_sample = false;
-      if (index >= 0) { slot.loop_grid_half_steps = loop_repeat_half_steps[index]; }
-    } else {
-      int index = sample_repeat_option_index(slot);
-      index = std::clamp(index + (int)diff, -1, (int)loop_repeat_option_count);
-      slot.loop_enabled = index >= 0;
-      repeat_disabled = index < 0;
-      slot.loop_whole_sample = index == 0;
-      if (index > 0) { slot.loop_grid_half_steps = loop_repeat_half_steps[index - 1]; }
-    }
-    if (repeat_disabled || sample_grid_loop_active[edit_pad] || sample_whole_loop_active[edit_pad]) {
+    const int index = std::clamp(sample_repeat_option_index(slot) + (int)diff,
+                                 -1, (int)loop_repeat_option_count);
+    slot.loop_enabled = index >= 0;
+    slot.loop_whole_sample = index == 0;
+    // Full and Sustain share the voice loop. Match the Web editor.
+    if (slot.loop_whole_sample) { slot.synth_sustain_mode = sample_sustain_mode_t::off; }
+    if (index > 0) { slot.loop_grid_half_steps = loop_repeat_half_steps[index - 1]; }
+    if (!slot.loop_enabled || sample_grid_loop_active[edit_pad] || sample_whole_loop_active[edit_pad]) {
       stop_sample_grid_loop(edit_pad);
     }
     request_wave_draw();
@@ -19994,6 +19982,7 @@ static void edit_value_add(int diff)
     initialize_manual_sustain(slot);
     slot.synth_sustain_mode = sample_sustain_mode_t::manual;
     slot.reverse = false;
+    if (slot.loop_whole_sample) { slot.loop_enabled = false; }
     slot.loop_whole_sample = false;
     uint32_t step = std::max<uint32_t>(1, slot.sample_rate / 50); // 20ms
     const int64_t delta = (int64_t)diff * step;
@@ -20062,6 +20051,7 @@ static void edit_value_add(int diff)
     slot.synth_sustain_mode = (sample_sustain_mode_t)mode;
     if (slot.synth_sustain_mode != sample_sustain_mode_t::off) {
       slot.reverse = false;
+      if (slot.loop_whole_sample) { slot.loop_enabled = false; }
       slot.loop_whole_sample = false;
       if (slot.synth_sustain_mode == sample_sustain_mode_t::automatic) {
         sampler_pool_t::analyzeSynthSustain((uint8_t)edit_pad);
@@ -35336,9 +35326,9 @@ static bool make_beat_from_sample_pad(uint8_t pad)
   const auto& source = sampler_pool_t::slot[pad];
   if (!source.isValid()) { return false; }
 
-  uint32_t start = source.playStart();
-  uint32_t end = source.playEnd();
-  correct_chop_source_range(source, &start, &end);
+  // A pad's explicit loop includes the tail after its last attack.
+  const uint32_t start = source.playStart();
+  const uint32_t end = source.playEnd();
   if (end <= start + source.sample_rate / 20u) { return false; }
   const uint32_t frames = end - start;
   const size_t bytes = (size_t)frames * sizeof(int16_t);
@@ -35363,7 +35353,7 @@ static bool make_beat_from_sample_pad(uint8_t pad)
 
   // A Pad-derived Beat is a snapshot, not an alias.  Persist it immediately
   // so later Pad edits/deletion cannot change it and resume/Project load use
-  // exactly the same corrected phrase.
+  // exactly the same selected range.
   const char* session_path = "/sampler/session/beat_from_pad.wav";
   if (!save_pcm_as_wav(kp::storage_sd, session_path, pcm, frames, source.sample_rate)) {
     free(pcm);
@@ -35373,7 +35363,8 @@ static bool make_beat_from_sample_pad(uint8_t pad)
   char name[24] = {};
   snprintf(name, sizeof(name), "P%u %.17s", (unsigned)pad_display_number(pad), source.name);
   stop_all_audio();
-  install_audio_beat_pcm(pcm, frames, source.sample_rate, name, session_path, 1, true);
+  install_audio_beat_pcm(pcm, frames, source.sample_rate, name, session_path, 1, true,
+                         source.source_bpm_x100);
   return true;
 }
 

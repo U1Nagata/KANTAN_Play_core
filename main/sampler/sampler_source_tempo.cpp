@@ -67,7 +67,7 @@ uint16_t ixml_bpm(string_view xml)
     const size_t start = xml.find("<VALUE>", marker);
     if (start == string_view::npos || start >= xml.find("</ATTR>", marker)) return false;
     const size_t end = xml.find("</VALUE>", start + 7);
-    if (end == string_view::npos) return false;
+    if (end == string_view::npos || end >= xml.find("</ATTR>", marker)) return false;
     pos = end + 8;
     return number(xml.substr(start + 7, end - start - 7), parsed);
   };
@@ -90,7 +90,18 @@ uint16_t ixml_bpm(string_view xml)
     prev_ppq = ppq;
     prev_seconds = seconds;
   }
-  return bpm_x100(reference);
+  // Cubase can export a fixed MusicalTempo without a tempo map.
+  // Never substitute it for a partial or variable map.
+  if (have_marker) return bpm_x100(reference);
+  constexpr string_view musical_tempo = "<NAME>MusicalTempo</NAME>";
+  while (xml.find(musical_tempo, pos) != string_view::npos) {
+    double value;
+    if (!read_marker(pos, musical_tempo, value)) return 0;
+    const uint16_t next = bpm_x100(value);
+    if (!next || (tempo && tempo != next)) return 0;
+    tempo = next;
+  }
+  return tempo;
 }
 
 uint16_t read_wav_tempo(void* source, size_t size, read_at_t read)

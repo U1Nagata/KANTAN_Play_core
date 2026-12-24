@@ -353,7 +353,8 @@ LEDは `system_registry->rgbled_control.setColor()` で制御します。
   - 本体のMP3試聴はファイルエディタと同じく再生前に長さを調べ、原則2秒分のPCMを先読みする。短い音源は全体の変換が終わり次第再生する。供給が途切れた場合は1秒分の補充または変換完了を待って再開する。メモリ不足時は循環バッファの容量に応じて先読み量を減らす
   - Audio Beatの試聴中にOKで選択した場合、テンポ選択中もPCMを保持し、確定時は未変換の残りだけを処理する。全体を保持できる場合は試聴中に自動トリムを適用し、確定時に同じ範囲とPCMを引き継ぐ。メモリ不足時は64〜256 KiBの循環バッファでSDから元の範囲を繰り返し、確定時に通常の読み込みと自動トリムを行う
   - `Select Kit` はPattern Beat表示時だけ現れ、`Acoustic` / `Dance` / `Chiptune` のドラム音色セットを選ぶ。Audio Beatには適用しない
-  - `Sampler Pad` はPadをプレビューしてから確認し、現在のStart/End/Reverseを反映した独立Audio Beatを作る。元Padは変更・削除しない。作成したBeatは`/sampler/session/beat_from_pad.wav`へ保存し、以後のPad編集や削除からも独立する
+  - `Sampler Pad` はPadをプレビューしてから確認し、StartからEndまでをChopの自動補正なしで切り出し、Reverseと元のBPMを反映した独立Audio Beatを作る。元Padは変更・削除しない。作成したBeatは`/sampler/session/beat_from_pad.wav`へ保存し、以後のPad編集や削除からも独立する
+  - CubaseのWAVはiXMLのテンポマップがない場合、STEINBERG内のMusicalTempoを固定BPMとして読み取る。
   - Beat選択中のプレビューはSamplerの記録済みシーケンスだけを一時Muteし、Beat単体を確認できるようにする。停止、タイムアウト、選択変更、メニュー離脱、再生失敗の全経路で一時Muteを解除し、ユーザーのMixer/Play Mute設定は変更しない
   - SDのAudio BeatとSampler Pad由来のAudio Beatは、読込後に楽曲向けのキー推定を行う。SDファイル名に独立した音名があればそのKeyを優先し、末尾の小文字`m`でマイナーが明示された場合は共通ScaleをMinorに、音名のみの場合はMajorにする。ファイル名からKeyを読めない場合は、十分な和声・低音の手がかりがあるときだけMelody/Bass/Chordの共通KeyとScaleを更新し、ドラムのみなど曖昧な素材は現在のKey/Scaleを維持する。組み込みBeatとPattern Beatは自動変更しない
 - Recデータがある状態でBeatを差し替えると、`Follow New Beat` / `Keep Current Tempo` / `Clear Rec` を選ぶ。`Follow New Beat` はSampler/Bass/Melody/Chordの記録位置を新しいLoop長へ比例配置し、Chopグループの再生倍率も新しいBeatへ合わせる。`Keep Current Tempo` はRec位置と現在のLoop長を保ち、読み込むAudio/Pattern Beat側を現在の速さへ合わせる。`Clear Rec` は記録を消して新しいBeatを基準にし、残っているChop素材は新しい速さへ追随する
@@ -630,7 +631,7 @@ Fn:
   - 元BPMがない場合、初回ON時のテンポを基準にする。テンポ未確定時はWAIT BPMと表示し、最初に確定したテンポを採用する。OFFでテンポ追従だけを解除し、再度ONにすると同じ基準を使用する。基準BPMと設定はキット・プロジェクトに保存する
 - Pad 4（ゴミ箱アイコン）: 2回押して削除し、EDIT終了
 - Pad 5 `Hold`: 1回目は選択のみ。選択中にENC2を正方向へ回すとOn、逆方向へ回すとOff。同じPadをもう一度押してもOn/Offを切り替えられる
-- Pad 6 `Rep`: Repeat方式を選択。`None / Whole Sample / 8 / 4 / 2 / 1 / 0.5`。Whole SampleはBeatやNote Gridに同期せず、編集済みのStart/End範囲をオーディオボイス内で連続再生する
+- Pad 6 `Rep`: Repeat方式を選択。`OFF / Full / 8 / 4 / 2 / 1 / 0.5`。FullはBeatやNote Gridに同期せず、編集済みのStart/End範囲をオーディオボイス内で連続再生する
 - Pad 7 `Rev`: 1回目は選択のみ。選択中にENC2を正方向へ回すとOn、逆方向へ回すとOff。同じPadをもう一度押してもOn/Offを切り替えられる
 - Pad 8 `Choke`: Sample Pad間のChokeを選択／切り替え
 - Pad 9〜12: `Start / End / Vol / Pitch` を選択
@@ -673,7 +674,7 @@ Synthページ:
 - One ShotではAttackとSustain Loopを鳴らした後に自動Release、Holdではボタンを離した時にReleaseへ移る
 - SynthページのFn1プレビューはPadのHold設定にかかわらず、押している間Sustainを継続し、離した時にReleaseへ移る。通常Edit／通常演奏ではPadのHold設定を反映する
 - `Sustain` と `Reverse` は併用不可。片方を有効にすると他方をOffにする
-- `Sustain` と `Rep: Whole Sample` は併用不可。Sustain有効中のRep選択肢からWhole Sampleを除外する
+- `Sustain` と `Rep: Full` は併用不可。Fullを選ぶとSustainがOFFになり、Full使用中にSustainを有効にするとRepがOFFになる。Gridの反復はSustainと併用可能
 - Note Grid基準のRepeatはSustainと併用でき、Sustain音を選択Gridで再トリガする
 - Pitchは併用可能。Loop位置はPCMフレームで保持し、Pitchに応じてLoop時間とRelease到達時間が自然に伸縮する
 - Sample Kit / Project / Resume / Web Filer状態に `synthAttackMs` と `synthTuneCents` を保存する。値がない旧データは `0ms / 0 cent` として読み込む
@@ -687,7 +688,7 @@ ENC2:
 - `START` / `END`: 20ms単位で範囲編集
 - `VOLUME`: 約5%単位で0〜200%編集
 - `PITCH`: 約5%単位で50〜200%編集。再生速度を変える軽量方式で、音程と長さが同時に変わる
-- `REPEAT`: `None / Whole Sample / 8 / 4 / 2 / 1 / 0.5`を選択
+- `REPEAT`: `OFF / Full / 8 / 4 / 2 / 1 / 0.5`を選択
 - `HOLD` / `REVERSE`: 正方向でOn、逆方向でOff
 - `LOOP IN` / `LOOP OUT`: 20ms単位でSustain区間を編集。編集した時点でManualへ切り替える
 - `RELEASE`: 8段階の時間を選択
