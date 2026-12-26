@@ -25,7 +25,9 @@ static bool sd_menu_accepts_file(sd_browser::kind_t kind, const std::string& dir
 static void append_menu_presets(sd_browser::kind_t kind)
 {
   if (kind == sd_browser::project) {
-    kit_wav_list.push_back({builtin_factory_project, 0});
+    for (const auto& project : builtin_projects) {
+      kit_wav_list.push_back({project.id, 0});
+    }
   } else if (kind == sd_browser::synth && synth_file_kind == synth_file_kind_t::kantan_synth) {
     const size_t first = kit_wav_list.size();
     for (const auto& source : builtin_ktsynths) {

@@ -33,6 +33,8 @@ struct storage_sd_t {
 ''' + block(storage, 'int storage_sd_t::getFileList(', 'bool storage_sd_t::makeDirectory(') + r'''
 }
 using namespace sampler_ns;
+const uint8_t factory_project_json[] = {1}, sizeof_factory_project_json[] = {1};
+const uint8_t kantan_00_project_json[] = {2}, sizeof_kantan_00_project_json[] = {1};
 enum class ktkit_kind_t { sampler, beat };
 bool ktkit_read_kind(const char* path,ktkit_kind_t& kind){
   std::ifstream file(path+1);
@@ -88,7 +90,7 @@ int main(){
     assert(has("set_assets/")== (kind!=kit && kind!=project));
     assert(enter("音源/") && has("Drums.wav/") && !has("Drums.wav"));
     assert(enter("Drums.wav/") && kit_wav_list[0].filename==".." && kit_wav_list[1].filename=="Empty/");
-    assert(!has("x.txt") && !has("builtin:Keys") && !has(builtin_factory_project));
+    assert(!has("x.txt") && !has("builtin:Keys") && !has("builtin-project:KANTAN_01") && !has("builtin-project:KANTAN_00"));
     assert(has("a.WAV")== (kind==music||kind==beat||kind==sample));
     assert(has("b.MP3")==has("a.WAV") && has("c.MID")== (kind==beat) && has("d.midi")== (kind==beat));
     assert(has("i.KTPROJ")== (kind==project));
@@ -110,7 +112,15 @@ int main(){
   }
   assert(!valid_dir(music,"/sampler/music/../samples") && !valid_dir(sample,"/sampler/samples2"));
   assert(!valid_dir(beat,"/sampler/loops/"+std::string(96,'x')));
-  open_sd_menu(project,false);assert(has(builtin_factory_project));
+  open_sd_menu(project,false);
+  assert(kit_wav_list.size()==2);
+  auto first=find_builtin_project(kit_wav_list[0].filename);
+  auto second=find_builtin_project(kit_wav_list[1].filename);
+  assert(first && std::string(first->name())=="KANTAN_01" && first->json==factory_project_json);
+  assert(second && std::string(second->name())=="KANTAN_00" && second->json==kantan_00_project_json);
+  assert(!find_builtin_project("KANTAN_00.ktproj"));
+  open_sd_menu(project,true);
+  assert(has("builtin-project:KANTAN_01") && has("builtin-project:KANTAN_00"));
   include_beat_presets=true; open_sd_menu(beat,false);assert(has("pattern:Beat"));
   synth_file_kind=synth_file_kind_t::kantan_synth;
   open_sd_menu(synth,false);assert(has("builtin:Keys"));

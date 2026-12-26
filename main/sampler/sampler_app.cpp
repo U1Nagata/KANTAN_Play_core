@@ -341,7 +341,7 @@ enum builtin_beat_preset_t : uint8_t {
   beat_preset_four_on_floor,
   beat_preset_disco,
   beat_preset_pop,
-  beat_preset_rock,
+  beat_preset_8beat,
   beat_preset_house,
   beat_preset_hiphop,
   beat_preset_break,
@@ -357,7 +357,7 @@ static constexpr builtin_beat_pattern_t builtin_beat_patterns[] = {
   { "FOUR ON FLOOR", "FOUR ON FLOOR", 120 },
   { "DISCO",   "DISCO PATTERN",   116 },
   { "POP",     "POP PATTERN",     100 },
-  { "ROCK",    "ROCK PATTERN",    120 },
+  { "8 BEAT",  "8 BEAT",          120 },
   { "HOUSE",   "HOUSE PATTERN",   124 },
   { "HIP HOP", "HIP HOP PATTERN",  88 },
   { "BREAK",   "BREAK PATTERN",   110 },
@@ -430,7 +430,7 @@ static constexpr beat_pattern_hit_t builtin_pattern_pop[] = {
   {7,0,96},{7,8,74},{7,16,90},{7,24,72},
   {7,32,96},{7,40,76},{7,48,90},{7,56,74}, {11,60,92},
 };
-static constexpr beat_pattern_hit_t builtin_pattern_rock[] = {
+static constexpr beat_pattern_hit_t builtin_pattern_8beat[] = {
   {0,0,127},{0,24,108},{0,32,120},{0,44,106}, {1,16,124},{1,48,126},
   {7,0,98},{7,8,78},{7,16,92},{7,24,76},
   {7,32,98},{7,40,80},{7,48,92},{7,56,78},
@@ -490,7 +490,7 @@ static constexpr builtin_bass_hit_t builtin_bass_phrases[][8] = {
    {32,7,36,116},{40,4,48,99},{48,6,43,108},{56,5,48,94}},
   // Pop: leave space for the backbeat, then answer the double kick.
   {{0,22,36,111},{28,3,43,81},{32,7,36,113},{40,13,43,101},{56,6,38,88}},
-  // Rock: driving eighths with a pickup into beat three.
+  // 8 Beat: driving eighths with a pickup into beat three.
   {{0,7,36,119},{8,6,36,99},{16,6,36,110},{24,7,43,109},
    {32,7,36,120},{40,3,36,91},{44,9,43,111},{56,7,43,101}},
   // House: offbeat pulses between the four kicks.
@@ -513,7 +513,7 @@ static_assert(std::size(builtin_bass_phrases) == beat_preset_count);
 static constexpr beat_pattern_hit_t builtin_fill_pop[] = {
   {6,52,88},{5,56,104},{4,60,120},
 };
-static constexpr beat_pattern_hit_t builtin_fill_rock[] = {
+static constexpr beat_pattern_hit_t builtin_fill_8beat[] = {
   {6,52,90},{5,56,104},{4,60,120},
 };
 static constexpr beat_pattern_hit_t builtin_fill_house[] = {
@@ -545,7 +545,7 @@ static void builtin_beat_pattern_hits(uint8_t preset,
   switch (preset) {
   case beat_preset_four_on_floor: *hits = builtin_pattern_fouronfloor; *hit_count = std::size(builtin_pattern_fouronfloor); break;
   case beat_preset_pop:    *hits = builtin_pattern_pop;    *hit_count = std::size(builtin_pattern_pop); break;
-  case beat_preset_rock:   *hits = builtin_pattern_rock;   *hit_count = std::size(builtin_pattern_rock); break;
+  case beat_preset_8beat:   *hits = builtin_pattern_8beat;   *hit_count = std::size(builtin_pattern_8beat); break;
   case beat_preset_house:  *hits = builtin_pattern_house;  *hit_count = std::size(builtin_pattern_house); break;
   case beat_preset_hiphop: *hits = builtin_pattern_hiphop; *hit_count = std::size(builtin_pattern_hiphop); break;
   case beat_preset_break:  *hits = builtin_pattern_break;  *hit_count = std::size(builtin_pattern_break); break;
@@ -565,7 +565,7 @@ static void builtin_beat_pattern_fill_hits(uint8_t preset,
   switch (preset) {
   case beat_preset_four_on_floor: *hits = nullptr; *hit_count = 0; break;
   case beat_preset_pop:    *hits = builtin_fill_pop;    *hit_count = std::size(builtin_fill_pop); break;
-  case beat_preset_rock:   *hits = builtin_fill_rock;   *hit_count = std::size(builtin_fill_rock); break;
+  case beat_preset_8beat:   *hits = builtin_fill_8beat;   *hit_count = std::size(builtin_fill_8beat); break;
   case beat_preset_house:  *hits = builtin_fill_house;  *hit_count = std::size(builtin_fill_house); break;
   case beat_preset_hiphop: *hits = builtin_fill_hiphop; *hit_count = std::size(builtin_fill_hiphop); break;
   case beat_preset_break:  *hits = builtin_fill_break;  *hit_count = std::size(builtin_fill_break); break;
@@ -604,7 +604,7 @@ static constexpr beat_catalog_entry_t beat_catalog[] = {
   { "BOOM BAP", beat_preset_hiphop },
   { "LO-FI", smf_lo_fi }, { "TRAP", smf_trap }, { "DUBSTEP", smf_dubstep }, { "JERSEY CLUB", smf_jersey_club }, { "PHONK", smf_phonk }, { "BAILE FUNK", smf_baile_funk },
   // Pop and band
-  { "8 BEAT", beat_preset_rock }, { "CITY POP", smf_city_pop }, { "FUNK", beat_preset_funk },
+  { "8 BEAT", beat_preset_8beat }, { "ROCK", smf_rock }, { "CITY POP", smf_city_pop }, { "FUNK", beat_preset_funk },
   { "SHUFFLE", smf_shuffle }, { "JAZZ SWING", smf_jazz_swing },
   // World
   { "REGGAE", beat_preset_reggae }, { "REGGAETON", smf_reggaeton }, { "BOSSA NOVA", smf_bossa_nova },
@@ -612,7 +612,7 @@ static constexpr beat_catalog_entry_t beat_catalog[] = {
   // Keep the old POP accessible separately.
   { "POP", beat_preset_pop },
 };
-static_assert(std::size(beat_catalog) == 31 + 1);
+static_assert(std::size(beat_catalog) == 32 + 1);
 static_assert(std::size(builtin_arp_ranges) == std::size(beat_catalog));
 static constexpr uint8_t beat_invalid = UINT8_MAX;
 
@@ -745,16 +745,12 @@ static const char* builtin_beat_sound_id(const beat_sound_t& sound)
 {
   return sound.variant ? sound.variant : sound.source;
 }
-#if defined(KANPLAY_AMY_INTEGRATION)
-// AMY's tiny ROM bank supplies eleven short TR-808 one-shots. The acoustic
-// Kit keeps compact, sampled WAV one-shots; the electronic Kits select
-// kick/snare tunings from that single ~100 KiB AMY bank already linked by the
-// synth engine. Pad 9-12 stay Shaker/Crash/Ride/Open Hat across all Kits.
 static constexpr beat_sound_t acoustic_beat_sounds[def::pad::pad_count] = {
-  { "KICK", 256 }, { "SNARE", 256 }, { "RIM", 256 }, { "CLAP", 256 },
-  { "TOM LOW", 256 }, { "TOM MID", 256 }, { "TOM HIGH", 256 }, { "Hat-C_Ac", 256 },
-  { "SHAKER", 256 }, { "Crash_Ac", 256 }, { "Ride_Electro", 256 }, { "Hat-O_Ac", 256 },
+  { "Kick_Ac01", 256 }, { "Snare_Ac01", 256 }, { "Rim_Ac01", 256 }, { "CLAP", 256 },
+  { "Tom-L_Ac01", 256 }, { "Tom-M_Ac01", 256 }, { "Tom-H_Ac01", 256 }, { "Hat-C_Ac01", 256 },
+  { "SHAKER", 256 }, { "Crash_Ac01", 256 }, { "Ride_Ac01", 256 }, { "Hat-O_Ac01", 256 },
 };
+#if defined(KANPLAY_AMY_INTEGRATION)
 static constexpr beat_sound_t chiptune_beat_sounds[def::pad::pad_count] = {
   { "AMY KICK TIGHT", 330, 1 }, { "AMY SNARE SNAP", 320, 4 },
   { "AMY SIDE", 330, 3 }, { "AMY CLAP", 320, 9 },
@@ -764,11 +760,6 @@ static constexpr beat_sound_t chiptune_beat_sounds[def::pad::pad_count] = {
 };
 
 #else
-static constexpr beat_sound_t acoustic_beat_sounds[def::pad::pad_count] = {
-  { "KICK", 256 }, { "SNARE", 256 }, { "RIM", 256 }, { "CLAP", 256 },
-  { "TOM LOW", 256 }, { "TOM MID", 256 }, { "TOM HIGH", 256 }, { "Hat-C_Ac", 256 },
-  { "SHAKER", 256 }, { "Crash_Ac", 256 }, { "Ride_Ac", 256 }, { "Hat-O_Ac", 256 },
-};
 static constexpr beat_sound_t chiptune_beat_sounds[def::pad::pad_count] = {
   { "CHIP KICK", 256 }, { "CHIP SNARE", 256 }, { "CHIP RIM", 256 }, { "CHIP CLAP", 256 },
   { "CHIP TOM", 220, 0xFF, "Tom Low Chip" },
@@ -2356,7 +2347,6 @@ static bool save_resume_kit(void);
 static void reset_builtin_kit(void);
 static void reset_builtin_sample_kit(void);
 static bool reset_factory_sample_kit(void);
-static bool load_factory_start_project(void);
 static void reset_sampler_sd_folder_selection(void);
 static void invalidate_sampler_sd_views(void);
 static const char* sampler_sd_busy_reason(void);
@@ -2378,7 +2368,7 @@ static bool load_audio_beat_file(const char* path, const char* display_name,
                                  bool auto_trim = true, bool reuse_preview = false);
 static bool load_audio_beat_memory(const uint8_t* data, size_t len, const char* display_name,
                                         const char* file_path, uint8_t loop_repeats,
-                                        bool auto_detect_key);
+                                        uint16_t source_bpm_x100);
 static uint8_t* temp_alloc(size_t bytes);
 static void clear_menu_preview(bool keep_beat = false);
 static void stop_web_beat_preview();
@@ -9173,6 +9163,7 @@ static const sampler_menu_item_t* menu_root_items_for_current_page(size_t* count
     { "Wi-Fi",           menu_item_kind_t::submenu, menu_page_t::wifi,        menu_value_t::none, menu_action_t::none },
     { "System",          menu_item_kind_t::submenu, menu_page_t::system,      menu_value_t::none, menu_action_t::none },
     { "WEB Manual",      menu_item_kind_t::action,  menu_page_t::root,        menu_value_t::none, menu_action_t::web_manual },
+    { "File Editor",     menu_item_kind_t::action,  menu_page_t::root,        menu_value_t::none, menu_action_t::wifi_file_editor },
   };
 
   // Restore the common tail because the first item is rewritten below. Beat
@@ -9343,10 +9334,10 @@ static constexpr const sampler_menu_item_t menu_kit_items[] = {
   { "Load Sample Kit", menu_item_kind_t::action,  menu_page_t::root, menu_value_t::none, menu_action_t::kit_load },
   { "Save Sample Kit", menu_item_kind_t::action,  menu_page_t::root, menu_value_t::none, menu_action_t::kit_save },
   { "Import Sample",  menu_item_kind_t::action,  menu_page_t::root, menu_value_t::none, menu_action_t::kit_assign_wav },
-  { "File Editor",    menu_item_kind_t::action,  menu_page_t::root, menu_value_t::none, menu_action_t::wifi_file_editor },
   { "Clear Kit",      menu_item_kind_t::action,  menu_page_t::root, menu_value_t::none, menu_action_t::kit_new },
   { "Reset Kit",      menu_item_kind_t::action,  menu_page_t::root, menu_value_t::none, menu_action_t::kit_reset_builtin },
   { "Pad Label", menu_item_kind_t::value, menu_page_t::root, menu_value_t::sample_pad_label, menu_action_t::none },
+  { "File Editor",    menu_item_kind_t::action,  menu_page_t::root, menu_value_t::none, menu_action_t::wifi_file_editor },
 };
 
 static constexpr const sampler_menu_item_t menu_kit_edit_items[] = {
@@ -9360,8 +9351,8 @@ static constexpr const sampler_menu_item_t menu_project_items[] = {
   { "Load",                  menu_item_kind_t::action, menu_page_t::root, menu_value_t::none,                  menu_action_t::project_load },
   { "Save",                  menu_item_kind_t::action, menu_page_t::root, menu_value_t::none,                  menu_action_t::project_save },
   { "Performance Recording", menu_item_kind_t::value,  menu_page_t::root, menu_value_t::performance_recording, menu_action_t::none },
-  { "File Editor",           menu_item_kind_t::action, menu_page_t::root, menu_value_t::none,                  menu_action_t::wifi_file_editor },
   { "Clear Project",         menu_item_kind_t::action, menu_page_t::root, menu_value_t::none,                  menu_action_t::project_new },
+  { "File Editor",           menu_item_kind_t::action, menu_page_t::root, menu_value_t::none,                  menu_action_t::wifi_file_editor },
 };
 
 static constexpr const sampler_menu_item_t menu_loop_items[] = {
@@ -9386,9 +9377,9 @@ static constexpr const sampler_menu_item_t menu_loop_bgm_items[] = {
     sampler_menu_item_t::visibility_t::pattern_beat },
   { "Beat Volume", menu_item_kind_t::value,  menu_page_t::root, menu_value_t::drum_volume, menu_action_t::none },
   { "Beat Repeat", menu_item_kind_t::value,  menu_page_t::root, menu_value_t::background_repeat, menu_action_t::none },
-  { "File Editor", menu_item_kind_t::action, menu_page_t::root, menu_value_t::none, menu_action_t::wifi_file_editor },
   { "Pad Label", menu_item_kind_t::value, menu_page_t::root, menu_value_t::beat_pad_label, menu_action_t::none,
     sampler_menu_item_t::visibility_t::pattern_beat },
+  { "File Editor", menu_item_kind_t::action, menu_page_t::root, menu_value_t::none, menu_action_t::wifi_file_editor },
 };
 
 static constexpr const sampler_menu_item_t menu_beat_select_items[] = {
@@ -9467,9 +9458,9 @@ static constexpr const sampler_menu_item_t menu_input_source_items[] = {
 static constexpr const sampler_menu_item_t menu_wifi_items[] = {
   { "Update",      menu_item_kind_t::action,  menu_page_t::root,       menu_value_t::none,             menu_action_t::wifi_update },
   { "Wi-Fi Setup", menu_item_kind_t::submenu, menu_page_t::wifi_setup, menu_value_t::none,             menu_action_t::none },
-  { "File Editor", menu_item_kind_t::action,  menu_page_t::root,       menu_value_t::none,             menu_action_t::wifi_file_editor },
   { "Auto Update", menu_item_kind_t::value,   menu_page_t::root,       menu_value_t::wifi_auto_update, menu_action_t::none },
   { "Wi-Fi Info",  menu_item_kind_t::action,  menu_page_t::root,       menu_value_t::none,             menu_action_t::wifi_info },
+  { "File Editor", menu_item_kind_t::action,  menu_page_t::root,       menu_value_t::none,             menu_action_t::wifi_file_editor },
 };
 
 static constexpr const sampler_menu_item_t menu_wifi_setup_items[] = {
@@ -9669,7 +9660,28 @@ static bool sd_menu_active()
       || kit_edit_state == kit_edit_state_t::select_project_file);
 }
 static bool navigate_sd_menu(bool back);
-static constexpr const char* builtin_factory_project = "builtin-project:KANTAN_01";
+struct builtin_project_t {
+  const char* id;
+  const uint8_t* json;
+  const uint8_t* size_symbol;
+  const char* name() const { return id + sizeof("builtin-project:") - 1; }
+};
+
+// The first entry is also the boot, Reset All and Reset Kit default.
+static constexpr builtin_project_t builtin_projects[] = {
+  { "builtin-project:KANTAN_01", factory_project_json, sizeof_factory_project_json },
+  { "builtin-project:KANTAN_00", kantan_00_project_json, sizeof_kantan_00_project_json },
+};
+
+static const builtin_project_t* find_builtin_project(const std::string& id)
+{
+  for (const auto& project : builtin_projects) {
+    if (id == project.id) { return &project; }
+  }
+  return nullptr;
+}
+
+static bool load_builtin_project(const builtin_project_t& project);
 static char kit_pending_wav_path[96] = { 0 };
 static char kit_pending_wav_name[40] = { 0 };
 static size_t sample_browser_category_cursor = 0;
@@ -12927,12 +12939,13 @@ static void menu_dynamic_label(size_t index, char* out, size_t out_len)
    || kit_edit_state == kit_edit_state_t::select_kit_file
    || kit_edit_state == kit_edit_state_t::select_project_file) {
     if (index >= kit_wav_list.size()) { return; }
-    if (kit_edit_state == kit_edit_state_t::select_project_file
-     && kit_wav_list[index].filename == builtin_factory_project) {
-      snprintf(out, out_len, "KANTAN_01");
-      return;
-    }
     const auto& row = kit_wav_list[index].filename;
+    if (kit_edit_state == kit_edit_state_t::select_project_file) {
+      if (const auto* project = find_builtin_project(row)) {
+        snprintf(out, out_len, "%s", project->name());
+        return;
+      }
+    }
     const std::string label = sd_browser::folder(row)
       ? normalize_japanese_display_text(row == ".." ? row : row.substr(0, row.size()-1))
       : sampler_file_display_name(row);
@@ -13431,7 +13444,7 @@ static void fail_file_server_connection(void)
   stop_file_server_session("timeout");
   menu_visible = true;
   menu_page = menu_page_t::wifi;
-  menu_cursor = 2; // File Server
+  menu_cursor = std::size(menu_wifi_items) - 1; // File Editor
   menu_depth = menu_page_depth(menu_page);
   draw_all();
   show_status_message("Wi-Fi connection failed", 2400, false);
@@ -13612,7 +13625,7 @@ static void render_menu_item_row(M5Canvas& d, int index, int y, size_t count,
             && index < (int)kit_wav_list.size()) {
       d.setTextDatum(m5gfx::textdatum_t::middle_right);
       set_row_color(0x80D0FFu);
-      d.drawString(kit_wav_list[index].filename == builtin_factory_project
+      d.drawString(find_builtin_project(kit_wav_list[index].filename)
                      ? "BUILT-IN" : "SD",
                    230, y + menu_row_h / 2);
     } else if (kit_edit_state == kit_edit_state_t::select_synth_file
@@ -15894,7 +15907,7 @@ static void select_project_file(void)
 {
   if (menu_cursor >= kit_wav_list.size()) { return; }
   const auto& f = kit_wav_list[menu_cursor];
-  if (f.filename == builtin_factory_project) {
+  if (const auto* project = find_builtin_project(f.filename)) {
     const uint32_t now = M5.millis();
     if (new_project_confirm_until_msec == 0
      || (int32_t)(new_project_confirm_until_msec - now) <= 0) {
@@ -15910,8 +15923,10 @@ static void select_project_file(void)
     menu_cursor = 0;
     menu_depth = menu_page_depth(menu_page);
     menu_sound_navigate(1);
-    show_loading_message("LOADING KANTAN_01");
-    if (!load_factory_start_project()) {
+    char message[40];
+    snprintf(message, sizeof(message), "LOADING %s", project->name());
+    show_loading_message(message);
+    if (!load_builtin_project(*project)) {
       show_status_message("Project load failed", 2000, false);
       draw_menu(true);
       return;
@@ -15920,7 +15935,8 @@ static void select_project_file(void)
     repair_pitched_pad_sources();
     apply_synth_tones(true);
     schedule_internal_synth_restore(120);
-    show_status_message("KANTAN_01 loaded", 1800, false);
+    snprintf(message, sizeof(message), "%s loaded", project->name());
+    show_status_message(message, 1800, false);
     draw_menu(true);
     return;
   }
@@ -16862,7 +16878,7 @@ static void menu_execute_action(menu_action_t action)
     pad_labels = {};
     reset_sampler_sd_folder_selection();
     show_loading_message();
-    if (!load_factory_start_project()) {
+    if (!load_builtin_project(builtin_projects[0])) {
       show_status_message("Project load failed", 2000, false);
       draw_menu(true);
       return;
@@ -32219,6 +32235,8 @@ static const background_source_t* find_builtin_audio_beat(const char* builtin_id
 {
   const char* id = builtin_id ? builtin_id : "";
   if (strncmp(id, "builtin:", 8) == 0) { id += 8; }
+  // Preserve Audio Beat references in older projects and resume data.
+  if (strcmp(id, "Seq loop01.wav") == 0) { id = "loop01.wav"; }
   for (const auto& source : builtin_audio_beats) {
     if (strcmp(id, source.file) == 0 || strcmp(id, source.source.name) == 0) {
       return &source;
@@ -32250,7 +32268,8 @@ static bool play_menu_builtin_background_preview(const char* builtin_id, uint32_
 {
   clear_menu_preview();
   const auto* source = find_builtin_audio_beat(builtin_id);
-  return source && decode_menu_wav_preview(source->source.data, source->source.size(), max_ms);
+  builtin_wav_view_t view;
+  return source && view.open(source->source) && decode_menu_wav_preview(view.data, view.size, max_ms);
 }
 
 static void set_error_text(char* error, size_t error_len, const char* msg)
@@ -32704,7 +32723,7 @@ static size_t audio_beat_pcm_budget_bytes(void)
 
 static bool load_audio_beat_memory(const uint8_t* data, size_t len, const char* display_name,
                                         const char* file_path, uint8_t loop_repeats,
-                                        bool auto_detect_key)
+                                        uint16_t source_bpm_x100)
 {
   set_audio_beat_error("");
   if (!data || len <= 44) {
@@ -32748,7 +32767,7 @@ static bool load_audio_beat_memory(const uint8_t* data, size_t len, const char* 
   }
 
   install_audio_beat_pcm(pcm, frames, target_rate, display_name, file_path,
-                              loop_repeats, auto_detect_key);
+                              loop_repeats, false, source_bpm_x100);
   return true;
 }
 
@@ -32983,15 +33002,25 @@ static void save_sampler_groove_resume(void)
 static const char* current_builtin_sample_id(const char* name)
 {
   static constexpr struct { const char* former; const char* current; } aliases[] = {
-    { "HAT", "Hat-O_Ac" },
-    { "HAT CLOSE", "Hat-C_Ac" },
-    { "CRASH", "Crash_Ac" },
-    { "RIDE", "Ride_Ac" },
+    { "KICK", "Kick_Ac01" },
+    { "SNARE", "Snare_Ac01" },
+    { "RIM", "Rim_Ac01" },
+    { "TOM LOW", "Tom-L_Ac01" },
+    { "TOM MID", "Tom-M_Ac01" },
+    { "TOM HIGH", "Tom-H_Ac01" },
+    { "Hat-C_Ac", "Hat-C_Ac01" },
+    { "Hat-O_Ac", "Hat-O_Ac01" },
+    { "Crash_Ac", "Crash_Ac01" },
+    { "Ride_Ac", "Ride_Ac01" },
+    { "HAT", "Hat-O_Ac01" },
+    { "HAT CLOSE", "Hat-C_Ac01" },
+    { "CRASH", "Crash_Ac01" },
+    { "RIDE", "Ride_Ac01" },
     { "CHIP HAT C", "Hat-C_CHIP" },
     { "CHIP HAT O", "Hat-O_CHIP" },
-    { "Fx_01b.wav", "Fx_01.wav" },
+    { "AIR HORN", "AirHorn" },
     { "Fx_02.wav", "Fall_01.wav" },
-    { "Fx_03b.wav", "Laser.wav" },
+    { "JUMP", "Jump" },
     { "Fx_04.wav", "Fall_02.wav" },
     { "SYNTH CRASH", "Crash_CHIP" },
     { "SYNTH RIDE", "Ride_Electro" },
@@ -33145,7 +33174,7 @@ static bool load_builtin_beat_sound(uint8_t pad, const beat_sound_t& sound)
   } else if (const auto* source = find_builtin_sample_source(sound.source)) {
     const std::string name = sound.variant ? sound.variant : builtin_drum_display_name(*source);
     builtin_wav_view_t view;
-    loaded = view.open(*source) && beat_pool_t::loadWav(pad, name.c_str(), view.data, view.size);
+    loaded = view.open(*source) && beat_pool_t::loadWav(pad, name.c_str(), view.data, view.size, source->preserve_level);
   }
   if (loaded) {
     auto& slot = beat_pool_t::slot[pad];
@@ -34926,15 +34955,7 @@ static void load_builtin_samples(void)
   for (size_t i = 0; i < builtin_default_sample_count && i < def::pad::pad_count; ++i) {
     draw_startup_loading_frame("LOADING PRESET");
     uint8_t pad = display_order_to_pad((uint8_t)i);
-    sampler_pool_t::setProgressCallback(draw_busy_status_dots_tick);
-    const bool loaded = sampler_pool_t::loadWav(pad, builtin_samples[i].name,
-                                                builtin_samples[i].data, builtin_samples[i].size());
-    sampler_pool_t::setProgressCallback(nullptr);
-    if (loaded) {
-      apply_builtin_sample_preset(pad, builtin_samples[i]);
-      snprintf(sampler_pool_t::slot[pad].file_path, sizeof(sampler_pool_t::slot[pad].file_path),
-               "builtin:%s", builtin_samples[i].name);
-    }
+    load_builtin_sample_to_pad(pad, builtin_samples[i].name, false);
   }
   // The legacy default-kit action also loads the DISCO rhythm.
   load_builtin_beat_pattern(beat_preset_disco);
@@ -34953,8 +34974,8 @@ static bool load_builtin_sample_to_pad(uint8_t pad, const char* builtin_id,
   sampler_pool_t::setProgressCallback(draw_busy_status_dots_tick);
   builtin_wav_view_t view;
   const bool loaded = view.open(src) && (beat_target
-    ? beat_pool_t::loadWav(pad, builtin_drum_display_name(src).c_str(), view.data, view.size)
-    : sampler_pool_t::loadWav(pad, src.name, view.data, view.size));
+    ? beat_pool_t::loadWav(pad, builtin_drum_display_name(src).c_str(), view.data, view.size, src.preserve_level)
+    : sampler_pool_t::loadWav(pad, src.name, view.data, view.size, src.preserve_level));
   sampler_pool_t::setProgressCallback(nullptr);
   if (!loaded) { return false; }
   if (beat_target) { beat_pad_overlap[pad] = true; }
@@ -34970,24 +34991,24 @@ struct project_reader_t;
 static bool apply_kit_document(JsonDocument& doc, kp::storage_base_t& storage,
                                const char* path, bool allow_sd_assets, project_reader_t* reader = nullptr);
 
-static bool load_factory_document(bool samples_only)
+static bool load_builtin_document(const builtin_project_t& project, bool samples_only)
 {
   JsonDocument doc;
-  const size_t size = (size_t)sizeof_factory_project_json;
+  const size_t size = (size_t)project.size_symbol;
   if (samples_only) {
     JsonDocument filter;
     filter["samples"] = true;
-    if (deserializeJson(doc, factory_project_json, size, DeserializationOption::Filter(filter))) { return false; }
+    if (deserializeJson(doc, project.json, size, DeserializationOption::Filter(filter))) { return false; }
     doc["kind"] = "sample-kit";
     doc["version"] = sample_kit_format_version;
     doc["sampler"]["volume"] = sampler_volume;
-  } else if (deserializeJson(doc, factory_project_json, size)) {
+  } else if (deserializeJson(doc, project.json, size)) {
     return false;
   }
   return apply_kit_document(doc, kp::storage_littlefs, "", false);
 }
 
-static bool load_factory_start_project(void)
+static bool load_builtin_project(const builtin_project_t& project)
 {
   reset_part_pattern_inputs();
   reset_sampler_preferences();
@@ -34995,7 +35016,7 @@ static bool load_factory_start_project(void)
   current_project_path[0] = 0;
   current_page = performance_page_t::sample;
   current_mode = sampler_mode_t::mode_play;
-  const bool loaded = load_factory_document(false);
+  const bool loaded = load_builtin_document(project, false);
   invalidate_loop_timeline_cache();
   return loaded;
 }
@@ -35005,11 +35026,11 @@ static bool load_builtin_audio_beat(const char* builtin_id)
   const auto* source = find_builtin_audio_beat(builtin_id);
   if (!source) { return false; }
   draw_startup_loading_frame("LOADING BEAT");
-  return load_audio_beat_memory(source->source.data,
-                                     source->source.size(),
-                                     source->source.name,
-                                     (std::string("builtin:") + source->file).c_str(),
-                                     1, false);
+  builtin_wav_view_t view;
+  return view.open(source->source)
+      && load_audio_beat_memory(view.data, view.size, source->source.name,
+                                (std::string("builtin:") + source->file).c_str(),
+                                1, source->source.bpm_x100);
 }
 
 static int load_sd_samples(void) {
@@ -35148,7 +35169,7 @@ static void reset_builtin_sample_kit(void)
 // make the result of Reset depend on SD-card contents.
 static bool reset_factory_sample_kit(void)
 {
-  const bool loaded = load_factory_document(true);
+  const bool loaded = load_builtin_document(builtin_projects[0], true);
   if (loaded) { current_kit_path[0] = 0; }
   draw_all();
   update_all_leds();
@@ -37010,10 +37031,8 @@ static bool apply_kit_document(JsonDocument& doc, kp::storage_base_t& storage,
         const auto* builtin_source = find_builtin_sample_source(
           builtin_sample_name(file));
         auto& slot = sampler_pool_t::slot[pad];
-        if (path[0]) {
-          if (const char* name = s["name"].as<const char*>()) {
-            snprintf(slot.name, sizeof(slot.name), "%s", name);
-          }
+        if (const char* name = s["name"].as<const char*>()) {
+          snprintf(slot.name, sizeof(slot.name), "%s", name);
         }
         slot.start_frame = std::min<uint32_t>((uint32_t)(s["start"] | 0), slot.frames);
         slot.end_frame = std::min<uint32_t>((uint32_t)(s["end"] | slot.frames), slot.frames);
@@ -37244,7 +37263,10 @@ static bool apply_kit_document(JsonDocument& doc, kp::storage_base_t& storage,
       install_audio_beat_pcm(pcm, asset->frames, asset->sample_rate,
                              audio_beat_data["name"] | "Audio Beat", audio_beat_file, 1);
     } else if (find_builtin_audio_beat(audio_beat_file)) {
-      load_builtin_audio_beat(audio_beat_file);
+      if (!load_builtin_audio_beat(audio_beat_file)) { return false; }
+      if (const char* name = audio_beat_data["name"].as<const char*>()) {
+        snprintf(audio_beat.name, sizeof(audio_beat.name), "%s", name);
+      }
     } else if (allow_sd_assets) {
       load_audio_beat_file(audio_beat_file, audio_beat_data["name"] | "Audio Beat",
                            audio_beat_data["autoTrimLoop"] | false);
@@ -38243,10 +38265,9 @@ static void service_sampler_web_command(void)
     const char* path = doc["file"] | "";
     bool started = false;
     if (strncmp(path, "builtin:", 8) == 0) {
-      if (const auto* audio_beat_data = find_builtin_audio_beat(path)) {
-        clear_menu_preview();
-        started = decode_menu_wav_preview(audio_beat_data->source.data, audio_beat_data->source.size(),
-                                std::clamp<uint32_t>(doc["maxMs"] | 2000, 250, 2000));
+      if (find_builtin_audio_beat(path)) {
+        started = play_menu_builtin_background_preview(path,
+          std::clamp<uint32_t>(doc["maxMs"] | 2000, 250, 2000));
       } else {
         started = play_menu_builtin_preview(path, std::clamp<uint32_t>(doc["maxMs"] | 2000, 250, 2000));
       }
@@ -39056,7 +39077,7 @@ static void init(void)
   snprintf(boot_ble_name, sizeof(boot_ble_name), "%s", ble_preferred_name);
   const bool resumed = load_resume_kit();
   if (!resumed) {
-    load_factory_start_project();
+    load_builtin_project(builtin_projects[0]);
   } else {
     // This small overlay may be newer than the full Resume when the last
     // change was followed by a hardware reset during loop playback.

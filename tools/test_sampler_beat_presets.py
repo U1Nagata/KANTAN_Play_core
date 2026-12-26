@@ -3,6 +3,7 @@
 
 from pathlib import Path
 import re
+import struct
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -45,7 +46,7 @@ expected = [
     ("FOUR ON FLOOR", "120"),
     ("DISCO", "116"),
     ("POP", "100"),
-    ("ROCK", "120"),
+    ("8 BEAT", "120"),
     ("HOUSE", "124"),
     ("HIP HOP", "88"),
     ("BREAK", "110"),
@@ -96,9 +97,24 @@ for path, symbol in re.findall(r'SAMPLER_IMPORT_WAV\("([^"]+)",\s*(\w+)\);', sam
 drum_ids = dict(re.findall(r'\{\s*"([^"]+)",\s*(\w+),\s*sizeof_\w+', samples))
 roles = ("Kick_", "Snare_", "Side_Stick_", "Clap_", "Tom_", "Tom_", "Tom_",
          "HiHat_Closed_", "Shaker_", "Crash_", "Ride_", "HiHat_Open_")
-for kit in ("acoustic", "chiptune"):
-    for source, role in zip(quoted_sources(f"{kit}_beat_sounds")[-1], roles):
-        assert all(stem.startswith(role) for stem in embedded[drum_ids[source]]), (kit, source, role)
+for source, role in zip(quoted_sources("chiptune_beat_sounds")[-1], roles):
+    assert all(stem.startswith(role) for stem in embedded[drum_ids[source]]), (source, role)
+
+acoustic = ["Kick_Ac01", "Snare_Ac01", "Rim_Ac01", "CLAP",
+            "Tom-L_Ac01", "Tom-M_Ac01", "Tom-H_Ac01", "Hat-C_Ac01",
+            "SHAKER", "Crash_Ac01", "Ride_Ac01", "Hat-O_Ac01"]
+assert quoted_sources("acoustic_beat_sounds") == [acoustic]
+assert embedded[drum_ids["CLAP"]] == ["Clap_Acoustic"]
+assert embedded[drum_ids["SHAKER"]] == ["Shaker_Acoustic"]
+for name in acoustic + ["Splash_Ac01"]:
+    if name in ("CLAP", "SHAKER"):
+        continue
+    assert embedded[drum_ids[name]] == [name]
+    assert f'preserve_sample_level({{ "{name}",' in samples
+    packed = (ROOT / "docs/Sample_Sound/Acoustic_Drums" / (name + ".ima")).read_bytes()
+    assert packed[:4] == b"KIMA" and struct.unpack_from("<HHI", packed, 20) == (1, 1, 48000)
+    pcm_bytes, = struct.unpack_from("<I", packed, 40)
+    assert 0 < pcm_bytes <= 192000 and len(packed) == 44 + (pcm_bytes + 3) // 4
 
 for array_name in ("acoustic_beat_sounds", "chiptune_beat_sounds"):
     for sources in quoted_sources(array_name):
@@ -111,7 +127,6 @@ for array_name in ("acoustic_beat_sounds", "chiptune_beat_sounds"):
         assert not any("COWBELL" in source for source in roles)
 
 assert quoted_sources("chiptune_beat_sounds")[-1][10] == quoted_sources("dance_beat_sounds")[0][10] == "Ride_Electro"
-assert quoted_sources("acoustic_beat_sounds")[-1][9:11] == ["Crash_Ac", "Ride_Ac"]
 assert quoted_sources("chiptune_beat_sounds")[-1][9] == "Crash_CHIP"
 
 assert "static uint8_t pending_beat_pattern = beat_preset_disco;" in SOURCE
@@ -121,9 +136,18 @@ assert "beat_preset_disco," in SOURCE
 
 catalog = block(r"static constexpr beat_catalog_entry_t beat_catalog\[\] = \{(.*?)\n\};")
 slots = re.findall(r'\{ "([^"]+)"(?:, (\w+))? \}', catalog)
-assert len(slots) == len(set(name for name, _ in slots)) == 32
+assert len(slots) == len(set(name for name, _ in slots)) == 33
+assert slots[20:22] == [("8 BEAT", "beat_preset_8beat"), ("ROCK", "smf_rock")]
+from build_sampler_beat_bank import arrange, BAR, PPQ
+bpm, drums, bass = arrange("ROCK")
+assert bpm == 120 and len(drums) == 26
+for pad, eighths in [(0, [0,3,4,8,12,13]), (1, [2,6,10,14]), (7, range(15)), (11, [15])]:
+    assert [t for t, p, _ in drums if p == pad] == [n*PPQ//2 for n in eighths]
+assert [(t, p) for t, _, p, _ in bass] == [(t, 36) for t in range(0, 2*BAR, PPQ//2)]
+assert {t for t, _, _, v in bass if v > 100} == {t for t, p, _ in drums if p == 0}
+assert len({gate for _, gate, _, _ in bass}) == 3
 assert slots[-1] == ("POP", "beat_preset_pop")
-assert sum(source.startswith("smf_") for _, source in slots[:-1]) == 23
+assert sum(source.startswith("smf_") for _, source in slots[:-1]) == 24
 assert sum(source.startswith("beat_preset_") for _, source in slots[:-1]) == 8
 preview = block(r"builtinBeatPatterns:\[(.*?)\n      \]", WEB)
 assert re.findall(r"name:'([^']+)'", preview) == [name for name, source in slots if source]
@@ -143,7 +167,7 @@ assert "beat_pad_overlap" not in midi_load
 assert "play_menu_pattern_preview(pending_beat_path, midi_beat_start_notes[menu_cursor])" in SOURCE
 assert "if (!builtin_pattern && !has_sample) { continue; }" in SOURCE
 
-print("PASS: 31 Beat presets plus legacy POP, fixed Crash/Ride roles, legacy migration, and DISCO defaults")
+print("PASS: 32 Beat presets plus legacy POP, fixed Crash/Ride roles, legacy migration, and DISCO defaults")
 print("PASS: MIDI Beat import retains pad assignments and MIDI preview skips empty pads")
 
 preview = SOURCE.split("static bool play_menu_pattern_preview(", 2)[2].split("static void clear_active_beat(", 1)[0]

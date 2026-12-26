@@ -14,6 +14,9 @@ root = SOURCE[root_start:root_end]
 
 assert root.index('{ "System"') < root.index('{ "WEB Manual"')
 assert 'items[7] = { "WEB Manual"' in root
+entries = [line.strip() for line in root.splitlines() if line.strip().startswith('{ "')]
+assert entries[8].startswith('{ "File Editor"') and 'menu_action_t::wifi_file_editor' in entries[8]
+assert '{ "File Editor", "ファイルエディタ" }' in LOCALE
 assert 'sampler_web_manual_url = "https://kantan-play.com/sampler/manual/"' in SOURCE
 assert "d.qrcode(sampler_web_manual_url" in SOURCE
 assert 'd.drawString("https://kantan-play.com"' in SOURCE

@@ -242,7 +242,7 @@ public:
 
   // WAVデータ(PCM16 mono/stereo 〜48kHz)をモノラル変換してスロットへ登録
   // 上限秒数・プール残量に収まらない場合は末尾を切り詰める
-  static bool loadWav(uint8_t index, const char* display_name, const uint8_t* wav_data, size_t wav_size);
+  static bool loadWav(uint8_t index, const char* display_name, const uint8_t* wav_data, size_t wav_size, bool preserve_level = false);
   // KANTAN Synth toneを検証して登録する。Converterが設定した基準音、
   // Loop、Envelope、Gainを維持し、自動解析や正規化は行わない。
   static bool loadKtSynth(uint8_t index, const char* display_name,
@@ -326,7 +326,7 @@ public:
   static size_t usedBytes(void);
   static size_t freeBytes(void);
   static bool loadWav(uint8_t index, const char* display_name,
-                      const uint8_t* wav_data, size_t wav_size);
+                      const uint8_t* wav_data, size_t wav_size, bool preserve_level = false);
   // Copy an immutable PCM source (for example AMY's flash-resident tiny bank)
   // into the owned Beat pool while retaining the normal normalization/UI path.
   static bool loadPcm(uint8_t index, const char* display_name,

@@ -63,13 +63,13 @@
 - `Audio Beat`: WAV/MP3を専用PCMへ読み込み、その長さをLoop基準にする
 - `Pattern Beat`: 12個の短いBeat音源と、どのPadをいつ鳴らすかを示すBeat Patternを組み合わせる
 - Audio BeatとPattern Beatは排他的。新しいBeatを選ぶと、以前の形式の音源とBeatイベントを停止・解放する
-- 組み込みPatternは `FOUR ON FLOOR / DISCO / POP / ROCK / HOUSE / HIP HOP / BREAK / FUNK / REGGAE`。各プリセットに専用Bassパターンを収録。FOUR ON FLOORはキックのみの4つ打ち
+- 組み込みPatternは33種類。各プリセットに固定音程のBassとMelody・Chordの刻みを収録する。`8 BEAT`に続く`ROCK`は120 BPM、2小節。1・3拍のKickに加え、1小節目は2拍裏、2小節目は3拍裏にもKickを入れる。Snareは2・4拍。8分刻みのHatは最後だけ開き、固定音程のBassはKickに合わせて強弱と長さを変える。
 - Pattern Beatの `Select Kit` は `Acoustic` / `Dance` / `Chiptune` を選べる。Pattern、テンポ、Loop長は維持したままBeat専用の12 Pad音色だけを切り替える
-- Acoustic Kitは、Kick / Snare / Rim / Clap / Low-Mid-High Tom / Closed Hat / Shaker / Crash / Ride / Open Hatを用いる。Crash/Rideは内蔵用に短尺mono化し、Pattern Beatの2秒上限内で扱う
-- Dance KitはKANTAN_01の12音を32 kHzの4ビットIMA ADPCMで内蔵し、読み込み時に16ビットmono PCMへ展開する。Pad 5はExplosion、Pad 9はParc_Electro01。SamplerのRep_HatとFX 4音も同方式で48 kHz・元BPM 120を保持する
-- 内蔵Audio Beatは持たず、WAV/MP3はFile EditorでSDへ保存し、本体のBeatメニューから読み込む。内蔵Flashは演奏できる短尺Kit音源を優先する
-- Resumeが存在しない初回起動と`Reset All`は、20261206_2155を基準に、Sampler 10音、Dance Kit 12音、120 BPMのKANTAN_01パターン、演奏記録、ChordのSaw Lead、および保存済みのMixer・Groove・FX設定を持つ内蔵Project `KANTAN_01` を構成する。SD assetには依存しない。`Clear Project`は空Projectを作る
-- Projectメニューは `Load` / `Save` / `File Editor` / `Clear Project` の順とする。`Load`の先頭に内蔵Project `KANTAN_01` を常設し、SDがなくても呼び出せる。読込後は`NEW PROJECT`扱いとし、内蔵Projectを上書きしない
+- Acoustic Kitは、Kick / Snare / Rim / Clap / Low-Mid-High Tom / Closed Hat / Shaker / Crash / Ride / Open Hatを用いる。ClapとShakerは従来音源を使用する。残る10音と単体のSplashはAc01シリーズとして48 kHz monoのIMA ADPCMで収録し、共通ゲインで調整した音量比を維持する。Crashは2秒以内でフェードアウトする
+- Dance KitはKANTAN_01の12音を32 kHzの4ビットIMA ADPCMで内蔵し、読み込み時に16ビットmono PCMへ展開する。Pad 5はExplosion、Pad 9はParc_Electro01。SamplerのRep_Hat、Fall_01、Fall_02、AirHorn、Jumpも同方式で48 kHzで収録する
+- 初回起動（Resumeなし）と`Reset All`では、SD不要の内蔵Project `KANTAN_01` を読み込む。Sampler 11音とAudio Beat（loop01、120 BPM、4秒）は48 kHzのIMA ADPCMで収録し、演奏記録・Mixer・Groove・FXも復元する。既存のResumeは優先する。`Clear Project`は空Projectを作る。
+- 内蔵KANTAN SynthはMelody用のPocket_Kalimba_KAWAIIWAVEとBass用のBass01。いずれも32 kHzの非圧縮PCM16で収録する。ChordはGM音源を使う。
+- Projectメニューは `Load` / `Save` / `Performance Recording` / `Clear Project` / `File Editor` の順とする。`Load`のルートに内蔵Project `KANTAN_01` と `KANTAN_00`（HOUSE、124 BPM）を常設し、SDがなくても呼び出せる。読込後は`NEW PROJECT`扱いとし、内蔵Projectを上書きしない
 - 各Patternは64 tickで1小節。内部テンポは順に116 / 100 / 120 / 124 / 88 / 110 / 104 / 82 BPM相当で、通常演奏では固有Loop長として扱う
 - Pattern Beatの `Tempo`はTap Tempo専用画面で調整する。ユーザーがBPMを知りたい場合に限り、推定値を `~***.* BPM`で表示する
 - `New Pattern` は組み込みBeat音源だけを読み込み、最初の演奏からLoop長を決める
@@ -140,12 +140,9 @@ SOUNDモードはSamplerパートへの強制移動ではなく、現在のパ�
 - 実用上は、Attackを含む短いSynth Sourceを18〜32kHz、帯域が必要な音を48kHzとして混在させ、合計約35〜60秒を制作目標とする
 - この秒数はFlash上のライブラリ総量。再生時は選択された音だけを5MBのSampler PSRAM Poolへ展開し、ライブラリ全体を同時展開しない
 
-  - Pad 1-4: KICK, SNARE, CLAP, HAT
-  - Pad 5-8: PIKO, COWBELL, CHIN, TOM
-  - Pad 9-12: 空欄
-  - 下段はKICK/SNARE/CLAP/HATの基本ビート、中段はPIKO／パーカッション／金物／TOM、上段は空欄
+- 内蔵VoiceはVOICE 1〜4の4音。FXのAirHorn（1.5秒）とJump（0.4秒）は旧AIR HORNとJUMPの参照からも読み込める。
 - 組み込みAudio Beat:
-  - `docs/Sample_Sound/` のBGM WAVをプリセットBeatとして埋め込む
+  - KANTAN_01のloop01を内蔵する
   - PCMは実ファイル長のまま保持し、Beat Repeatと実ファイル長からLoop長を再計算する
 - 終了時自動保存:
   - 電源OFF/Resetコマンドを受けた時、現在のKit状態をLittleFSの `/sampler_resume.json` へ保存する
@@ -312,18 +309,18 @@ LEDは `system_registry->rgbled_control.setColor()` で制御します。
 
 - トップメニュー8番目の `WEB Manual` は `https://kantan-play.com/sampler/manual/` をQRコードで表示する。URLは可読性を保つためドメインとパスの2行に分け、本体のいずれかのボタンまたは画面タップでトップメニューへ戻る
 
-- Sample Kit: `Load Sample Kit` / `Save Sample Kit` / `Import Sample` / `Clear Kit` / `Reset Kit`
+- Sampler Setting: `Volume` / `Load Sample Kit` / `Save Sample Kit` / `Import Sample` / `Clear Kit` / `Reset Kit` / `Pad Label` / `File Editor`
   - Sample Kitは12個のSampler Padの波形と編集設定だけを自己完結型`.ktkit`として `/sampler/kits/` に保存する。Beat、Recシーケンス、FX、各シンセパートの設定は変更しない。
   - Pattern Beatの`Select Kit`は内蔵Kitに加え、`Load Beat Kit` / `Save Beat Kit`で種類付き`.ktkit`を扱う。Sample Kitとの相互誤読込は拒否する。
   - `.ktkit`の詳細は[KTKIT file format](ktkit-format.md)を参照。旧JSON Kitは読込専用で維持し、次回保存時に`.ktkit`へ移行する。
-  - `Clear Kit`は12個のSampler Padを空にする。`Reset Kit`は内蔵Project `KANTAN_01`のSampler Kit（10音とPad編集設定）を読み込む。どちらもBeat、Rec、FX、各シンセパートの設定は変更しない。
+  - `Clear Kit`は12個のSampler Padを空にする。`Reset Kit`は内蔵Project `KANTAN_01`のSampler Kit（11音とPad編集設定）を読み込む。どちらもBeat、Rec、FX、各シンセパートの設定は変更しない。
   - Sample Kitを読み込むと、演奏途中のRecデータを残したまま音色セットだけを入れ替えられる。
-- Project: `Load` / `Save` / `File Editor` / `Clear Project`
+- Project: `Load` / `Save` / `Performance Recording` / `Clear Project` / `File Editor`
   - トップメニューの現在パート直後に常時表示し、Recだけに属さない楽曲全体のファイル操作として扱う
   - `Clear Project` は二度押しで確定し、現在のSampler、Beat、Rec、Key/Scale、シンセ音色、FX、Mixerを空の新規状態へ戻す。SD上のProject、WiFi、外部入力、Input Assign、本体表示設定は変更しない
   - Input Assignなどの機器設定はProjectへ保存せず、電源断復帰用Resumeだけに保存する
   - File EditorにはProject専用タブを用意し、SDフォルダ整理、ダウンロード、アップロード、Rename、削除を行う。現在状態のSave、Load、Clearなど、本体の演奏状態を変える操作は本体メニューで行う。`.ktkit`は単一ファイルとして管理する。旧JSON Projectと旧JSON KitのRename/削除は対応する`_assets`フォルダを一括管理し、RenameではJSON内の参照も更新する。`_assets`フォルダは内部データとして一覧から隠す
-- Music Player: `Track Volume` / `Load Music` / `Play-Pause` / `Rewind 10 sec` / `Forward 10 sec` / `Stop` / `File Editor`
+- Music Player: `Track Volume` / `Load Music` / `Play-Pause` / `Rewind 10 sec` / `Forward 10 sec` / `Stop` / `Remove Music` / `File Editor`
   - `/sampler/music/`のWAV/MP3を一覧表示する。サブフォルダは本体で開ける。作成はFile Editorで行う
   - SDファイルを開いたまま24KB単位で読み、2秒分のstereoリングへ供給する。曲全体をPSRAMへ展開しない
   - WAVはPCM/float、16/24/32bit、mono/stereo、8kHz〜48kHzを48kHz stereoへ逐次変換する
@@ -344,7 +341,7 @@ LEDは `system_registry->rgbled_control.setColor()` で制御します。
   - SD上のWAVパスがあるサンプルを復元対象とする。録音直後の未保存PCMをWAVとして書き出す処理は未実装
   - `Import Sample`: `/sampler/samples/` のWAV/MP3をファイル名順に一覧表示する。試聴可能な行ではFn1をスピーカーアイコンへ切り替え、最大2秒のプレビューを再生／停止する。OKは試聴せず割り当て先Padの選択へ進む
   - 割り当て先Pad選択中は全Padボタンを演奏画面と同じ波形付きPad表示にし、Fn3位置をBackとして使う
-- Beat Setting: `Select Beat` / `Select Kit` / `Pattern` / `Beat Volume` / `Beat Repeat` / `File Editor` / `Pad Label`
+- Beat Setting: `Select Beat` / `Select Kit` / `Pattern` / `Beat Volume` / `Beat Repeat` / `Pad Label` / `File Editor`
   - `Pattern` → `Clear Patterns`（伴奏パターンを消去）は現在のセクションのBeat・Bass・Melody・Chordのパターンをまとめて消す。自分で演奏記録したドラムやシンセの操作は残す。記録が残る場合は長さとテンポを維持し、全体を1周としてRepeatを1にする。空のシンセパートはFREE ONになる
   - `Select Beat` は `Built-in`、`SD Card`、`Sampler Pad` の3経路に分ける。内蔵は組み込みPattern、SDは`/sampler/loops/` のWAV/MP3/MID/MIDIを表示する
   - Select BeatのPattern/MIDI行でFn1を押すと、候補を本来のTempoで1周だけ試聴する。MIDIにTempo情報がない場合は120 BPMとする。現在のTempo / Beat Repeatは適用しない
@@ -386,7 +383,7 @@ LEDは `system_registry->rgbled_control.setColor()` で制御します。
   - Port AはM5ByteButton / M5ExtIO2を最大4台（各8入力、合計32ボタン）まで自動検出する
   - 割り当てはProject／Kitへ含めず、終了時の復元データに保存する
 - Connections: `MIDI Input` / `USB Mode` / `USB Host Power`
-- Wi-Fi: `Wi-Fi Setup` / `WPS` / `File Server` / `Wi-Fi Info`
+- Wi-Fi: `Update` / `Wi-Fi Setup` / `Auto Update` / `Wi-Fi Info` / `File Editor`
   - Wi-Fi Setup、File Editor、WEB ManualのQR表示中は、本体のいずれかのボタンまたは画面タップで戻る。Wi-Fi SetupとFile Editorは既存の終了処理を通し、通信とWebサーバーを安全に停止してから通常UIへ戻す
   - File Editorは複数選択とドラッグ＆ドロップを受け付ける。複数ファイルはブラウザ側のキューから1件ずつ送信し、SDへの並行書込みを行わない。全体進捗と処理中ファイルを表示する
   - File Editorの各アップロードは32KBずつSDの一時ファイルへストリーム保存し、完了後に置き換える。受信中断時は元ファイルを維持する
@@ -940,7 +937,7 @@ ENC2 / ENC3:
 ### パート別メニュー
 
 - Beatの読み込み、パターン、テンポ、音量、繰り返し設定はBeatページを開いている時だけ表示する
-- Sampler、Bass、Melody、Chordページでは、現在のパート設定、Project、Music、Rec、External Device、Wi-Fi、System、WEB Manualを表示する
+- 全パート共通で、現在のパート設定、Project、Music Setting、Loop、External Device、Wi-Fi、System、WEB Manual、File Editor の順に表示する。9番の File Editor（ファイルエディタ）は Wi-Fi メニューと同じ機能を直接開く
 
 ### パート音量
 

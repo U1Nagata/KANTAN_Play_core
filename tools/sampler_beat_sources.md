@@ -1,10 +1,10 @@
-# KANTAN Sampler ビート32種・試聴用メモ
+# KANTAN Sampler ビート33種・試聴用メモ
 
 各MIDIは4/4拍子の2小節。トラック1がDrums（Ch 10）、トラック2がBass（Ch 1）、トラック3がMelody（Ch 2）、トラック4がChord（Ch 3）。WEBファイラーで読み直すときはMelodyとChordにそれぞれトラック3と4を選び、「Start Bar」を1、「Bars」を2に設定する。DAWではファイルのテンポを採用し、タイミングを比較する際は再クオンタイズを切る。音色は本体のキットとBass設定に依存する。
 
 ## 編曲の出典
 
-既存9組のデータはファーム内の各配列から抽出。新規23組は以下のパブリックドメイン楽譜の短い楽節を編曲した。現代の録音、参考記事のMIDIや譜例は使用していない。catalog.csv の Source は低音の主な素材を示す。
+ROCKは裏拍のキックに変化をつけた8ビート。既存9組のデータはファーム内の各配列から抽出。新規23組は以下のパブリックドメイン楽譜の短い楽節を編曲した。現代の録音、参考記事のMIDIや譜例は使用していない。catalog.csv の Source は低音の主な素材を示す。
 
 - **B12 / B13**　J.S.バッハ《平均律クラヴィーア曲集》第1巻、前奏曲 BWV 846。第1小節と、第2または第3小節の分散和音を低域に移した。各小節前半の8音を反復、一部を抜き出し、音価を拡大または短縮。[Franz Kroll校訂、Bach-Gesellschaft 第14巻、1866年、#173661](https://imslp.org/wiki/Well-Tempered_Clavier,_Book_1,_BWV_846-869_(Bach,_Johann_Sebastian))
 - **M**　モーツァルト《ピアノソナタ K.545》第1楽章第1小節の左手。アルベルティ・バスを移調、反復。Bossa Novaでは低音と上声の2音を抜粋。[Breitkopf & Härtel、1878年](https://imslp.org/wiki/Piano_Sonata_K.545_%28Mozart%2C_Wolfgang_Amadeus%29)
@@ -15,7 +15,7 @@
 
 ## アルペジエイターの刻み
 
-全32組のBassはMIDIノート36に固定。MelodyとChordは刻みの伝達用にノート60を使い、本体では音程を取り込まない。演奏時はFREE OFFでパッドを押して音程や和音を指定する。DAWでChordトラックだけを再生した場合は単音になる。
+全33組のBassはMIDIノート36に固定。MelodyとChordは刻みの伝達用にノート60を使い、本体では音程を取り込まない。演奏時はFREE OFFでパッドを押して音程や和音を指定する。DAWでChordトラックだけを再生した場合は単音になる。
 
 Melodyは上記ビゼーのハバネラ伴奏の音価を倍にしたもの（H）と、ベートーヴェンの冒頭動機（V）のリズムを使用。CSVのMelody 1・2は各小節の素材で、数字は16分音符単位の後ろへの移動量。小節末を越す打点は先頭に折り返す。強い音を伸ばし、次の拍頭をまたぐようにした。
 
@@ -45,17 +45,18 @@ Chordはモーツァルトの左手を拍ごとにまとめた形（M）、そ�
 |18|Jersey Club|138|後半にキックが集まる5打型。[Jersey Club](https://sonaa.ca/en/styles/bass/jersey-club/)|
 |19|Phonk|150|金属的な打音をライドで代用。[Phonk](https://www.native-instruments.com/blogs/blog/phonk-music)|
 |20|Baile Funk|130|高低のタムを使った応答。[Tamborzãoの背景](https://www.scielo.br/j/rieb/a/SWCd78kym5k9mG5RtmRLSPK/?lang=pt)|
-|21|8 Beat|120|既存ROCK。8分のハットを基準にした演奏用。|
-|22|City Pop|108|細かいハットと食い込むベース。[ジャンルの背景](https://www.sg.emb-japan.go.jp/JCC/E-Magazine-May-2023-City-Pop.html)|
-|23|Funk|104|既存。低音の休符と強弱。|
-|24|Shuffle|116|8分を2対1にして跳ねを強調。[Shuffle](https://www.drumeo.com/beat/bernard-purdie-drum-lessons/)|
-|25|Jazz Swing|148|ライドと4分のベースの対比。[ジャズドラム](https://www.drumeo.com/beat/?p=6953)|
-|26|Reggae|82|既存。1拍目を空けたワンドロップ。|
-|27|Reggaeton|94|キックの間に入るスネアとハバネラの低音。[Reggaeton](https://www.musicradar.com/news/beat-building-how-to-produce-a-reggaeton-beat)|
-|28|Bossa Nova|128|2小節でリムの位置が変化。[Bossa Nova](https://www.drumeo.com/beat/the-bossa-nova/)|
-|29|Amapiano|112|シェイカーと低いタム。ログドラムの役割をキットで近似。[Amapiano](https://sonaa.ca/en/styles/house/amapiano/)|
-|30|Arabian|104|Maqsumを参考に低音と高音をタムとリムに分けた。[Maqsum](https://maqamworld.com/en/iqaa/maqsum.php)|
-|31|Matsuri|124|低い太鼓の連打と高い合いの手。ライドを鉦に見立てた。[和太鼓の演奏文化](https://www.japanpitt.pitt.edu/sites/default/files/contemporary_taiko_performance_in_japan_i.pdf)|
-|32|Pop|100|旧POP。一定のBassに、拍をまたぐMelodyと2拍ごとのChordを重ねる。|
+|21|8 Beat|120|キックのシンコペーションと2小節目のタムフィル。|
+|22|ROCK|120|キックを1小節目の2拍裏、2小節目の3拍裏にも追加。最後の8分でハットを開く。|
+|23|City Pop|108|細かいハットと食い込むベース。[ジャンルの背景](https://www.sg.emb-japan.go.jp/JCC/E-Magazine-May-2023-City-Pop.html)|
+|24|Funk|104|既存。低音の休符と強弱。|
+|25|Shuffle|116|8分を2対1にして跳ねを強調。[Shuffle](https://www.drumeo.com/beat/bernard-purdie-drum-lessons/)|
+|26|Jazz Swing|148|ライドと4分のベースの対比。[ジャズドラム](https://www.drumeo.com/beat/?p=6953)|
+|27|Reggae|82|既存。1拍目を空けたワンドロップ。|
+|28|Reggaeton|94|キックの間に入るスネアとハバネラの低音。[Reggaeton](https://www.musicradar.com/news/beat-building-how-to-produce-a-reggaeton-beat)|
+|29|Bossa Nova|128|2小節でリムの位置が変化。[Bossa Nova](https://www.drumeo.com/beat/the-bossa-nova/)|
+|30|Amapiano|112|シェイカーと低いタム。ログドラムの役割をキットで近似。[Amapiano](https://sonaa.ca/en/styles/house/amapiano/)|
+|31|Arabian|104|Maqsumを参考に低音と高音をタムとリムに分けた。[Maqsum](https://maqamworld.com/en/iqaa/maqsum.php)|
+|32|Matsuri|124|低い太鼓の連打と高い合いの手。ライドを鉦に見立てた。[和太鼓の演奏文化](https://www.japanpitt.pitt.edu/sites/default/files/contemporary_taiko_performance_in_japan_i.pdf)|
+|33|Pop|100|旧POP。一定のBassに、拍をまたぐMelodyと2拍ごとのChordを重ねる。|
 
 Viralの9組は含まない。

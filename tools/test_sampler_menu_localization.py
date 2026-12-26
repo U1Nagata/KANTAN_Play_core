@@ -18,6 +18,13 @@ translations = dict(re.findall(r'\{ "([^"]+)", "([^"]+)" \}', LOCALE))
 menu_definitions = block("static const sampler_menu_item_t* menu_root_items_for_current_page", "static void service_surface_sync(")
 labels = set(re.findall(r'\{ "([^"]+)",\s+menu_item_kind_t::', menu_definitions))
 
+# Keep the same shortcut position even when optional Beat rows are hidden.
+for menu in ("items", "menu_kit_items", "menu_project_items", "menu_loop_bgm_items",
+             "menu_music_track_items", "menu_wifi_items"):
+    rows = block(f"sampler_menu_item_t {menu}[] = {{", "};")
+    assert rows.count("menu_action_t::wifi_file_editor") == 1, menu
+    assert rows.rstrip().endswith("menu_action_t::wifi_file_editor },"), menu
+
 # Protocol, format and product names intentionally remain language-neutral.
 language_neutral = {
     "Wi-Fi", "WPS", "LED", "General MIDI", "USB MIDI Device", "USB MIDI PC",

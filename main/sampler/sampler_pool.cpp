@@ -623,7 +623,7 @@ void sampler_pool_t::analyzeSynthSustain(uint8_t index)
   analyze_synth_sustain(slot[index]);
 }
 
-bool sampler_pool_t::loadWav(uint8_t index, const char* display_name, const uint8_t* wav_data, size_t wav_size)
+bool sampler_pool_t::loadWav(uint8_t index, const char* display_name, const uint8_t* wav_data, size_t wav_size, bool preserve_level)
 {
   if (index >= def::pad::pad_count) { return false; }
 
@@ -654,7 +654,7 @@ bool sampler_pool_t::loadWav(uint8_t index, const char* display_name, const uint
     pcm[i] = wav_resampled_mono_frame(info, i, target_rate);
     report_import_progress(i);
   }
-  normalize_pcm_for_pad(pcm, frames);
+  if (!preserve_level) { normalize_pcm_for_pad(pcm, frames); }
 
   auto& s = slot[index];
   initialize_asset_sample_slot(s, asset, 0, frames, target_rate, display_name);
@@ -1399,7 +1399,7 @@ size_t beat_pool_t::freeBytes(void)
 }
 
 bool beat_pool_t::loadWav(uint8_t index, const char* display_name,
-                          const uint8_t* wav_data, size_t wav_size)
+                          const uint8_t* wav_data, size_t wav_size, bool preserve_level)
 {
   if (index >= def::pad::pad_count) { return false; }
   wav_info_t info;
@@ -1424,7 +1424,7 @@ bool beat_pool_t::loadWav(uint8_t index, const char* display_name,
   }
   // Beat one-shots use the same conservative -12dBFS reference as Sample.
   // The master limiter remains the final protection for dense patterns.
-  normalize_pcm_for_pad(pcm, frames);
+  if (!preserve_level) { normalize_pcm_for_pad(pcm, frames); }
 
   erase(index);
   initialize_new_sample_slot(slot[index], pcm, frames, target_rate, display_name);

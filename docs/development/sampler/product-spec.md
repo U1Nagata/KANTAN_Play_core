@@ -517,7 +517,7 @@ Input Assign、Wi-Fi、画面輝度などの本体設定はProjectへ含めま�
 - Clear Project
 - 保存先: `/sampler/projects/`
 
-Loadの先頭に内蔵Project `KANTAN_01` を表示します。読み込みは`OK`を2回押して確認します。Clear Projectは確認後に音楽データを空にし、Acoustic Kitだけを読み込みます。Wi-Fi、外部入力、
+Loadのルートには内蔵Project `KANTAN_01` と `KANTAN_00`（HOUSE、124 BPM）を表示します。読み込みは`OK`を2回押して確認します。Clear Projectは確認後に音楽データを空にし、Acoustic Kitだけを読み込みます。Wi-Fi、外部入力、
 Input Assign、本体設定、SD上の保存済みファイルは消しません。
 
 ### Resume
@@ -742,7 +742,7 @@ Wi-Fi、外部入力、Input Assign、本体設定、SD上の保存済みProject
 
 ### Reset Kit
 
-内蔵Project `KANTAN_01`に含まれる10個のSampler音源とPad編集設定へ戻します。Beat、Rec、
+内蔵Project `KANTAN_01`に含まれる11個のSampler音源とPad編集設定へ戻します。Beat、Rec、
 FX、Mixer、Key / Scaleは変更しません。SD上のDefault Kitの有無には依存しません。
 
 ### Reset All
