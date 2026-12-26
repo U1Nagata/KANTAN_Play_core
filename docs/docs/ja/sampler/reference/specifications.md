@@ -32,7 +32,7 @@
 | Music Player | WAV、MP3 |
 | サンプルキット / ビートキット | 自己完結型 `.ktkit` 単一ファイル |
 | Project | KTPROJ（音源を内包、Musicは別途読み込み）。旧JSONも読み込み可 |
-| Performance Recording | WAV |
+| WAV Recording | WAV |
 
 WAV / MP3はmono / stereoを受け付けます。本体内部では用途に合わせて変換されます。
 
@@ -56,6 +56,6 @@ WAV / MP3はmono / stereoを受け付けます。本体内部では用途に合�
 | サンプルキット | `/sampler/kits/` |
 | Project | `/sampler/projects/` |
 | Music | `/sampler/music/` |
-| Performance Recording | `/sampler/recordings/` |
+| WAV Recording | `/sampler/recordings/` |
 
 通常はフォルダーを直接操作せず、ファイルエディタまたは本体メニューを使います。

@@ -66,4 +66,4 @@ Musicを読み込んだ状態でFXモードへ入ると、FXの対象は次の2�
 `Remove Music`はSDカード上のファイルを削除しません。現在の演奏からMusicを外す操作です。
 
 !!! note
-    Music Playerの再生中は、演奏全体をWAVへ残すPerformance Recordingを同時には使えません。
+    Music Playerの再生中は、演奏全体をWAVへ残すWAV Recordingを同時には使えません。

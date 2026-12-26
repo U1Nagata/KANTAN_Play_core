@@ -76,7 +76,7 @@ int main(){
   using S=kit_edit_state_t;
   const S states[]={S::select_wav,S::select_bgm_wav,S::select_kit_file,S::select_project_file,S::select_music_file,S::select_synth_file};
   synth_file_kind=synth_file_kind_t::kantan_synth;
-  for(int i=0;i<count;++i){
+  for(int i=0;i<player;++i){
     auto kind=kind_t(i);
     kit_edit_state=states[i];
     std::string base=roots[i]+1, sub=base+"/音源/Drums.wav";
@@ -124,6 +124,26 @@ int main(){
   include_beat_presets=true; open_sd_menu(beat,false);assert(has("pattern:Beat"));
   synth_file_kind=synth_file_kind_t::kantan_synth;
   open_sd_menu(synth,false);assert(has("builtin:Keys"));
+  kit_edit_state=S::select_music_file;
+  std::ofstream("root.MP3");
+  fs::create_directories("other/deep");
+  std::ofstream("other/deep/take.wav");
+  std::ofstream("other/deep/ignore.ktproj");
+  open_sd_menu(player,true);
+  assert(std::string(kit_wav_dir)=="/sampler" && has("..") && has("projects/"));
+  assert(navigate_sd_menu(true));
+  assert(has("root.MP3") && !has("..") && !navigate_sd_menu(true));
+  assert(enter("other/") && enter("deep/") && has("take.wav") && !has("ignore.ktproj"));
+  assert(!enter("take.wav") && join(kit_wav_dir,"take.wav")=="/other/deep/take.wav");
+  assert(navigate_sd_menu(true) && navigate_sd_menu(true) && !navigate_sd_menu(true));
+  assert(kit_wav_list[menu_cursor].filename=="other/" && join("/","a.wav")=="/a.wav");
+  assert(!valid_dir(player,"/../other") && !valid_dir(player,"//other"));
+  assert(enter("sampler/") && enter("projects/") && has("set_assets/"));
+  open_sd_menu(player,true);
+  assert(std::string(kit_wav_dir)=="/sampler");
+  fs::rename("sampler","elsewhere");
+  open_sd_menu(player,true);
+  assert(std::string(kit_wav_dir)=="/" && has("root.MP3"));
   assert(clears>0);
 }
 '''

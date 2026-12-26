@@ -35,7 +35,7 @@ RECモードでは、パッドを押したタイミングを記録し、同じ�
 
 Loop Sectionは、同じ音色やTempoのままRecとパターンビートだけを切り替える曲展開用の区間です。1〜4 Section使えます。
 
-1. 下のダイヤルでメニューを開き、`Rec` → `Add Loop Section`を選びます
+1. 下のダイヤルでメニューを開き、`Loop` → `Add Loop Section`を選びます
 2. 現在の演奏を土台にするなら`Duplicate Current Loop`、パターンビートだけを残して新しく演奏するなら`Add Blank Loop`を選びます
 3. 新しいSectionは現在位置の直後へ追加されます。ENC3でSectionを選び、Recへ音を足す／消すことで別展開を作ります
 

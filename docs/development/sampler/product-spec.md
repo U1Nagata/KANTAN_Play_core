@@ -17,7 +17,7 @@
 - 表示名は、原則として実機画面の英語表記を使用します。
 - 製品説明では内部用語のAudio/Patternを必要以上に強調せず、どちらも`Beat`として説明します。
 - `Rec`はループへ演奏を記録する機能、`Sample Recording`はPadへの録音、
-  `Performance Recording`は最終演奏をWAVへ保存する機能として区別します。
+  `WAV Recording`は最終演奏をWAVへ保存する機能として区別します。
 - `BGM`は旧称とし、現行の実機UI、File Editor、マニュアル、Webサイトでは使用しません。
 - この文書と実機動作に差が見つかった場合は、推測で補わず仕様書を更新してください。
 
@@ -30,7 +30,7 @@ Webサイトとマニュアルは、次の意味で用語を統一します。
 | `Beat` | リズムの土台。Pattern Beat、または繰り返し再生するWAV / MP3のAudio Beat |
 | `Rec` | Pad演奏を記録し、Loop再生する機能 |
 | `Loop` | Recで記録した演奏データとその繰り返し再生。Beat素材の名称には使わない |
-| `Music` | Music Playerで再生する曲全体のWAV / MP3。Beatとは別の音源 |
+| `Music` | Music Trackで再生する曲全体のWAV / MP3。Beatとは別の音源 |
 | `Sample Repeat` | 1つのSample PadをFullまたはGrid単位で反復する再生方式 |
 | `Sustain Loop` | Sample Synthで波形の一部を循環再生し、音を伸ばす機能 |
 
@@ -345,7 +345,7 @@ Tempoはテンポ変更メニュー、Recは演奏記録メニューを開きま
 
 - Recへ追加せず、現在パートを自由演奏
 - ループ再生中も生演奏を重ねられる
-- Fn1: Loop Play / Stop。ProjectメニューでPerformance RecordingをOnにした場合は録音開始 / 停止
+- Fn1: Loop Play / Stop。LoopメニューでWAV RecordingをOnにした場合は録音開始 / 停止
 - Fn2はMelodyでTOUCH、それ以外のパートでMute
 - Bass、Melody、ChordはFn3で各パートのFREEを切り替える
 - Bass・Melody・Chordは現在のSectionにそのパートのパターンがない場合、FREE ON固定。Fn3を押すと「パターンなし」と表示する。パターンを設定・取り込みしたパートはFREE OFF、削除したパートはFREE ONに切り替わる。登録済みならFn3で自由に切り替えられ、選択はプロジェクトに保存される。
@@ -380,7 +380,7 @@ Sampleや各パートの音色、Key、Loop長、Tempo/Groove、FX/Mixer、Audio
 - 通常演奏中はENC2でPerformance Part、ENC3でLoop Sectionを選択
 - 停止中は即時切替。再生中は次のLoop先頭へ予約し、画面に`S1 > S3`のように表示
 - 予約後に現在Sectionへ戻すと予約解除
-- Recメニューは`Quantize / Clear Rec / Add Loop Section / Delete Loop Section / Save as Beat`
+- Loopメニューは`Clear Rec / Clear Loop / Add Loop Section / Delete Loop Section / Quantize / WAV Recording / Save as Beat`
 - `Add Loop Section`には、現在Section全体を直後へ複製する`Duplicate Current Loop`と、現在のPattern Beatだけを引き継いでユーザー演奏なしのSectionを直後へ作る`Add Blank Loop`がある
 - 追加時はコピー元と追加先をメッセージで表示する。最大4 Section。再生中は追加先への移動をLoop境界へ予約
 - Deleteは2回押しで確定し、最低1 Sectionを残す。再生中はLoop境界で削除
@@ -412,7 +412,7 @@ Delete履歴はパートごとに保持し、Sectionを移動した時に破棄�
 ## FXモード
 
 最終ミックスへリアルタイム効果を加えます。FX操作自体はRecイベントへ保存しませんが、
-Performance Recordingには結果を含めます。
+WAV Recordingには結果を含めます。
 
 ### FX Pad
 
@@ -470,12 +470,12 @@ FX中にFn3でMixerへ切り替えます。もう一度Fn3を押すまで維持�
 Mixer Muteは音源全体を無音にせず、記録済みシーケンスだけを止めます。Padや外部機器からの
 生演奏は鳴るため、記録演奏からライブ演奏へ即時に切り替えられます。
 
-## Performance Recording
+## WAV Recording
 
-Projectメニューで`Performance Recording`をOnにすると録音待機状態になり、PLAYまたはFXのFn1で
+Loopメニューで`WAV Recording`をOnにすると録音待機状態になり、PLAYまたはFXのFn1で
 Loop再生と最終ミックス録音を開始します。もう一度Fn1を押して停止します。
 
-- SDカードが必要。Music PlayerでMusicを読み込んでいる間はOnにできない
+- SDカードが必要。Music TrackでMusicを読み込んでいる間はOnにできない
 - 待機中は録音待機マーク、録音中は赤い録音マークをステータスバーへ表示
 - Beat、Sampler、Bass、Melody、Chord、Scratch、Repeat、Filter、Delayなど最終出力をWAVへ保存
 - 停止後は確認状態に入り、短押しで保存、長押しで一時録音を削除
@@ -534,11 +534,25 @@ SDがない場合、未保存録音は電源断後に復元できません。
 - Pattern Beat: MID / MIDI
 - Project: JSONと対応する`_assets`フォルダ
 - Sample Kit / Beat Kit: 設定とユーザーPCMを含む単一`.ktkit`パッケージ。内蔵音源はID参照
-- Music Player: WAV / MP3（SDからストリーミング再生）
+- Music Track / Music Player: WAV / MP3（SDからストリーミング再生）
 - 内部PCM: mono / PCM16
 - 再生出力: 48kHz
 
-## Music Player
+## Music Player（ミュージックプレイヤー）
+
+「ミュージック設定」の6番から開く再生専用の機能です。最初に `/sampler` を開きます。`..` でSDカードのルートへ移動できます。
+WAVまたはMP3を選んで決定すると再生が始まります。WAV録音を保存した `/sampler/recordings/` も開けます。
+曲の終了後は停止します。
+
+- 上ダイヤルでマスター音量を変更します。
+- 再生画面のFn1または下ダイヤル押下で再生・一時停止を切り替えます。
+- Backで停止して元の一覧に戻ります。Exitでプレイヤーを終了します。
+
+プレイヤーに入ると演奏を停止し、パッド・外部入力による演奏とFXを無効にします。
+キー、テンポ、ミキサー設定は変更しません。元のMusic Trackは停止状態で選択を復元します。
+WAV録音中は開けません。
+
+## Music Track（ミュージックトラック）
 
 SDカードの`/sampler/music/`に保存したWAVまたはMP3を、曲全体をRAMへ展開せずに再生します。
 
@@ -550,7 +564,7 @@ SDカードの`/sampler/music/`に保存したWAVまたはMP3を、曲全体をR
 - File Editor
 
 WAV / MP3のmono / stereoを受け付け、48kHz stereoへ変換して出力します。MP3のシーク位置は
-ビットレートから求める近似位置です。Music PlayerとPerformance Recordingの同時使用は行いません。
+ビットレートから求める近似位置です。Music TrackとWAV Recordingの同時使用は行いません。
 
 Music出力は高音圧の楽曲にヘッドルームを作るため、Track VolumeとMixerがともに
 100%でも元データの約60%とします。Track VolumeはProjectに保存される基本音量、
@@ -570,11 +584,11 @@ Beat Repeatを2倍・4倍に増やし、Beatだけでなく全パートの記録
 
 `Eject SD Card`は二度押しで確認します。MusicのSDストリームとメニュープレビューを閉じ、
 ファイル一覧を無効化してアンマウントした後、`SD CARD / SAFE TO REMOVE`を大きく表示します。
-Performance Recording中または録音結果の保存待ち、Project / Kit等のファイル処理中、
+WAV Recording中または録音結果の保存待ち、Project / Kit等のファイル処理中、
 File Editor使用中は、処理理由を添えた`BUSY`表示でEjectを拒否します。
 
 Eject後も、すでにRAM / PSRAMへ読み込まれたSample、Audio Beat、KANTAN Synth、Recイベントは
-演奏できます。Music、SDからのLoad / Save、File Editor、Performance Recordingは利用できません。
+演奏できます。Music、SDからのLoad / Save、File Editor、WAV Recordingは利用できません。
 ファイルパスはProject状態として保持できますが、古いファイルハンドルと一覧は再利用しません。
 
 カードを挿し直した後は`Load SD Card`を明示的に実行します。古い媒体状態を破棄してマウントし、
@@ -582,7 +596,7 @@ Eject後も、すでにRAM / PSRAMへ読み込まれたSample、Audio Beat、KAN
 現在RAM上で演奏しているProject / Kitを自動的に差し替えません。起動時にカードがない場合も、
 後から挿してこの操作で認識できます。
 
-予期しないI/O失敗では新しいSD処理を停止し、MusicとPerformance Recordingを安全側へ止め、
+予期しないI/O失敗では新しいSD処理を停止し、MusicとWAV Recordingを安全側へ止め、
 同じエラーの連続表示や自動再マウントを行いません。復旧は`System > SD Card > Load SD Card`から行います。
 これは任意のタイミングのホットスワップを保証する機能ではありません。書込み中の物理抜去による
 ファイル破損を完全には防げないため、必ずEject完了表示を待ってから抜くよう案内します。

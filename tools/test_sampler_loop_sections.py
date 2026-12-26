@@ -31,16 +31,14 @@ def main() -> None:
         source,
         re.DOTALL,
     )
-    assert menu, "Rec menu definition"
-    ordered(
-        menu.group(1),
-        '"Quantize"',
-        '"Clear Rec"',
-        '"Clear Loop"',
-        '"Add Loop Section"',
-        '"Delete Loop Section"',
-        '"Save as Beat"',
-    )
+    assert menu, "Loop menu definition"
+    assert re.findall(r'\{ "([^"]+)"', menu.group(1)) == [
+        "Clear Rec", "Clear Loop", "Add Loop Section", "Delete Loop Section",
+        "Quantize", "WAV Recording", "Save as Beat",
+    ]
+    assert menu.group(1).count("menu_value_t::performance_recording") == 1
+    project = source.split("menu_project_items[] = {", 1)[1].split("};", 1)[0]
+    assert "menu_value_t::performance_recording" not in project
     add_menu = re.search(
         r"static constexpr const sampler_menu_item_t menu_loop_section_add_items\[\]\s*=\s*\{(.*?)\n\};",
         source,

@@ -87,14 +87,21 @@ using def::mode::sampler_mode_t;
 // CoreS3 routes both its LCD and SD slot through SPI2. M5GFX and SdFat each
 // protect their own transactions, but those locks are not shared between the
 // libraries. This outer guard prevents an LCD transfer from changing the bus
-// while an SD Music block is being read. Keep guarded transfers short.
+// during a Music read or recording write. Keep guarded transfers short.
 class display_spi_guard_t {
 public:
-  display_spi_guard_t() { kp::spi_lock(); }
-  ~display_spi_guard_t() {
+  explicit display_spi_guard_t(bool enabled = true) : locked(enabled) {
+    if (locked) kp::spi_lock();
+  }
+  ~display_spi_guard_t() { release(); }
+  void release() {
+    if (!locked) return;
+    locked = false;
     M5.Display.waitDMA();
     kp::spi_unlock();
   }
+private:
+  bool locked;
   display_spi_guard_t(const display_spi_guard_t&) = delete;
   display_spi_guard_t& operator=(const display_spi_guard_t&) = delete;
 };
@@ -1613,11 +1620,18 @@ static constexpr uint32_t performance_record_delete_hold_ms = 500;
 static constexpr const char* performance_record_pending_path =
   "/sampler/recordings/.Performance_pending.wav";
 static bool performance_record_armed = false;
+static uint32_t performance_record_media_generation = 0;
 static bool performance_record_confirm_active = false;
 static bool performance_record_confirm_pressed = false;
 static bool performance_record_confirm_delete_attempted = false;
 static bool performance_record_confirm_delete_completed = false;
 static uint32_t performance_record_confirm_press_msec = 0;
+// Only the worker may consume PCM while busy. The UI owns the final short
+// block, file close, error handling and all user-visible state after handoff.
+static std::atomic<bool> performance_writer_busy{false};
+#if !defined(M5UNIFIED_PC_BUILD)
+static TaskHandle_t performance_writer_task = nullptr;
+#endif
 static volatile bool performance_record_active = false;
 static volatile bool performance_record_finishing = false;
 static volatile bool performance_record_done = false;
@@ -1626,9 +1640,7 @@ static int16_t* performance_record_ring = nullptr;
 static int16_t* performance_record_write_buffer = nullptr;
 static char performance_record_path[80] = {};
 static volatile uint32_t performance_record_data_bytes = 0;
-#if !defined(M5UNIFIED_PC_BUILD)
-static TaskHandle_t performance_record_writer_task_handle = nullptr;
-#endif
+static const char* performance_record_sd_error = nullptr;
 static bool loop_quantize_enabled = true;
 static uint8_t loop_quantize_option_index = 2;  // 32分割
 static uint8_t loop_note_off_quantize_option_index = 3;  // 64分割
@@ -1674,6 +1686,8 @@ static bool dirty_wave = false;
 static bool dirty_header = false;
 static bool dirty_tabs = false;
 static bool menu_visible = false;
+static bool sd_player_active = false;
+static bool sd_player_screen = false;
 // Retained regions normally follow page changes through short dirty updates.
 // Keep their last confirmed identity so a boot-time async transfer cannot
 // leave a previous page (notably Bass) on the upper surface indefinitely.
@@ -2426,6 +2440,7 @@ enum class beat_rec_load_mode_t : uint8_t {
 static void execute_pending_beat_load(beat_rec_load_mode_t mode);
 static uint8_t detect_loaded_beat_swing_amount(bool* confident = nullptr);
 static void ensure_pattern_tempo_metadata(void);
+static bool prepare_performance_recording(void);
 static bool begin_performance_recording(void);
 static void finish_performance_recording(void);
 static void service_performance_recording(void);
@@ -3778,6 +3793,7 @@ static void draw_header(bool force = false) {
     return;
   }
 
+  display_spi_guard_t lcd(performance_record_active);
   d.startWrite();
   if (force || !cache.valid || static_changed) {
     // レイアウトや文字列が変わる時だけヘッダー全体を組み直す。
@@ -3866,6 +3882,7 @@ static void draw_header(bool force = false) {
     }
   }
   d.endWrite();
+  lcd.release();
 
   cache.valid = true;
   cache.battery = battery;
@@ -4897,9 +4914,11 @@ static void service_sample_preview_cursor(uint32_t now)
   restore_sample_preview_cursor_columns(cursor_x);
 
   auto& d = M5.Display;
+  display_spi_guard_t lcd(performance_record_active);
   d.startWrite();
   d.drawFastVLine(cursor_x, wave_y + 2, wave_canvas.height() - 4, 0xB0E8FFu);
   d.endWrite();
+  lcd.release();
   sample_preview_cursor_prev_x = cursor_x;
 }
 
@@ -5589,6 +5608,7 @@ static void restore_wave_canvas_columns(int center_x)
   const int x = std::max(0, center_x - 1);
   const int width = std::min<int>(3, wave_canvas.width() - x);
   if (width <= 0) { return; }
+  display_spi_guard_t lcd(performance_record_active);
   M5.Display.setClipRect(x, wave_y, width, wave_canvas.height());
   wave_canvas.pushSprite(0, wave_y);
   M5.Display.clearClipRect();
@@ -5624,6 +5644,7 @@ static void flush_loop_timeline_dirty_spans(void)
     const auto& span = loop_timeline_dirty_spans[i];
     const int width = span.right - span.left + 1;
     if (width <= 0) { continue; }
+    display_spi_guard_t lcd(performance_record_active);
     M5.Display.setClipRect(span.left, wave_y, width, wave_canvas.height());
     wave_canvas.pushSprite(0, wave_y);
     M5.Display.clearClipRect();
@@ -5723,6 +5744,7 @@ static void draw_loop_cursor_only(uint32_t length_ms)
   restore_wave_canvas_columns(loop_cursor_prev_x);
   restore_wave_canvas_columns(play_x);
   auto& d = M5.Display;
+  display_spi_guard_t lcd(performance_record_active);
   d.startWrite();
   uint32_t cursor_color = loop_playing ? 0xFFFFFFu : 0x808090u;
   int chip_x = 0;
@@ -5740,6 +5762,7 @@ static void draw_loop_cursor_only(uint32_t length_ms)
     d.drawFastVLine(play_x, wave_y, wave_canvas.height(), cursor_color);
   }
   d.endWrite();
+  lcd.release();
   loop_cursor_prev_x = play_x;
 }
 
@@ -5767,6 +5790,7 @@ static void service_loop_length_label_overlay(void)
     // The label was drawn directly over this untouched canvas region while
     // stopped.  Restoring this tiny clipped area exposes the cached notes
     // immediately when the transport begins.
+    display_spi_guard_t lcd(performance_record_active);
     M5.Display.setClipRect(x, wave_y + y, width, loop_length_label_overlay_h);
     wave_canvas.pushSprite(0, wave_y);
     M5.Display.clearClipRect();
@@ -5782,6 +5806,7 @@ static void service_loop_length_label_overlay(void)
     loop_length_label_overlay_visible = false;
     return;
   }
+  display_spi_guard_t lcd(performance_record_active);
   auto& d = M5.Display;
   d.fillRect(x, wave_y + y, width, loop_length_label_overlay_h, 0x080810u);
   d.setFont(&fonts::efontJA_16_b);
@@ -6345,6 +6370,7 @@ static void cancel_hold_progress(hold_progress_kind_t kind)
   if (restore_chip) {
     wait_wave_transfer_job();
     wait_ui_dirty_transfers();
+    display_spi_guard_t lcd(performance_record_active);
     M5.Display.setClipRect(chip_x, wave_y + chip_y, chip_w, chip_h);
     wave_canvas.pushSprite(0, wave_y);
     M5.Display.clearClipRect();
@@ -6411,6 +6437,7 @@ static void service_hold_progress(uint32_t now)
   // Draw directly to the display: this keeps a held button responsive even
   // when the background timeline is intentionally throttled.
   auto& d = M5.Display;
+  display_spi_guard_t lcd(performance_record_active);
   d.startWrite();
   int chip_x = 0;
   int chip_y = 0;
@@ -6453,6 +6480,7 @@ static void service_hold_progress(uint32_t now)
   hold_progress_drawn_percent = percent;
   hold_progress_needs_redraw = false;
   d.endWrite();
+  lcd.release();
 }
 
 static bool fn_information_chip_bounds(int* x, int* y, int* w, int* h)
@@ -6629,6 +6657,7 @@ static void draw_beat_name_lines(m5gfx::LovyanGFX& d, const char* name,
     do {
       const char* next = next_beat_name_character(end);
       const size_t bytes = next - name;
+      if (bytes >= sizeof(line)) break;
       memcpy(line, name, bytes);
       line[bytes] = 0;
       if (end != name && d.textWidth(line) > width) { break; }
@@ -7693,10 +7722,12 @@ static void draw_pad_frame(int pad)
   const int x = grid_x + (pad % 4) * col_pitch;
   const int y = grid_y + (pad / 4) * row_pitch;
   auto& d = M5.Display;
+  display_spi_guard_t lcd(performance_record_active);
   d.startWrite();
   d.drawRoundRect(x, y, pad_w, cell_h, 6, frame);
   d.drawRoundRect(x + 1, y + 1, pad_w - 2, cell_h - 2, 5, frame);
   d.endWrite();
+  lcd.release();
 }
 
 static void draw_pad_submenu_arrow(m5gfx::LovyanGFX& d, int x, int y, uint32_t accent)
@@ -8420,9 +8451,11 @@ static void draw_pad(int pad)
     }
     if (canvas_index < 0) {
       auto& d = M5.Display;
+      display_spi_guard_t lcd(performance_record_active);
       d.startWrite();
       draw_pad_content(d, pad);
       d.endWrite();
+      lcd.release();
       return;
     }
     auto& c = ui_dirty_canvas[canvas_index];
@@ -8445,14 +8478,17 @@ static void draw_pad(int pad)
       return;
     }
 #endif
+    display_spi_guard_t lcd(performance_record_active);
     c.pushSprite(x, y);
     ui_dirty_canvas_busy[canvas_index] = false;
     return;
   }
   auto& d = M5.Display;
+  display_spi_guard_t lcd(performance_record_active);
   d.startWrite();
   draw_pad_content(d, pad);
   d.endWrite();
+  lcd.release();
 }
 
 static constexpr const uint32_t edit_vol_color   = button_green_label;
@@ -8657,9 +8693,11 @@ static void draw_fn(int fn)
     }
     if (canvas_index < 0) {
       auto& d = M5.Display;
+      display_spi_guard_t lcd(performance_record_active);
       d.startWrite();
       draw_fn_content(d, fn);
       d.endWrite();
+      lcd.release();
       return;
     }
     auto& c = ui_dirty_canvas[canvas_index];
@@ -8680,14 +8718,17 @@ static void draw_fn(int fn)
       return;
     }
 #endif
+    display_spi_guard_t lcd(performance_record_active);
     c.pushSprite(fn_x, y);
     ui_dirty_canvas_busy[canvas_index] = false;
     return;
   }
   auto& d = M5.Display;
+  display_spi_guard_t lcd(performance_record_active);
   d.startWrite();
   draw_fn_content(d, fn);
   d.endWrite();
+  lcd.release();
 }
 
 static void draw_grid(void) {
@@ -8761,6 +8802,7 @@ static bool present_current_grid_cache()
     return false;
   }
 #endif
+  display_spi_guard_t lcd(performance_record_active);
   grid_cache_canvas[index].pushSprite(0, grid_y);
   dirty_pad_mask = 0;
   dirty_pad_state_mask = 0;
@@ -8873,7 +8915,10 @@ static void flush_dirty_ui(bool force = false)
 static void draw_all(void) {
   if (performance_ui_arena_suspended || ui_surface_exclusive) { return; }
   wait_ui_dirty_transfers();
-  M5.Display.fillScreen(0x101018u);
+  {
+    display_spi_guard_t lcd(performance_record_active);
+    M5.Display.fillScreen(0x101018u);
+  }
   dirty_pad_mask = 0;
   dirty_pad_state_mask = 0;
   urgent_pad_mask = 0;
@@ -8899,6 +8944,7 @@ static void restore_performance_surface_from_cache(void)
   // restore the header, information area, tabs and Pad/Fn grid independently.
   // This avoids rebuilding fifteen button tiles after every touch gesture.
   auto& d = M5.Display;
+  display_spi_guard_t lcd(performance_record_active);
   d.startWrite();
   d.fillRect(0, header_h, d.width(), wave_y - header_h, 0x101018u);
   d.fillRect(0, wave_y + wave_h, d.width(), tab_y - (wave_y + wave_h), 0x101018u);
@@ -8908,6 +8954,7 @@ static void restore_performance_surface_from_cache(void)
   d.fillRect(0, tab_y + tab_h, d.width(), grid_y - (tab_y + tab_h), 0x101018u);
   d.fillRect(0, grid_y, d.width(), d.height() - grid_y, 0x101018u);
   d.endWrite();
+  lcd.release();
 
   dirty_pad_mask = 0;
   dirty_pad_state_mask = 0;
@@ -9048,6 +9095,7 @@ static constexpr bool menu_value_clamps_at_edges(menu_value_t value)
 
 enum class menu_action_t : uint8_t {
   none,
+  music_player,
   music_select,
   music_play_pause,
   music_rewind,
@@ -9214,6 +9262,7 @@ static constexpr const sampler_menu_item_t menu_music_items[] = {
   { "Select Beat",   menu_item_kind_t::submenu, menu_page_t::beat_select, menu_value_t::none, menu_action_t::none },
   { "Key / Scale",   menu_item_kind_t::submenu, menu_page_t::harmony, menu_value_t::none, menu_action_t::none },
   { "Music Track",   menu_item_kind_t::submenu, menu_page_t::music_track, menu_value_t::none, menu_action_t::none },
+  { "Music Player",  menu_item_kind_t::action, menu_page_t::root, menu_value_t::none, menu_action_t::music_player },
 };
 
 static constexpr const sampler_menu_item_t menu_music_track_items[] = {
@@ -9350,17 +9399,17 @@ static constexpr const sampler_menu_item_t menu_kit_edit_items[] = {
 static constexpr const sampler_menu_item_t menu_project_items[] = {
   { "Load",                  menu_item_kind_t::action, menu_page_t::root, menu_value_t::none,                  menu_action_t::project_load },
   { "Save",                  menu_item_kind_t::action, menu_page_t::root, menu_value_t::none,                  menu_action_t::project_save },
-  { "Performance Recording", menu_item_kind_t::value,  menu_page_t::root, menu_value_t::performance_recording, menu_action_t::none },
   { "Clear Project",         menu_item_kind_t::action, menu_page_t::root, menu_value_t::none,                  menu_action_t::project_new },
   { "File Editor",           menu_item_kind_t::action, menu_page_t::root, menu_value_t::none,                  menu_action_t::wifi_file_editor },
 };
 
 static constexpr const sampler_menu_item_t menu_loop_items[] = {
-  { "Quantize",          menu_item_kind_t::value,   menu_page_t::root,             menu_value_t::loop_quantize, menu_action_t::none },
   { "Clear Rec",         menu_item_kind_t::action,  menu_page_t::root,             menu_value_t::none,          menu_action_t::loop_clear },
   { "Clear Loop",        menu_item_kind_t::action,  menu_page_t::root,             menu_value_t::none,          menu_action_t::loop_clear_all },
   { "Add Loop Section",  menu_item_kind_t::submenu, menu_page_t::loop_section_add, menu_value_t::none,          menu_action_t::none },
   { "Delete Loop Section", menu_item_kind_t::action, menu_page_t::root,            menu_value_t::none,          menu_action_t::loop_section_delete },
+  { "Quantize",          menu_item_kind_t::value,   menu_page_t::root,             menu_value_t::loop_quantize, menu_action_t::none },
+  { "WAV Recording",         menu_item_kind_t::value,  menu_page_t::root, menu_value_t::performance_recording, menu_action_t::none },
   { "Save as Beat",      menu_item_kind_t::action,  menu_page_t::root,             menu_value_t::none,          menu_action_t::loop_save_as_bgm },
 };
 
@@ -9646,7 +9695,7 @@ enum class kit_edit_state_t : uint8_t {
 static menu_page_t music_select_return_page = menu_page_t::project;
 static kit_edit_state_t kit_edit_state = kit_edit_state_t::idle;
 static std::vector<kp::file_info_string_t> kit_wav_list;
-static char kit_wav_dir[sd_browser::path_capacity] = { 0 };
+static char kit_wav_dir[sd_browser::player_path_capacity] = { 0 };
 static sd_browser::kind_t sd_menu_kind = sd_browser::sample;
 static std::string last_sd_folder[sd_browser::count];
 static bool include_beat_presets = false;
@@ -10069,7 +10118,7 @@ static void service_menu_feedback(uint32_t now)
 
 static void menu_sound_cursor(size_t display_number)
 {
-  if (!menu_sound_enabled) { return; }
+  if (!menu_sound_enabled || sd_player_active) { return; }
   static constexpr uint8_t digit_scale[] = { 11, 12, 14, 16, 17, 19, 21, 23, 24, 26 };
   int value = display_number >= 200 ? display_number / 10 : display_number;
   value = std::max(0, std::min(999, value));
@@ -10088,7 +10137,7 @@ static void menu_sound_cursor(size_t display_number)
 
 static void menu_sound_navigate(uint8_t type)
 {
-  if (!menu_sound_enabled) { return; }
+  if (!menu_sound_enabled || sd_player_active) { return; }
   uint8_t level = menu_depth;
   if (type == 0 || type == 3) { level = 1; }
   if (level < 1) { level = 1; }
@@ -10910,6 +10959,7 @@ static void restart_for_external_input_mode(void)
   mark_external_input_restart(external_input_mode);
 #endif
   auto& d = M5.Display;
+  display_spi_guard_t lcd(performance_record_active);
   d.startWrite();
   d.fillScreen(0x08080Cu);
   d.drawRect(0, 0, d.width(), d.height(), 0x40A0FFu);
@@ -10922,6 +10972,7 @@ static void restart_for_external_input_mode(void)
   d.setTextColor(0xA0D0FFu, 0x08080Cu);
   d.drawString("Restarting...", d.width() / 2, d.height() / 2 + 22);
   d.endWrite();
+  lcd.release();
   // Input routing is device configuration, not musical Project data. Saving
   // the entire Resume here allocated a large JSON tree while BLE/AMY were
   // resident and could abort before APPLYING INPUT appeared. This fixed-size
@@ -11344,6 +11395,7 @@ static void draw_wifi_compact_status(wifi_radio_request_t request)
   const char* title = request == wifi_radio_request_t::update_check
     ? "CHECKING UPDATES" : "PREPARING WI-FI";
   auto& d = M5.Display;
+  display_spi_guard_t lcd(performance_record_active);
   d.startWrite();
   d.fillScreen(0x08080Cu);
   d.drawRect(0, 0, d.width(), d.height(), 0x4080A0u);
@@ -11358,6 +11410,7 @@ static void draw_wifi_compact_status(wifi_radio_request_t request)
     ? "Press any key to cancel" : "Wi-Fi is starting",
     d.width() / 2, d.height() / 2 + 22);
   d.endWrite();
+  lcd.release();
 }
 
 static void begin_wifi_radio_request(wifi_radio_request_t request)
@@ -11864,12 +11917,16 @@ static void menu_value_set(menu_value_t value, int index)
     apply_mixer_part(mixer_part_t::music);
     break;
   case menu_value_t::performance_recording:
+    if (performance_record_active || performance_record_confirm_active) { break; }
     if (index != 0 && sampler_music_player_t::hasTrack()) {
       performance_record_armed = false;
       show_status_message("REMOVE MUSIC FIRST", 1800, false);
     } else if (index != 0 && !ensure_sampler_sd_dirs()) {
       performance_record_armed = false;
       show_status_message("NO SD FOR RECORDING", 1800, false);
+    } else if (index != 0 && !prepare_performance_recording()) {
+      performance_record_armed = false;
+      show_status_message("RECORDING UNAVAILABLE", 1800, false);
     } else {
       performance_record_armed = index != 0;
       request_header_draw();
@@ -12236,6 +12293,7 @@ static void service_performance_status_overlay(uint32_t now)
   const uint32_t bg = 0x202030u;
   const uint32_t accent = performance_page_colors[(uint8_t)current_page];
   auto& d = M5.Display;
+  display_spi_guard_t lcd(performance_record_active);
   d.startWrite();
   d.fillRoundRect(chip_x, chip_y, chip_w, chip_h, 5, bg);
   d.drawRoundRect(chip_x, chip_y, chip_w, chip_h, 5, accent);
@@ -12268,6 +12326,7 @@ static void service_performance_status_overlay(uint32_t now)
     d.drawString(status_message, M5.Display.width() / 2, chip_y + chip_h / 2);
   }
   d.endWrite();
+  lcd.release();
   performance_status_overlay_drawn = true;
 }
 
@@ -12283,6 +12342,7 @@ static void draw_busy_status_dots(bool advance = false)
   const int status_y = tab_y - 44;
   const int cx = d.width() / 2;
   const uint8_t phase = (uint8_t)(((now - status_message_anim_msec) / 180u) & 3u);
+  display_spi_guard_t lcd(performance_record_active);
   d.startWrite();
   d.fillRect(cx - 36, status_y + 24, 72, 16, 0x202030u);
   for (int i = 0; i < 4; ++i) {
@@ -12291,6 +12351,7 @@ static void draw_busy_status_dots(bool advance = false)
                  active ? 0x70B8FFu : 0x384858u);
   }
   d.endWrite();
+  lcd.release();
 }
 
 static void draw_busy_status_dots_tick(void)
@@ -12338,6 +12399,7 @@ static void draw_wait_screen_frame(bool& static_drawn, uint8_t& frame,
   const uint32_t bg = 0x08080Cu;
   const int cx = d.width() / 2;
   const int cy = d.height() / 2;
+  display_spi_guard_t lcd(performance_record_active);
   d.startWrite();
   if (!static_drawn) {
     d.fillScreen(bg);
@@ -12391,6 +12453,7 @@ static void draw_wait_screen_frame(bool& static_drawn, uint8_t& frame,
     d.fillCircle(cx - 24 + i * 16, cy + 71, i == phase ? 5 : 3, color);
   }
   d.endWrite();
+  lcd.release();
 }
 
 // Startup restores WAV data synchronously. Draw the static screen once, then
@@ -12443,6 +12506,7 @@ static void service_status_message_timeout(uint32_t now)
 static void draw_learn_overlay(void)
 {
   auto& d = M5.Display;
+  display_spi_guard_t lcd(performance_record_active);
   d.startWrite();
   d.fillRect(0, wave_y, d.width(), tab_y + tab_h - wave_y, 0x08080Cu);
   d.drawRect(0, wave_y, d.width(), tab_y + tab_h - wave_y, 0xA0A0FFu);
@@ -12463,6 +12527,7 @@ static void draw_learn_overlay(void)
     d.drawString(learn_target_label, 120, wave_y + 76);
   }
   d.endWrite();
+  lcd.release();
   if (learn_session.phase() == learn_state_t::waiting_target) {
     draw_learn_target_keypad();
   } else if (learn_session.phase() == learn_state_t::waiting_external) {
@@ -12573,6 +12638,7 @@ static void draw_menu_keypad(bool force)
   menu_keypad_state = state;
   if (tap_tempo_active) {
     auto& d = M5.Display;
+    display_spi_guard_t lcd(performance_record_active);
     d.startWrite();
     for (int btn = 0; btn < 15; ++btn) {
       const int row = btn / 5;
@@ -12599,6 +12665,7 @@ static void draw_menu_keypad(bool force)
       }
     }
     d.endWrite();
+    lcd.release();
     update_menu_keypad_leds();
     return;
   }
@@ -12610,6 +12677,7 @@ static void draw_menu_keypad(bool force)
       draw_pad(pad);
     }
     auto& d = M5.Display;
+    display_spi_guard_t lcd(performance_record_active);
     d.startWrite();
     for (int fn = 0; fn < 3; ++fn) {
       int btn = fn_to_button((uint8_t)fn);
@@ -12633,6 +12701,7 @@ static void draw_menu_keypad(bool force)
       d.drawRoundRect(x + 1, y + 1, pad_w - 2, cell_h - 2, 5, 0xFFFFFFu);
     }
     d.endWrite();
+    lcd.release();
     update_menu_keypad_leds();
     return;
   }
@@ -12642,6 +12711,7 @@ static void draw_menu_keypad(bool force)
   const bool file_preview = menu_file_preview_available();
   const bool file_preview_playing = menu_file_preview_playing();
   const bool confirm_import = kit_edit_state == kit_edit_state_t::assign_confirm_shortcut;
+  display_spi_guard_t lcd(performance_record_active);
   d.startWrite();
   for (int btn = 0; btn < 15; ++btn) {
     int row = btn / 5;
@@ -12682,12 +12752,14 @@ static void draw_menu_keypad(bool force)
     }
   }
   d.endWrite();
+  lcd.release();
   update_menu_keypad_leds();
 }
 
 static void draw_learn_target_keypad(void)
 {
   auto& d = M5.Display;
+  display_spi_guard_t lcd(performance_record_active);
   d.startWrite();
   for (int btn = 0; btn < 15; ++btn) {
     int row = btn / 5;
@@ -12716,6 +12788,7 @@ static void draw_learn_target_keypad(void)
     kp::system_registry->rgbled_control.setColor(btn, led_from_rgb24(bg));
   }
   d.endWrite();
+  lcd.release();
 }
 
 static int menu_first_visible(int cursor)
@@ -12732,7 +12805,7 @@ static const char* menu_dynamic_title(void)
   if (ble_device_ui_state == ble_device_ui_state_t::confirm) { return sampler_menu_text("Allow Connection"); }
   if (sd_menu_active() && strcmp(kit_wav_dir, sd_browser::roots[sd_menu_kind])) {
     static std::string folder_title;
-    const char* relative = kit_wav_dir + strlen(sd_browser::roots[sd_menu_kind]) + 1;
+    const char* relative = kit_wav_dir + (sd_menu_kind == sd_browser::player ? 1 : strlen(sd_browser::roots[sd_menu_kind]) + 1);
     folder_title = "SD / " + normalize_japanese_display_text(relative);
     if (folder_title.size() > 26 && strchr(relative, '/')) {
       folder_title = "... / " + normalize_japanese_display_text(strrchr(relative, '/') + 1);
@@ -12740,7 +12813,7 @@ static const char* menu_dynamic_title(void)
     return folder_title.c_str();
   }
   switch (kit_edit_state) {
-  case kit_edit_state_t::select_music_file: return sampler_menu_text("Select Track");
+  case kit_edit_state_t::select_music_file: return sampler_menu_text(sd_player_active ? "Music Player" : "Select Track");
   case kit_edit_state_t::select_kit_file:
     return sampler_menu_text(kit_dialog_is_beat ? "Load Beat Kit" : "Load Sample Kit");
   case kit_edit_state_t::select_kit_save:
@@ -12809,6 +12882,7 @@ static void draw_menu_header(bool force = false)
   cached_assignment_list = assignment_list;
 
   auto& d = M5.Display;
+  display_spi_guard_t lcd(performance_record_active);
   d.startWrite();
   d.fillRect(0, 0, d.width(), header_h, 0x08080Cu);
   d.setFont(&fonts::efontJA_16_b);
@@ -12818,6 +12892,7 @@ static void draw_menu_header(bool force = false)
   d.drawString(title, 7, header_h / 2);
   d.drawFastHLine(0, header_h - 1, d.width(), 0x303048u);
   d.endWrite();
+  lcd.release();
 }
 
 static size_t menu_dynamic_count(void)
@@ -13074,6 +13149,7 @@ static void draw_web_manual_qr(void)
   const int x = (d.width() - qr_size) / 2;
   static constexpr int y = 30;
   const uint32_t background = 0x08080Cu;
+  display_spi_guard_t lcd(performance_record_active);
   d.startWrite();
   d.fillScreen(background);
   d.setFont(&fonts::efontJA_16_b);
@@ -13101,6 +13177,7 @@ static void draw_web_manual_qr(void)
   d.drawString("https://kantan-play.com", d.width() / 2, 208);
   d.drawString("/sampler/manual/", d.width() / 2, 226);
   d.endWrite();
+  lcd.release();
 }
 
 static void draw_wifi_setup_qr(void)
@@ -13125,6 +13202,7 @@ static void draw_wifi_setup_qr(void)
                            : file_server && !file_server_connected ? 0x707080u
                            : (web_page ? 0xFFFF00u : 0xC0C0C0u);
   auto& d = M5.Display;
+  display_spi_guard_t lcd(performance_record_active);
   d.startWrite();
   d.fillScreen(0x08080Cu);
   d.fillRect(x, y, window_w, window_h, frame_color);
@@ -13180,12 +13258,14 @@ static void draw_wifi_setup_qr(void)
     d.drawString("Scan to connect", cx, y + window_h - 4);
   }
   d.endWrite();
+  lcd.release();
 }
 
 static void draw_wifi_qr_preparing(void)
 {
   const bool file_server = wifi_file_server_qr_active;
   auto& d = M5.Display;
+  display_spi_guard_t lcd(performance_record_active);
   d.startWrite();
   d.fillScreen(0x08080Cu);
   d.drawRect(0, 0, d.width(), d.height(), file_server ? 0xFFFF00u : 0xC0C0C0u);
@@ -13200,6 +13280,7 @@ static void draw_wifi_qr_preparing(void)
   d.setTextColor(0xA0C0D0u, 0x08080Cu);
   d.drawString(stopping_ble ? "Preparing Wi-Fi..." : "Starting server...", d.width() / 2, d.height() / 2 + 22);
   d.endWrite();
+  lcd.release();
 }
 
 static void draw_wifi_setup_connection_status(const char* title, const char* detail)
@@ -13207,6 +13288,7 @@ static void draw_wifi_setup_connection_status(const char* title, const char* det
   auto& d = M5.Display;
   static constexpr uint32_t bg = 0x08080Cu;
   static constexpr uint32_t frame = 0x50A8D0u;
+  display_spi_guard_t lcd(performance_record_active);
   d.startWrite();
   d.fillScreen(bg);
   d.drawRect(0, 0, d.width(), d.height(), frame);
@@ -13219,6 +13301,7 @@ static void draw_wifi_setup_connection_status(const char* title, const char* det
   d.setTextColor(0x90D8F0u, bg);
   d.drawString(detail, d.width() / 2, d.height() / 2 + 22);
   d.endWrite();
+  lcd.release();
 }
 
 static void disable_wifi_and_clear_indicator(void)
@@ -13301,6 +13384,7 @@ static void draw_wifi_update_overlay(void)
   static constexpr int32_t progress_w = 180;
   static constexpr int32_t progress_h = 10;
 
+  display_spi_guard_t lcd(performance_record_active);
   d.startWrite();
   if (!wifi_update_overlay_drawn) {
     d.fillScreen(bg);
@@ -13334,6 +13418,7 @@ static void draw_wifi_update_overlay(void)
     d.drawString("Press any key: Cancel", d.width() / 2, 213);
   }
   d.endWrite();
+  lcd.release();
 }
 
 static void start_wifi_update(void)
@@ -13404,6 +13489,7 @@ static void cancel_startup_update_check(void)
   disable_wifi_and_clear_indicator();
 
   auto& d = M5.Display;
+  display_spi_guard_t lcd(performance_record_active);
   d.startWrite();
   d.fillScreen(0x08080Cu);
   d.drawRect(0, 0, d.width(), d.height(), 0x4080A0u);
@@ -13413,6 +13499,7 @@ static void cancel_startup_update_check(void)
   d.setTextColor(0xFFFFFFu, 0x08080Cu);
   d.drawString("CANCELLED", d.width() / 2, d.height() / 2);
   d.endWrite();
+  lcd.release();
   // disable_wifi_and_clear_indicator() restores the retained performance UI
   // after the Wi-Fi task has released its PSRAM/network allocations.
 }
@@ -13841,6 +13928,7 @@ static void draw_menu_content(int scroll_px = 0, int x_offset = 0)
   }
   draw_menu_header();
   if (render_menu_content(menu_canvas, scroll_px)) {
+    display_spi_guard_t lcd(performance_record_active);
     menu_canvas.pushSprite(x_offset, menu_area_y);
   }
 }
@@ -14062,6 +14150,7 @@ static void draw_menu_scroll(int old_cursor, int new_cursor)
                                count, items, dynamic, false);
         }
       }
+      display_spi_guard_t lcd(performance_record_active);
       if (focus_only) {
         const int y = std::max(0, dirty_y);
         const int width = M5.Display.width();
@@ -14097,10 +14186,12 @@ static void draw_menu_scroll(int old_cursor, int new_cursor)
         M5.Display.pushImage(0, menu_area_y + y, width, height, pixels + y * width);
       }
     };
+    display_spi_guard_t lcd(performance_record_active);
     M5.Display.startWrite();
     push_row(old_row);
     push_row(new_row);
     M5.Display.endWrite();
+    lcd.release();
     return;
   }
   // Once the visible window changes, render only the latest destination.
@@ -14133,6 +14224,7 @@ static void draw_menu_page_transition(int direction)
     const int offset = i * w / frames;
     // 旧面と新面は常に境界で接して表示領域を完全に覆う。ここで背景を
     // 消すと、その塗り潰し転送がLCD上で見えて点滅するため行わない。
+    display_spi_guard_t lcd(performance_record_active);
     if (dir > 0) {
       menu_canvas.pushSprite(-offset, menu_area_y);
       menu_transition_canvas.pushSprite(w - offset, menu_area_y);
@@ -14140,6 +14232,7 @@ static void draw_menu_page_transition(int direction)
       menu_canvas.pushSprite(offset, menu_area_y);
       menu_transition_canvas.pushSprite(-w + offset, menu_area_y);
     }
+    lcd.release();
     M5.delay(3);
   }
   // The last animation frame already placed the destination on the LCD.
@@ -14207,8 +14300,11 @@ static void menu_open(menu_page_t entry = menu_page_t::root)
   draw_menu(true);
 }
 
+#include "sampler_sd_player.inl"
+
 static void menu_close(bool redraw = true)
 {
+  leave_sd_player();
   bass_confirm_section = -1;
   new_project_confirm_until_msec = 0;
   sd_eject_confirm_until_msec = 0;
@@ -14617,7 +14713,16 @@ static void menu_back(void)
     // The QR screen is drawn directly across the whole LCD, while menu pads
     // only repaint their rounded rectangles. Clear the complete surface first
     // so QR pixels cannot remain visible in the gaps between menu controls.
-    M5.Display.fillScreen(0x08080Cu);
+    {
+      display_spi_guard_t lcd(performance_record_active);
+      M5.Display.fillScreen(0x08080Cu);
+    }
+    draw_menu_header(true);
+    draw_menu(true);
+    return;
+  }
+  if (sd_player_screen) {
+    close_sd_player_screen();
     draw_menu_header(true);
     draw_menu(true);
     return;
@@ -14702,6 +14807,16 @@ static void menu_back(void)
     return;
   }
   if (navigate_sd_menu(true)) return;
+  if (sd_player_active) {
+    leave_sd_player();
+    kit_edit_state = kit_edit_state_t::idle;
+    menu_page = menu_page_t::music;
+    menu_cursor = std::size(menu_music_items) - 1;
+    menu_depth = menu_page_depth(menu_page);
+    draw_menu_page_transition(-1);
+    draw_menu_keypad(true);
+    return;
+  }
   if (kit_edit_state == kit_edit_state_t::assign_wait_pad) {
     clear_menu_preview();
     kit_edit_state = kit_edit_state_t::select_wav;
@@ -15068,17 +15183,32 @@ static bool begin_project_file_select(void)
   return true;
 }
 
-static bool begin_music_file_select(menu_page_t return_page)
+static bool begin_music_file_select(menu_page_t return_page, bool standalone = false)
 {
+  if (standalone && (performance_record_active || performance_record_finishing
+   || performance_record_confirm_active || recording_pad >= 0 || music_load_processing)) {
+    show_status_message("Stop recording first", 1800, true);
+    return false;
+  }
   if (!kp::storage_sd.beginStorage()) {
     show_status_message("No SD", 1600, true);
     return false;
   }
-  ensure_sampler_sd_dirs();
-  open_sd_menu(sd_browser::music, true);
+  if (standalone) {
+    stop_all_audio();
+    stop_menu_feedback();
+    open_sd_menu(sd_browser::player, true);
+  } else {
+    ensure_sampler_sd_dirs();
+    open_sd_menu(sd_browser::music, true);
+  }
   if (kit_wav_list.empty()) {
     show_status_message("No music files", 1800, true);
     return false;
+  }
+  if (standalone) {
+    sd_player_active = true;
+    sampler_audio_t::setDeckSolo(true);
   }
   kit_edit_state = kit_edit_state_t::select_music_file;
   music_select_return_page = return_page;
@@ -15093,6 +15223,20 @@ static bool begin_music_file_select(menu_page_t return_page)
 static void select_music_file(void)
 {
   if (menu_cursor >= kit_wav_list.size()) { return; }
+  if (sd_player_active) {
+    const auto file = sd_browser::join(kit_wav_dir, kit_wav_list[menu_cursor].filename);
+    clear_status_message(false);
+    sampler_audio_t::setDeckStreamVolumeQ8((256u * music_output_headroom_percent + 50u) / 100u);
+    if (!sampler_music_player_t::load(file.c_str(), true)) {
+      apply_mixer_part(mixer_part_t::music);
+      show_status_message("Cannot open file", 1800, true);
+      return;
+    }
+    ui_surface_exclusive = true;
+    sd_player_screen = true;
+    draw_sd_player(true);
+    return;
+  }
   const std::string path = std::string(kit_wav_dir) + "/" + kit_wav_list[menu_cursor].filename;
   if (performance_record_active || performance_record_finishing) {
     show_status_message("Stop recording first", 1800, false);
@@ -15813,7 +15957,10 @@ static void execute_pending_beat_load(beat_rec_load_mode_t mode)
   beat_pending_source_pad = -1;
   // Key analysis or a save may have occupied the whole LCD. The menu's
   // canvases cover only their own regions, so clear their intervening gaps.
-  M5.Display.fillScreen(0x08080Cu);
+  {
+    display_spi_guard_t lcd(performance_record_active);
+    M5.Display.fillScreen(0x08080Cu);
+  }
   draw_menu(true);
 }
 
@@ -16225,6 +16372,7 @@ static void draw_sd_safe_remove_screen(void)
 {
   auto& d = M5.Display;
   const uint32_t bg = 0x08100Cu;
+  display_spi_guard_t lcd(performance_record_active);
   d.startWrite();
   d.fillScreen(bg);
   d.drawRect(0, 0, d.width(), d.height(), 0x40D890u);
@@ -16241,6 +16389,7 @@ static void draw_sd_safe_remove_screen(void)
   d.setTextSize(1);
   d.drawString("Press any key", d.width() / 2, d.height() - 34);
   d.endWrite();
+  lcd.release();
 }
 
 static void load_sampler_sd(void)
@@ -16269,10 +16418,13 @@ static void load_sampler_sd(void)
 
 static void service_sampler_sd_error(void)
 {
+  if (performance_writer_busy.load(std::memory_order_acquire)) return;
   if (!kp::storage_sd.takeMediaError()) { return; }
+  leave_sd_player();
   sampler_music_player_t::end();
-  if (performance_record_active || performance_record_finishing) {
+  if (performance_record_active || performance_record_finishing || performance_record_sd_error) {
     sampler_audio_t::stopOutputStreamCapture();
+    kp::storage_sd.closeRecording();
     performance_record_active = false;
     performance_record_finishing = false;
     performance_record_done = false;
@@ -16283,11 +16435,14 @@ static void service_sampler_sd_error(void)
   }
   if (wifi_file_server_qr_active) { stop_file_server_session("SD error"); }
   invalidate_sampler_sd_views();
-  show_status_message("SD CARD ERROR - LOAD IN SYSTEM", 3200, true);
+  show_status_message(performance_record_sd_error ? performance_record_sd_error
+                      : "SD CARD ERROR - LOAD IN SYSTEM", 4200, true);
+  performance_record_sd_error = nullptr;
 }
 
 static void draw_confirmation_buttons()
 {
+  display_spi_guard_t lcd(performance_record_active);
   auto& d = M5.Display;
   for (int fn = 1; fn <= 2; ++fn) {
     const int y = grid_y + fn * row_pitch;
@@ -16348,6 +16503,7 @@ static void draw_source_save(bool failed = false)
   const int cy = grid_y / 2;
   const uint32_t bg = 0x101018u;
   wait_ui_dirty_transfers();
+  display_spi_guard_t lcd(performance_record_active);
   d.startWrite();
   d.fillScreen(bg);
   d.setTextSize(1);
@@ -16367,6 +16523,7 @@ static void draw_source_save(bool failed = false)
   }
   draw_confirmation_buttons();
   d.endWrite();
+  lcd.release();
 }
 
 static void ask_source_save(source_save_t action)
@@ -16402,6 +16559,7 @@ static void ask_loop_clear(bool whole)
   wait_ui_dirty_transfers();
   auto& d = M5.Display;
   const int cx = d.width() / 2;
+  display_spi_guard_t lcd(performance_record_active);
   d.startWrite();
   d.fillScreen(0x101018u);
   d.setFont(&fonts::efontJA_16_b);
@@ -16431,11 +16589,15 @@ static void ask_loop_clear(bool whole)
   }
   draw_confirmation_buttons();
   d.endWrite();
+  lcd.release();
 }
 
 static void menu_execute_action(menu_action_t action)
 {
   switch (action) {
+  case menu_action_t::music_player:
+    begin_music_file_select(menu_page_t::music, true);
+    return;
   case menu_action_t::music_select:
     begin_music_file_select(menu_page_t::music_track);
     return;
@@ -17289,6 +17451,12 @@ static bool menu_handle_button(int btn)
 static bool menu_handle_input(uint32_t pressed_edge)
 {
   namespace bb = kp::def::button_bitmask;
+  if (sd_player_screen) {
+    if (pressed_edge & (bb::SIDE_2 | (1u << fn_to_button(2)))) menu_close();
+    else if (pressed_edge & (bb::ENC1_PUSH | (1u << fn_to_button(1)))) menu_back();
+    else if (pressed_edge & (bb::ENC2_PUSH | (1u << fn_to_button(0)))) sampler_music_player_t::playPause();
+    return true;
+  }
   // QR screens are temporary, full-screen information surfaces. Any physical
   // button returns through the normal teardown path so the user never needs
   // to discover a particular Back/Exit assignment first.
@@ -17839,6 +18007,7 @@ static void process_external_midi_input(uint8_t message_budget = 12)
   while (processed < message_budget && M5.micros() - started_usec < 500
       && midi.popMessage(&message)) {
     ++processed;
+    if (sd_player_active) continue;
     if (loop_clear_prompt.active || sample_mix_prompt.active() || source_save_active() || tempo_lock.active()) { continue; }
     if (message.type == kp::system_registry_t::reg_midi_input_t::NOTE_MESSAGE) {
       process_external_midi_note(message.status, message.number, message.value);
@@ -17850,7 +18019,7 @@ static void process_external_midi_input(uint8_t message_budget = 12)
 
 static void process_external_button_input(void)
 {
-  const bool input_locked = wifi_update_active || startup_update_check_active
+  const bool input_locked = sd_player_active || wifi_update_active || startup_update_check_active
                          || startup_update_check_returning
                          || wifi_file_server_qr_active;
   const kp::registry_base_t::history_t* h;
@@ -17894,7 +18063,7 @@ static void process_usb_keyboard_input(void)
   uint8_t key;
   bool pressed;
   while (task_midi.getUSBHIDKeyboardEvent(&key, &pressed)) {
-    if (!usb_keyboard_enabled || wifi_update_active || startup_update_check_active
+    if (sd_player_active || !usb_keyboard_enabled || wifi_update_active || startup_update_check_active
      || startup_update_check_returning
      || wifi_file_server_qr_active) { continue; }
     if (learn_session.phase() == learn_state_t::waiting_external) {
@@ -17913,7 +18082,7 @@ static void process_usb_gamepad_input(void)
   uint8_t code;
   bool pressed;
   while (task_midi.getUSBHIDGamepadEvent(&code, &pressed)) {
-    if (!usb_gamepad_enabled || wifi_update_active || startup_update_check_active
+    if (sd_player_active || !usb_gamepad_enabled || wifi_update_active || startup_update_check_active
      || startup_update_check_returning
      || wifi_file_server_qr_active) { continue; }
     if (learn_session.phase() == learn_state_t::waiting_external) {
@@ -20339,6 +20508,7 @@ static void draw_tempo_lock(uint32_t now, unsigned fraction)
   char detail[32];
   snprintf(detail, sizeof(detail), "PITCH LOCK   %d / %d", done + 1, batch.total);
   draw_wait_screen_frame(batch.drawn, batch.frame, "Waiting...", detail, 0x70D8FFu);
+  display_spi_guard_t lcd(performance_record_active);
   auto& d = M5.Display;
   const int width = 192;
   const int x = (d.width() - width) / 2;
@@ -25457,6 +25627,7 @@ static void service_touch_play(uint32_t now)
   auto& d = M5.Display;
   const uint32_t started_usec = M5.micros();
   uint32_t pixels = 0;
+  display_spi_guard_t lcd(performance_record_active);
   d.startWrite();
   if (touch_play_drawn_pad != touch_play_pad) {
     draw_touch_play_pad_marker(d, current_page, touch_play_drawn_pad, false);
@@ -25473,6 +25644,7 @@ static void service_touch_play(uint32_t now)
     touch_play_drawn_tone_position = touch_play_tone_position;
   }
   d.endWrite();
+  lcd.release();
   ui_render_metrics_record(started_usec, pixels);
 #endif
 }
@@ -28144,6 +28316,7 @@ static void ask_sample_mix(int src, int target)
   const bool ja = sampler_menu_is_japanese();
   const unsigned from = pad_display_number(src), to = pad_display_number(target);
   char line[80];
+  display_spi_guard_t lcd(performance_record_active);
   d.startWrite();
   d.fillScreen(0x101018u);
   d.setFont(&fonts::efontJA_16_b);
@@ -28163,6 +28336,7 @@ static void ask_sample_mix(int src, int target)
   d.drawString(line, cx, 148);
   draw_confirmation_buttons();
   d.endWrite();
+  lcd.release();
 }
 
 static void answer_sample_mix(bool confirm)
@@ -30983,7 +31157,7 @@ static void process_encoder_delta(uint8_t encoder, int8_t delta)
   // Learn captures the physical turn before ENC3's UI-direction correction,
   // so Left/Right names always match the hand movement on the hardware.
   if (learn_capture_encoder_target(encoder, delta)) { return; }
-  if (web_manual_qr_active) { return; }
+  if (web_manual_qr_active || (sd_player_screen && encoder != 0)) { return; }
   // ENC3 is the jog dial. It mirrors ENC2 wherever a value can be edited,
   // but keeps its intentionally reversed physical direction.
   if (encoder == 2) { delta = -delta; }
@@ -31714,6 +31888,20 @@ static void process_touch(uint32_t value) {
   int x = ((int16_t)(value & 0xFFFF)) >> 1;
   int y = ((int16_t)(value >> 16)) >> 1;
 
+  static bool player_touch_down = false;
+  if (!pressed) player_touch_down = false;
+  if (sd_player_active) {
+    const bool edge = pressed && !player_touch_down;
+    player_touch_down = pressed;
+    if (edge && x >= grid_x && y >= grid_y && y < grid_y+3*row_pitch) {
+      const int row = (y-grid_y)/row_pitch;
+      const int col = x >= fn_x ? 4 : (x-grid_x)/col_pitch;
+      if ((col < 4 || x >= fn_x) && (!sd_player_screen || col == 4)) {
+        menu_handle_input(1u << ((2-row)*5 + col));
+      }
+    }
+    return;
+  }
   static bool sample_record_touch_down = false;
   if (loop_clear_prompt.active || sample_mix_prompt.active() || source_save_active()) {
     const bool edge = pressed && !sample_record_touch_down;
@@ -32928,7 +33116,7 @@ static void load_sampler_folder_settings(void)
       snprintf(sampler_sd_folders[i], sizeof(sampler_sd_folders[i]), "%s", value);
     }
   }
-  for (size_t i = 0; i < sd_browser::count; ++i) {
+  for (size_t i = 0; i < sd_browser::player; ++i) {
     const char* path = doc["browser"][sd_browser::keys[i]] | "";
     last_sd_folder[i] = sd_browser::valid_dir((sd_browser::kind_t)i, path) ? path : "";
   }
@@ -32945,7 +33133,7 @@ static void save_sampler_folder_settings(void)
   doc["samples"] = sampler_sd_folders[0];
   doc["loops"] = sampler_sd_folders[1];
   doc["kits"] = sampler_sd_folders[2];
-  for (size_t i = 0; i < sd_browser::count; ++i) {
+  for (size_t i = 0; i < sd_browser::player; ++i) {
     doc["browser"][sd_browser::keys[i]] = last_sd_folder[i].c_str();
   }
   doc["autoUpdate"] = wifi_auto_update_check;
@@ -34107,6 +34295,7 @@ static void draw_tap_tempo_dynamic(bool draw_text)
   if (!tap_tempo_active || !menu_visible) { return; }
   static constexpr uint32_t bg = 0x08080Cu;
   auto& d = M5.Display;
+  display_spi_guard_t lcd(performance_record_active);
   d.startWrite();
   if (draw_text) {
     char bpm[24];
@@ -34140,6 +34329,7 @@ static void draw_tap_tempo_dynamic(bool draw_text)
                  focused ? 0x70B8FFu : 0x283848u);
   }
   d.endWrite();
+  lcd.release();
 }
 
 static bool tap_tempo_stop_playback(void)
@@ -35407,30 +35597,64 @@ static bool next_performance_record_path(char* path, size_t path_len)
   return false;
 }
 
-static bool performance_record_writer_step(void)
+static bool write_performance_block(bool flush_tail)
 {
-  if (!performance_record_active && !performance_record_finishing) { return false; }
+  // Align subsequent writes to 512-byte sectors after the 44-byte WAV header.
+  const uint32_t target = performance_record_write_frames
+                        - (performance_record_data_bytes ? 0 : 44 / sizeof(int16_t));
   const uint32_t frames = sampler_audio_t::readOutputStreamCapture(
-    performance_record_write_buffer, performance_record_write_frames);
+    performance_record_write_buffer, target, flush_tail ? 1 : target);
   if (frames != 0) {
     const size_t bytes = (size_t)frames * sizeof(int16_t);
-    if (kp::storage_sd.appendFromMemoryToFile(performance_record_path,
-          reinterpret_cast<const uint8_t*>(performance_record_write_buffer), bytes) != (int)bytes) {
+    // Create/truncate only after the first block is available. A short take
+    // reaches this same path on final drain. Arming never touches a pending WAV.
+    if (!performance_record_data_bytes && !write_performance_wav_header(performance_record_path, 0)) {
+      performance_record_sd_error = "REC SD ERROR: HEADER";
       performance_record_failed = true;
+      sampler_audio_t::stopOutputStreamCapture();
+      return true;
+    }
+    const int written = kp::storage_sd.appendRecording(performance_record_path,
+          reinterpret_cast<const uint8_t*>(performance_record_write_buffer), bytes);
+    if (written != (int)bytes) {
+      M5.Log.printf("[perf-rec] append failed at %lu bytes: %d/%u\r\n",
+                    (unsigned long)performance_record_data_bytes, written, (unsigned)bytes);
+      performance_record_sd_error = "REC SD ERROR: WRITE";
+      performance_record_failed = true;
+      sampler_audio_t::stopOutputStreamCapture();
     } else {
       performance_record_data_bytes += bytes;
     }
     return true;
   }
+  return false;
+}
+
+static bool performance_record_writer_step(void)
+{
+  if (!performance_record_active && !performance_record_finishing) return false;
+  if (!performance_record_failed && write_performance_block(performance_record_finishing)) {
+    if (performance_record_failed) finish_performance_recording();
+    return true;
+  }
   if (!performance_record_finishing) { return false; }
 
   const bool overflow = sampler_audio_t::outputStreamCaptureOverflowed();
-  const bool ok = !performance_record_failed && !overflow
+  // Overflow stops the producer, but the contiguous prefix is still valid.
+  if (!kp::storage_sd.closeRecording()) {
+    performance_record_sd_error = "REC SD ERROR: CLOSE";
+    performance_record_failed = true;
+  }
+  const bool ok = !performance_record_failed
                && performance_record_data_bytes != 0
                && write_performance_wav_header(performance_record_path, performance_record_data_bytes);
   if (!ok) {
+    if (!performance_record_failed && performance_record_data_bytes) {
+      performance_record_sd_error = "REC SD ERROR: HEADER";
+    }
+    M5.Log.printf("[perf-rec] finish failed bytes=%lu overflow=%d failed=%d\r\n",
+                  (unsigned long)performance_record_data_bytes, overflow, performance_record_failed);
     performance_record_failed = true;
-    kp::storage_sd.removeFile(performance_record_path);
   }
   performance_record_active = false;
   performance_record_finishing = false;
@@ -35438,63 +35662,87 @@ static bool performance_record_writer_step(void)
   return true;
 }
 
+static void drain_performance_recording(void)
+{
+  if (!performance_record_active && !performance_record_finishing) return;
+  const uint32_t now = M5.millis();
+  // One 4096-frame block covers 85 ms. After a slow UI pass, drain queued
+  // full blocks without waiting another UI frame between them. Limit bursts
+  // so a slow SD card cannot starve input handling indefinitely.
+  for (int block = 0; block < 3; ++block) {
+    if (!performance_record_writer_step() || performance_record_failed
+     || performance_record_done || M5.millis() - now >= 8) break;
+  }
+}
+
 #if !defined(M5UNIFIED_PC_BUILD)
-static void performance_record_writer_task(void*)
+static void performance_writer_entry(void*)
 {
   for (;;) {
-    const bool wrote = performance_record_writer_step();
-    vTaskDelay(pdMS_TO_TICKS(wrote ? 1 : 4));
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    if (!performance_writer_busy.load(std::memory_order_acquire)) continue;
+    while (sampler_audio_t::outputStreamCaptureActive() && kp::storage_sd.isMounted()) {
+      const bool wrote = write_performance_block(false);
+      // Yield between blocks even when catching up. A full block spans 85 ms.
+      vTaskDelay(wrote ? 1 : std::max<TickType_t>(1, pdMS_TO_TICKS(4)));
+    }
+    performance_writer_busy.store(false, std::memory_order_release);
   }
 }
 #endif
 
-static bool begin_performance_recording(void)
+static bool prepare_performance_recording(void)
 {
-  if (performance_record_active || performance_record_finishing
-   || performance_record_confirm_active
-   || sampler_music_player_t::hasTrack()
-   || !ensure_sampler_sd_dirs()) { return false; }
-  kp::storage_sd.removeFile(performance_record_pending_path);
-  snprintf(performance_record_path, sizeof(performance_record_path), "%s",
-           performance_record_pending_path);
-  if (performance_record_ring == nullptr) {
+#if !defined(M5UNIFIED_PC_BUILD)
+  if (!performance_writer_task && xTaskCreatePinnedToCore(
+        performance_writer_entry, "rec_sd", 4096, nullptr, 3, &performance_writer_task, 0) != pdPASS) {
+    performance_writer_task = nullptr;
+    return false;
+  }
+#endif
+  if (!performance_record_ring) {
 #if defined(M5UNIFIED_PC_BUILD)
-    performance_record_ring = (int16_t*)malloc((size_t)performance_record_ring_frames * sizeof(int16_t));
-    performance_record_write_buffer = (int16_t*)malloc((size_t)performance_record_write_frames * sizeof(int16_t));
+    performance_record_ring = (int16_t*)malloc(performance_record_ring_frames * sizeof(int16_t));
 #else
     performance_record_ring = (int16_t*)heap_caps_malloc(
-      (size_t)performance_record_ring_frames * sizeof(int16_t), MALLOC_CAP_SPIRAM);
+      performance_record_ring_frames * sizeof(int16_t), MALLOC_CAP_SPIRAM);
+#endif
+  }
+  if (!performance_record_write_buffer) {
+#if defined(M5UNIFIED_PC_BUILD)
+    performance_record_write_buffer = (int16_t*)malloc(performance_record_write_frames * sizeof(int16_t));
+#else
     performance_record_write_buffer = (int16_t*)heap_caps_malloc(
-      (size_t)performance_record_write_frames * sizeof(int16_t), MALLOC_CAP_SPIRAM);
+      performance_record_write_frames * sizeof(int16_t), MALLOC_CAP_SPIRAM);
 #endif
   }
-  if (!performance_record_ring || !performance_record_write_buffer
-   || !write_performance_wav_header(performance_record_path, 0)) {
-    kp::storage_sd.removeFile(performance_record_path);
-    performance_record_path[0] = 0;
-    return false;
-  }
-#if !defined(M5UNIFIED_PC_BUILD)
-  if (performance_record_writer_task_handle == nullptr) {
-    xTaskCreatePinnedToCore(performance_record_writer_task, "perf_rec", 1024 * 3, nullptr,
-                            1, &performance_record_writer_task_handle, 0);
-  }
-  if (performance_record_writer_task_handle == nullptr) {
-    kp::storage_sd.removeFile(performance_record_path);
-    performance_record_path[0] = 0;
-    return false;
-  }
-#endif
+  performance_record_media_generation = kp::storage_sd.mediaGeneration();
+  return performance_record_ring && performance_record_write_buffer;
+}
+
+static bool begin_performance_recording(void)
+{
+  // Transport start must not wait for SPI, directory lookups or allocation.
+  if (performance_record_active || performance_record_finishing
+   || performance_record_confirm_active || sampler_music_player_t::hasTrack()
+   || !kp::storage_sd.isMounted()
+   || kp::storage_sd.mediaGeneration() != performance_record_media_generation) return false;
+  performance_record_sd_error = nullptr;
+  snprintf(performance_record_path, sizeof(performance_record_path), "%s",
+           performance_record_pending_path);
   performance_record_data_bytes = 0;
   performance_record_failed = false;
   performance_record_done = false;
   performance_record_finishing = false;
   if (!sampler_audio_t::startOutputStreamCapture(performance_record_ring, performance_record_ring_frames)) {
-    kp::storage_sd.removeFile(performance_record_path);
     performance_record_path[0] = 0;
     return false;
   }
   performance_record_active = true;
+#if !defined(M5UNIFIED_PC_BUILD)
+  performance_writer_busy.store(true, std::memory_order_release);
+  xTaskNotifyGive(performance_writer_task);
+#endif
   request_header_draw();
   return true;
 }
@@ -35562,9 +35810,15 @@ static void handle_performance_record_confirmation_input(uint32_t pressed_edge,
 
 static void service_performance_recording(void)
 {
-#if defined(M5UNIFIED_PC_BUILD)
-  performance_record_writer_step();
-#endif
+  // No waiting on Core 1. Stop and overflow both stop the producer first.
+  if (performance_writer_busy.load(std::memory_order_acquire)) return;
+  if (performance_record_active && !kp::storage_sd.isMounted()) return;
+  if (performance_record_active && !performance_record_finishing
+   && (performance_record_failed || sampler_audio_t::outputStreamCaptureOverflowed())) {
+    finish_performance_recording();
+  }
+  drain_performance_recording();
+  if (performance_record_sd_error && !kp::storage_sd.isMounted()) { return; }
   if (performance_record_confirm_active && performance_record_confirm_pressed
    && !performance_record_confirm_delete_completed
    && !performance_record_confirm_delete_attempted) {
@@ -35594,14 +35848,15 @@ static void service_performance_recording(void)
   request_header_draw();
   if (performance_record_failed) {
     performance_record_path[0] = 0;
-    show_status_message("RECORDING FAILED", 1800, false);
+    show_status_message(sampler_audio_t::outputStreamCaptureOverflowed() ? "REC BUFFER FULL" : "RECORDING FAILED", 2400, false);
     return;
   }
   performance_record_confirm_active = true;
   performance_record_confirm_pressed = false;
   performance_record_confirm_delete_attempted = false;
   performance_record_confirm_delete_completed = false;
-  show_status_message("TAP: SAVE / HOLD: DELETE", 0, false);
+  show_status_message(sampler_audio_t::outputStreamCaptureOverflowed()
+    ? "BUFFER FULL: TAP SAVE PART" : "TAP: SAVE / HOLD: DELETE", 0, false);
 }
 
 static bool next_loop_bgm_path(char* path, size_t path_len)
@@ -39454,6 +39709,14 @@ static void update(void)
 #endif
 
   service_sampler_cpu_clock(msec);
+  if (sd_player_active) {
+    service_sampler_sd_error();
+    if (sd_player_screen) draw_sd_player(false);
+    else service_status_message_timeout(msec);
+    return;
+  }
+  service_sampler_sd_error();
+  service_performance_recording();
   service_pattern_capture_limit(msec);
   if (loop_clear_prompt.active || sample_mix_prompt.active() || source_save_active()) { return; }
   if (tempo_lock.active()) {
@@ -39499,12 +39762,10 @@ static void update(void)
 #endif
   }
   if (wifi_update_active || startup_update_check_active) { return; }
-  service_sampler_sd_error();
   service_sampler_web_storage_stop();
   service_sampler_web_command();
   web_beat::service();
   service_music_key_analysis();
-  service_performance_recording();
   service_startup_update_check(msec);
   if (startup_update_check_active) { return; }
   service_recording_standby();

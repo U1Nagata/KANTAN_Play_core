@@ -117,6 +117,8 @@ public:
   bool makeDirectory(const char* path) override;
   bool removeFile(const char* path) override;
   bool renameFile(const char* path, const char* newpath) override;
+  int appendRecording(const char* path, const uint8_t* data, size_t length);
+  bool closeRecording();
   bool openReadStream(const char* path, storage_read_stream_t* stream);
   int readStream(storage_read_stream_t* stream, uint8_t* dst, size_t length);
   bool seekStream(storage_read_stream_t* stream, size_t position);

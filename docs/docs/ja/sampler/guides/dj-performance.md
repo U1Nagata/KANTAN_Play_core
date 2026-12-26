@@ -67,7 +67,7 @@ Musicを読み込んでいるときは、FX Targetが次の2つになります�
 
 ## 6. 演奏を残す
 
-Musicを読み込んでいない演奏は、Performance RecordingでFXとScratchを含む最終出力をWAVへ保存できます。
+Musicを読み込んでいない演奏は、WAV RecordingでFXとScratchを含む最終出力をWAVへ保存できます。
 
 [演奏全体をWAVへ録音する](../tutorials/performance-recording.md){ .md-button }
 

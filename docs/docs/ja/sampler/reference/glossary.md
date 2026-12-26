@@ -56,7 +56,7 @@ Sustain Loopは音色を伸ばす内部の繰り返しで、Recによる演奏�
 | `FX Target` | FXをかける対象 |
 | `LIVE` | Music読込中の、ビート＋サンプラー＋Bass＋Melody＋Chord |
 | `MUSIC` | Music Playerで再生する曲 |
-| `Performance Recording` | FXを含む最終演奏を1本のWAVへ録音する機能 |
+| `WAV Recording` | FXを含む最終演奏を1本のWAVへ録音する機能 |
 | サンプルキット（`Sample Kit`） | 12個のサンプルとパッド編集設定のセット |
 | `Project` | サンプル、ビート、Rec、音楽設定、FX、Mixerを含む曲全体の保存単位 |
 | `Resume` | 電源を切る前の状態を次回起動時に自動復元する仕組み |

@@ -6,6 +6,7 @@ static bool sd_menu_accepts_file(sd_browser::kind_t kind, const std::string& dir
   switch (kind) {
   case sd_browser::sample: return is_sampler_file_name(name);
   case sd_browser::beat: return is_beat_file_name(name);
+  case sd_browser::player:
   case sd_browser::music: return is_audio_file_name(name);
   case sd_browser::project: return has_lower_suffix(name, ".ktproj") || has_lower_suffix(name, ".json");
   case sd_browser::synth:
@@ -69,7 +70,7 @@ static bool read_sd_menu(sd_browser::kind_t kind, const std::string& path)
     if (sd_browser::valid_name(file.filename) && sd_menu_accepts_file(kind, path, file.filename))
       kit_wav_list.push_back(std::move(file));
   }
-  if (last_sd_folder[kind] != path) {
+  if (kind != sd_browser::player && last_sd_folder[kind] != path) {
     last_sd_folder[kind] = path;
     save_sampler_folder_settings();
   }
@@ -81,8 +82,9 @@ static void open_sd_menu(sd_browser::kind_t kind, bool mounted)
   sd_menu_kind = kind;
   if (mounted) {
     const auto& saved = last_sd_folder[kind];
-    const char* initial = saved.empty() && kind <= sd_browser::kit
-      ? sampler_sd_folders[kind] : saved.c_str();
+    // Start near recordings, but keep the entire card accessible via "..".
+    const char* initial = kind == sd_browser::player ? "/sampler"
+      : saved.empty() && kind <= sd_browser::kit ? sampler_sd_folders[kind] : saved.c_str();
     if (initial[0] && read_sd_menu(kind, initial)) return;
     if (read_sd_menu(kind, sd_browser::roots[kind])) return;
   }
@@ -100,14 +102,15 @@ static bool navigate_sd_menu(bool back)
   const bool up = row == "..";
   if (up && dir == sd_browser::roots[sd_menu_kind]) return false;
   if (!sd_browser::folder(row)) {
-    if (row.find(':') == std::string::npos && dir.size() + 1 + row.size() >= sizeof(kit_wav_dir)) {
+    if (row.find(':') == std::string::npos && sd_browser::join(dir, row).size() >= sd_browser::capacity(sd_menu_kind)) {
       show_status_message(sampler_menu_is_japanese() ? "パスが長すぎます" : "Path too long", 1600, true);
       return true;
     }
     return false;
   }
   const size_t slash = dir.rfind('/');
-  const std::string path = up ? dir.substr(0, slash) : dir + "/" + row.substr(0, row.size()-1);
+  const std::string path = up ? dir.substr(0, slash ? slash : 1)
+                              : sd_browser::join(dir, row.substr(0, row.size()-1));
   if (!sd_browser::valid_dir(sd_menu_kind, path)) {
     show_status_message(sampler_menu_is_japanese() ? "パスが長すぎます" : "Path too long", 1600, true);
     return true;

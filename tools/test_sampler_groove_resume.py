@@ -15,7 +15,7 @@ def labels(page):
     return re.findall(r'\{ "([^"]+)"', items)
 
 
-assert labels("music") == ["Tempo (BPM)", "Grid / Swing", "Select Beat", "Key / Scale", "Music Track"]
+assert labels("music") == ["Tempo (BPM)", "Grid / Swing", "Select Beat", "Key / Scale", "Music Track", "Music Player"]
 assert labels("grid_swing") == ["Note Grid", "Swing"]
 assert labels("beat_tempo_change") == ["Set BPM", "Tempo Half", "Tempo Double"]
 assert labels("loop_bgm")[:2] == ["Select Beat", "Select Kit"]

@@ -399,6 +399,59 @@ void memory_info_t::release(void) {
 // storage_sd_t
 //=========================================================================
 
+// The sampler has a single performance WAV in flight. Keep the SD file
+// position across blocks, but release SPI between writes for the LCD.
+#if !defined(M5UNIFIED_PC_BUILD) && !KANPLAY_USE_VFS_SD && __has_include(<SdFat.h>)
+static FsFile recording_file;
+static size_t recording_unsynced = 0;
+#endif
+
+int storage_sd_t::appendRecording(const char* path, const uint8_t* data, size_t length)
+{
+#if !defined(M5UNIFIED_PC_BUILD) && !KANPLAY_USE_VFS_SD && __has_include(<SdFat.h>)
+  if (!isMounted() || !path || !data) { return -1; }
+  spi_lock();
+  int written = -1;
+  const char* stage = "open";
+  if (isMounted() && (recording_file || recording_file.open(SD.vol(), path, O_WRITE | O_AT_END))) {
+    stage = "write";
+    written = recording_file.write(data, length);
+    if (written == (int)length) {
+      recording_unsynced += length;
+      if (recording_unsynced >= 96 * 1024) {
+        stage = "sync";
+        if (!recording_file.sync()) { written = -1; }
+        recording_unsynced = 0;
+      }
+    }
+  }
+  if (written != (int)length) {
+    M5.Log.printf("[sd] recording %s failed: %d/%u card=%02x data=%08lx\r\n",
+                  stage, written, (unsigned)length, SD.card() ? SD.card()->errorCode() : 0,
+                  SD.card() ? (unsigned long)SD.card()->errorData() : 0UL);
+    noteMediaError();
+  }
+  spi_unlock();
+  return written;
+#else
+  return appendFromMemoryToFile(path, data, length);
+#endif
+}
+
+bool storage_sd_t::closeRecording()
+{
+#if !defined(M5UNIFIED_PC_BUILD) && !KANPLAY_USE_VFS_SD && __has_include(<SdFat.h>)
+  spi_lock();
+  const bool ok = !recording_file || recording_file.close();
+  recording_unsynced = 0;
+  if (!ok) { noteMediaError(); }
+  spi_unlock();
+  return ok;
+#else
+  return true;
+#endif
+}
+
 bool storage_sd_t::beginStorage(void)
 {
   if (isMounted()) { return true; }
@@ -505,6 +558,7 @@ void storage_sd_t::endStorage(void)
 void storage_sd_t::unmountStorage(void)
 {
   if (!_is_begin) { return; }
+  closeRecording();
 
   spi_lock();
 
@@ -873,7 +927,7 @@ int storage_sd_t::patchFromMemoryToFile(const char* path, size_t offset,
   auto file = SD.open(path, O_WRITE);
   if (file) {
     if (file.seekSet(offset)) { result = file.write(data, length); }
-    file.close();
+    if (!file.close()) { result = -1; }
   }
 #elif __has_include (<SD.h>)
   auto file = SD.open(path, FILE_WRITE);
@@ -901,6 +955,7 @@ int storage_sd_t::getFileList(std::vector<file_info_string_t>& list, const char*
 #if defined(M5UNIFIED_PC_BUILD)
 
   if (path[0] == '/') { ++path; }
+  if (!*path) { path = "."; }
   bool hit = std::filesystem::exists(path);
   M5_LOGD("exists:%d , %s", hit, path);
   if (hit) {
@@ -993,7 +1048,7 @@ int storage_sd_t::getDirectoryList(std::vector<file_info_string_t>& list, const 
 #if defined(M5UNIFIED_PC_BUILD)
   const char* local_path = path[0] == '/' ? path + 1 : path;
   std::error_code ec;
-  for (const auto& entry : std::filesystem::directory_iterator(local_path, ec)) {
+  for (const auto& entry : std::filesystem::directory_iterator(*local_path ? local_path : ".", ec)) {
     if (!ec && entry.is_directory()) { list.push_back({ entry.path().filename().string(), 0 }); }
   }
 #elif KANPLAY_USE_VFS_SD

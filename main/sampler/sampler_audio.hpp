@@ -120,6 +120,7 @@ public:
   static bool attachDeckStream(int16_t* interleaved_stereo, uint32_t capacity_frames);
   static void detachDeckStream(void);
   static void setDeckStreamPlaying(bool playing);
+  static void setDeckSolo(bool solo);
   // Runtime gain for the stereo Music stream. The I2S task slews to this
   // target over a few milliseconds so Mixer mute/fades never click.
   static void setDeckStreamVolumeQ8(uint16_t volume_q8);
@@ -204,7 +205,7 @@ public:
   // for filesystem access.
   static bool startOutputStreamCapture(int16_t* ring, uint32_t capacity_frames);
   static void stopOutputStreamCapture(void);
-  static uint32_t readOutputStreamCapture(int16_t* dst, uint32_t max_frames);
+  static uint32_t readOutputStreamCapture(int16_t* dst, uint32_t max_frames, uint32_t min_frames = 1);
   static bool outputStreamCaptureActive(void);
   static bool outputStreamCaptureOverflowed(void);
 

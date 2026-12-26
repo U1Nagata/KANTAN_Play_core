@@ -66,15 +66,16 @@ int main() {
   pad_labels = {true, false};
   load_sampler_folder_settings();
   assert(!pad_labels.sample_name && pad_labels.beat_name);
-  for (size_t i=0; i<sd_browser::count; ++i) {
+  for (size_t i=0; i<sd_browser::player; ++i) {
     assert(last_sd_folder[i].empty());
     last_sd_folder[i]=std::string(sd_browser::roots[i])+"/"+std::string(70,'a'+i);
   }
   save_sampler_folder_settings();
   for (auto& folder : last_sd_folder) folder.clear();
   load_sampler_folder_settings();
-  for (size_t i=0; i<sd_browser::count; ++i)
+  for (size_t i=0; i<sd_browser::player; ++i)
     assert(last_sd_folder[i]==std::string(sd_browser::roots[i])+"/"+std::string(70,'a'+i));
+  assert(last_sd_folder[sd_browser::player].empty());
   for (bool sample : {false, true}) {
     for (bool beat : {false, true}) {
       pad_labels = {!sample, !beat};

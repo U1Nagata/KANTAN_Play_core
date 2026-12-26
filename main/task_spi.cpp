@@ -23,7 +23,12 @@ namespace kanplay_ns {
   TaskHandle_t spi_task_handle = nullptr;  
 #endif
 
+#if defined(KANPLAY_SAMPLER)
+// Direct LCD transactions may include nested button/overlay transfers.
+static std::recursive_mutex spi_mutex;
+#else
 static std::mutex spi_mutex;
+#endif
 std::atomic<int> spi_lock_count = 0;
 
 void spi_lock(void) // 画面制御以外でSPIを使用する際に使用する

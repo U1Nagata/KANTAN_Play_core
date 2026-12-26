@@ -48,6 +48,10 @@ def storage(source, name):
                   "static void push_loop_event(performance_page_t page"]
     extras = ""
     if name == "current":
+        event = ("static constexpr int mixer_part_count = 6;\n"
+                 + source[source.index("struct section_mix_t {"):source.index("struct mixer_snapshot_t {")]
+                 + event + function(source, "static bool has_pattern_play(")
+                 + source[source.index("static constexpr uint8_t bass_root_flag"):source.index("struct pattern_play_state_t {")])
         extras = r"""
 static uint16_t loop_deferred_note_on_layer[12], sample_sounding_layer[12];
 static bool sample_grid_loop_active[12], sample_whole_loop_active[12], loop_length_fixed = true;

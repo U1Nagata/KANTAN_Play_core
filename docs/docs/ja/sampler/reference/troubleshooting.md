@@ -69,12 +69,12 @@ Undoは現在パートの直前のRec操作へ適用されます。
 - SDカードの`/sampler/music/`に保存されているか確認する
 - ファイルエディタを終了してから`Load Music`を開き直す
 
-## Performance Recordingを開始できない
+## WAV Recordingを開始できない
 
 - SDカードが必要です
 - Music Playerで曲を読み込んでいる場合は`Remove Music`を実行します
 - SDカードの空き容量を確認します
-- `Project` → `Performance Recording`がOnか確認します
+- `Loop`（演奏ループ）→ `WAV Recording`（WAV録音）がOnか確認します
 
 ## ファイルエディタを開けない
 
@@ -96,7 +96,7 @@ Undoは現在パートの直前のRec操作へ適用されます。
 
 ## Eject SD CardがBUSYになる
 
-画面に表示された処理を終えてから再実行します。Performance Recording中は録音を停止し、録音結果を
+画面に表示された処理を終えてから再実行します。WAV Recording中は録音を停止し、録音結果を
 保存または削除します。ファイルエディタ中はUpload、Rename、Deleteを終え、本体操作でファイルエディタを終了します。
 保存・読込画面が表示されている場合は完了を待ちます。
 

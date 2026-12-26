@@ -63,7 +63,7 @@ SAMPLER + PLAY、初期8 Sample、Fnの再生・Mute表示、物理Pad、モー�
 7. Sample EditのStart / End画面
 8. FX画面とMixer画面
 
-続いてChop、Music Player、Sample Synth、音楽パート、Performance Recording、保存、Wi-Fi、外部入力の画面を追加します。全画像の状態、ID、ファイル名は[`manual-image-briefs.md`](./manual-image-briefs.md)を正本とします。
+続いてChop、Music Player、Sample Synth、音楽パート、WAV Recording、保存、Wi-Fi、外部入力の画面を追加します。全画像の状態、ID、ファイル名は[`manual-image-briefs.md`](./manual-image-briefs.md)を正本とします。
 
 画像ごとの構図とファイル名は[`manual-image-briefs.md`](./manual-image-briefs.md)で管理します。
 
@@ -87,7 +87,7 @@ SAMPLER + PLAY、初期8 Sample、Fnの再生・Mute表示、物理Pad、モー�
 - 完了: Bass、Melody、Chord、Key / Scaleの基礎
 - 完了: Sampleの応用操作
 - 完了: Beat、Tempo、Swing、Quantize、Pattern編集
-- 完了: Performance Recording
+- 完了: WAV Recording
 - 完了: ProjectとSample Kitの保存・読み込み
 - 完了: Wi-Fi設定とUpdate
 - 完了: 外部コントローラーとInput Assign

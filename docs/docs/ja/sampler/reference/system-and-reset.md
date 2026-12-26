@@ -47,7 +47,7 @@ SDカードをPCなどへ移すときは、電源を切る代わりに次の手�
 | `ERROR` | 読み書きに失敗しました。カードを確認して`Load SD Card`を実行します |
 
 Eject後も、すでに読み込んだサンプル、ビート、KANTAN Synth、Recは演奏できます。
-Music、保存、SDからの読込、ファイルエディタ、Performance Recordingは`Load SD Card`が成功するまで使えません。
+Music、保存、SDからの読込、ファイルエディタ、WAV Recordingは`Load SD Card`が成功するまで使えません。
 
 !!! danger
     録音、保存、Upload、Rename、Delete中にカードを物理的に抜くと、ファイルが破損することがあります。

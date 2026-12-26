@@ -30,6 +30,7 @@ sample_slot_t sampler_pool_t::slot[def::pad::pad_count];
 size_t available = 0;
 size_t sampler_pool_t::freeBytes() { return available; }
 bool loop_playing, performance_record_active, performance_record_finishing;
+struct display_spi_guard_t { explicit display_spi_guard_t(bool) {} };
 bool pending_sample_sync, session_state_save_pending;
 bool processing_screen_visible, ui_surface_exclusive, edit_timing_page, sample_grid_loop_active_mask, pad_repeat_active_mask;
 int edit_pad = -1, recording_pad = -1, edit_param = 3;

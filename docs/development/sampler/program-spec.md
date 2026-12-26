@@ -69,7 +69,7 @@
 - Dance KitはKANTAN_01の12音を32 kHzの4ビットIMA ADPCMで内蔵し、読み込み時に16ビットmono PCMへ展開する。Pad 5はExplosion、Pad 9はParc_Electro01。SamplerのRep_Hat、Fall_01、Fall_02、AirHorn、Jumpも同方式で48 kHzで収録する
 - 初回起動（Resumeなし）と`Reset All`では、SD不要の内蔵Project `KANTAN_01` を読み込む。Sampler 11音とAudio Beat（loop01、120 BPM、4秒）は48 kHzのIMA ADPCMで収録し、演奏記録・Mixer・Groove・FXも復元する。既存のResumeは優先する。`Clear Project`は空Projectを作る。
 - 内蔵KANTAN SynthはMelody用のPocket_Kalimba_KAWAIIWAVEとBass用のBass01。いずれも32 kHzの非圧縮PCM16で収録する。ChordはGM音源を使う。
-- Projectメニューは `Load` / `Save` / `Performance Recording` / `Clear Project` / `File Editor` の順とする。`Load`のルートに内蔵Project `KANTAN_01` と `KANTAN_00`（HOUSE、124 BPM）を常設し、SDがなくても呼び出せる。読込後は`NEW PROJECT`扱いとし、内蔵Projectを上書きしない
+- Projectメニューは `Load` / `Save` / `Clear Project` / `File Editor` の順とする。`Load`のルートに内蔵Project `KANTAN_01` と `KANTAN_00`（HOUSE、124 BPM）を常設し、SDがなくても呼び出せる。読込後は`NEW PROJECT`扱いとし、内蔵Projectを上書きしない
 - 各Patternは64 tickで1小節。内部テンポは順に116 / 100 / 120 / 124 / 88 / 110 / 104 / 82 BPM相当で、通常演奏では固有Loop長として扱う
 - Pattern Beatの `Tempo`はTap Tempo専用画面で調整する。ユーザーがBPMを知りたい場合に限り、推定値を `~***.* BPM`で表示する
 - `New Pattern` は組み込みBeat音源だけを読み込み、最初の演奏からLoop長を決める
@@ -315,12 +315,16 @@ LEDは `system_registry->rgbled_control.setColor()` で制御します。
   - `.ktkit`の詳細は[KTKIT file format](ktkit-format.md)を参照。旧JSON Kitは読込専用で維持し、次回保存時に`.ktkit`へ移行する。
   - `Clear Kit`は12個のSampler Padを空にする。`Reset Kit`は内蔵Project `KANTAN_01`のSampler Kit（11音とPad編集設定）を読み込む。どちらもBeat、Rec、FX、各シンセパートの設定は変更しない。
   - Sample Kitを読み込むと、演奏途中のRecデータを残したまま音色セットだけを入れ替えられる。
-- Project: `Load` / `Save` / `Performance Recording` / `Clear Project` / `File Editor`
+- Project: `Load` / `Save` / `Clear Project` / `File Editor`
   - トップメニューの現在パート直後に常時表示し、Recだけに属さない楽曲全体のファイル操作として扱う
   - `Clear Project` は二度押しで確定し、現在のSampler、Beat、Rec、Key/Scale、シンセ音色、FX、Mixerを空の新規状態へ戻す。SD上のProject、WiFi、外部入力、Input Assign、本体表示設定は変更しない
   - Input Assignなどの機器設定はProjectへ保存せず、電源断復帰用Resumeだけに保存する
   - File EditorにはProject専用タブを用意し、SDフォルダ整理、ダウンロード、アップロード、Rename、削除を行う。現在状態のSave、Load、Clearなど、本体の演奏状態を変える操作は本体メニューで行う。`.ktkit`は単一ファイルとして管理する。旧JSON Projectと旧JSON KitのRename/削除は対応する`_assets`フォルダを一括管理し、RenameではJSON内の参照も更新する。`_assets`フォルダは内部データとして一覧から隠す
-- Music Player: `Track Volume` / `Load Music` / `Play-Pause` / `Rewind 10 sec` / `Forward 10 sec` / `Stop` / `Remove Music` / `File Editor`
+- Music Setting > Music Player（ミュージックプレイヤー）
+  - 毎回 `/sampler` から開始し、存在しない場合はSDルートを開く。親フォルダへ移動してカード全体を参照できる。WAV/MP3を選ぶと自動再生する。隠し項目は省く。パスはUTF-8で383バイトまで。
+  - 上ダイヤルで音量、Fn1または下ダイヤル押下で再生・一時停止、Fn2で停止して一覧へ、Fn3で終了。曲末で停止する。
+  - ループと演奏を止め、専用画面では外部演奏入力とFXを無効にする。WAV録音中は入れない。Music Trackとストリームを共用し、キー・テンポ解析は行わない。元の曲は停止状態で選択を復元する。
+- Music Track: `Track Volume` / `Load Music` / `Play-Pause` / `Rewind 10 sec` / `Forward 10 sec` / `Stop` / `Remove Music` / `File Editor`
   - `/sampler/music/`のWAV/MP3を一覧表示する。サブフォルダは本体で開ける。作成はFile Editorで行う
   - SDファイルを開いたまま24KB単位で読み、2秒分のstereoリングへ供給する。曲全体をPSRAMへ展開しない
   - WAVはPCM/float、16/24/32bit、mono/stereo、8kHz〜48kHzを48kHz stereoへ逐次変換する
@@ -329,7 +333,7 @@ LEDは `system_registry->rgbled_control.setColor()` で制御します。
   - 再生開始前に約1/3秒を先読みする。WAVのシークはサンプル位置、MP3は推定ビットレートによる近似位置を使う
   - File Editor開始前はプレイヤーとSDストリームを終了し、ファイル管理と再生が同じハンドルを競合しないようにする
 - ループ・伴奏パターンの消去、サンプルの重ね合わせ、テンポやピッチ変更に伴うSD保存の確認画面では、下ダイヤルの押し込みでもOKを選べる。Backと同時に押した場合はBackを優先する
-- Loop: `Quantize` / `Clear Rec` / `Clear Loop` / `Add Loop Section` / `Delete Loop Section` / `Save as Beat`
+- Loop: `Clear Rec` / `Clear Loop` / `Add Loop Section` / `Delete Loop Section` / `Quantize` / `WAV Recording` / `Save as Beat`
   - Note Off Gridは独立したUIを持たず、Note Gridの2倍の分割数へ自動追随する。内部値は16 / 32 / 64 / 128 / 256としてProject/Resumeへ保持する
   - `Clear Rec` は現在のセクションで録音したSampler / Bass / Melody / Chordの演奏を消去する。Beatは手打ち・重ね録りを含めて全て残し、Audio Beat、登録済みシンセ伴奏パターン、音源も維持する。演奏記録も伴奏もなくなった場合はループ長を未確定に戻す
   - `Clear Loop`（ループを空にする）は現在のセクションの演奏記録と伴奏パターンを消去する。セクション自体、各キット、シンセ音色、キー、スケールは残す。Audio Beatは単一セクションでは割り当てを解除し、複数セクションでは現在のセクションだけ再生を解除し、他のセクションの共有音源とループ長を維持する。解除状態は `loop.sections[].audioBeatRemoved` に保存し、Audio Beatを新しく読み込むと全セクションで有効になる。SDのファイルは削除しない
@@ -403,7 +407,7 @@ LEDは `system_registry->rgbled_control.setColor()` で制御します。
   - `SAFE TO REMOVE`、`MISSING`、`ERROR`からの再マウントは明示的な`loadStorage()`だけが行う。ファイル選択、Resume、自動保存、Web UI更新は再マウントしない
   - 媒体世代番号をマウント試行、Eject、I/Oエラーごとに更新し、`storage_read_stream_t`の世代が一致しないread / seekを拒否する
   - Eject前にMusic Playerを`end()`して長寿命ストリームをcloseし、メニュープレビュー、動的一覧、共通`dir_manage_t`一覧を無効化してから`endStorage()`相当のアンマウントを行う
-  - Performance Recording（録音中、flush / header確定中、保存確認中）、処理画面、File Editorを共通busy理由へ含める。busy中のEjectは状態を変えず拒否する
+  - WAV Recording（録音中、flush / header確定中、保存確認中）、処理画面、File Editorを共通busy理由へ含める。busy中のEjectは状態を変えず拒否する
   - SD書込みの短縮またはread streamの予期しないEOFを媒体エラーへ集約し、アプリ主ループでMusic、録音、File Editorを一度だけ停止・通知する
   - CoreS3向け現行実装では信頼できるカード検出GPIOを確認できないため、推測の検出や高頻度ポーリングは実装しない。明示Eject / LoadとI/O結果を基本とする
   - RAM上のSample / Audio Beat / KANTAN Synth / RecイベントはEjectで解放しない。SD一覧だけを破棄し、Load成功時も現在Project / Kitを自動ロードしない
@@ -913,7 +917,7 @@ ENC2 / ENC3:
 - 最初の開始位置から最大4 Gridぶんを同じ共有バッファへ保持する。Repeatを押している間に `4 / 2 / 1 / 0.5` を切り替えても開始位置は固定する
 - Delay: `4 / 2 / 1 / 0.5 Grid` の4段階。初期値は `2 Grid`。BeatとRec Loopの両方がない場合は仮想4秒Loopを基準にする
 - DelayはWet 50%、Feedback 40%の1タップ方式とし、入力を離した後も最大2秒以内で自然減衰する。Wet/Feedbackは演奏向けの固定値とし、ユーザー設定を増やさない。押下中のGrid変更は新旧タップを10msでクロスフェードする
-- DelayのFeedbackを含む合成結果は既存ピークリミッターへ渡す。Performance RecordingにはDelay結果を含めるが、Recイベントとしては記録しない
+- DelayのFeedbackを含む合成結果は既存ピークリミッターへ渡す。WAV RecordingにはDelay結果を含めるが、Recイベントとしては記録しない
 - Master Repeat、Master Scratch、Tape Stop、Delayは同じDeck Bufferを排他的に利用し、追加の大容量PSRAM確保を行わない
 
 ### Master Scratch（FX中の右上レバー）
@@ -929,8 +933,10 @@ ENC2 / ENC3:
 - 解除後もFX画面中は履歴書き込みを継続するため、即座に再スクラッチできる。FX画面へ入った直後は蓄積済みの範囲だけを使う
 - Tape Stop、Master Scratch、Master Repeat、Delayは同時に読み出さず、後から行った操作を優先する
 - 最終ミックス録音はDeck処理後に行うため、スクラッチの結果もWAVへ残る
-- `Project > Performance Recording`をOnにすると待機し、PLAYまたはFXのFn1でLoop再生と同時に録音を開始する。Music読み込み中またはSD未装着時はOnにしない
-- 演奏録音の停止後は、SD上の隠し一時WAVを保持した確認状態に入る
+- `Loop > WAV Recording`をOnにすると待機し、PLAYまたはFXのFn1でLoop再生と同時に録音を開始する。Music読み込み中またはSD未装着時はOnにしない
+- 録音待機時にフォルダ確認・メモリ確保・専用タスクの準備を済ませる。ループ開始時はSDにアクセスせず、最初の音声ブロックを書き出す時点で一時WAVを作成する。SDを入れ替えた場合は再度待機設定が必要。
+- 実機ではWAV録音中、Core 0の専用タスクが2秒分のリングから最大4096フレームずつSDに書き出す。画面転送とはSPIを排他制御し、停止時はタスクの書き出し終了後に残りのPCMとWAVヘッダーを確定する。バッファが満杯になった場合は、それまでの連続した部分を保存できる。
+- WAV録音の停止後は、SD上の隠し一時WAVを保持した確認状態に入る
 - 確認ポップアップまたはFn1を短押しすると Performance_NNN.wav へ改名して保存し、長押しゲージを完了すると一時WAVを削除する
 - 確認中は誤操作による画面遷移や演奏を防ぎ、Enc1の音量操作だけを維持する。保存失敗時は一時WAVを残し、再試行または削除を選べる
 

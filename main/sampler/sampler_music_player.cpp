@@ -4,6 +4,7 @@
 #if defined(KANPLAY_SAMPLER)
 
 #include "sampler_music_player.hpp"
+#include "sampler_sd_browser.hpp"
 #include "sampler_mp3_header.hpp"
 
 #include "sampler_audio.hpp"
@@ -54,7 +55,7 @@ static constexpr uint32_t timing_probe_frames =
 static constexpr uint32_t timing_analysis_capacity =
   timing_probe_frames * timing_probe_max_count;
 
-enum class command_t : uint8_t { none, load, clear, toggle, stop, seek, timing_probes };
+enum class command_t : uint8_t { none, load, listen, restore, clear, toggle, stop, seek, timing_probes };
 enum class format_t : uint8_t { none, wav, mp3 };
 
 struct wav_stream_t {
@@ -70,9 +71,19 @@ struct wav_stream_t {
 static volatile sampler_music_player_t::state_t player_state = sampler_music_player_t::state_t::idle;
 static volatile command_t pending_command = command_t::none;
 static volatile int32_t pending_seek_seconds = 0;
-static char pending_path[160] = {};
-static char current_path[160] = {};
+static char pending_path[sd_browser::player_path_capacity] = {};
+static char current_path[sd_browser::player_path_capacity] = {};
 static char current_title[64] = {};
+// Only the decoder task swaps selections. Do not retain a second PCM ring,
+// decoder, SD handle or seek index while auditioning an unrelated file.
+static struct {
+  char path[sizeof(current_path)];
+  char title[sizeof(current_title)];
+  uint32_t duration;
+  uint16_t bpm;
+} saved_track = {};
+static volatile bool restoring_track = false;
+static bool playback_only = false;
 static volatile uint32_t position_frames = 0;
 static volatile uint32_t duration_frames = 0;
 static volatile uint32_t source_rate = output_rate;
@@ -204,6 +215,7 @@ static bool build_mp3_seek_index(void)
   uint32_t frame_index = 0;
   uint8_t reported_progress = 0;
   while (scan + 4u <= file_stream.size) {
+    if (player_task_exit || restoring_track) return false;
     if (buffer_start == SIZE_MAX || scan < buffer_start
      || scan + 4u > buffer_start + buffer_size) {
       if (!kp::storage_sd.seekStream(&file_stream, scan)) { break; }
@@ -421,7 +433,7 @@ static bool open_source(const char* path, bool reuse_metadata = false)
   if (!path_copy[0] || !kp::storage_sd.beginStorage()
    || !kp::storage_sd.openReadStream(path_copy, &file_stream)) { return false; }
   source_open = true;
-  if (!reuse_metadata) { source_bpm_x100 = read_source_tempo(&file_stream); }
+  if (!reuse_metadata && !playback_only) { source_bpm_x100 = read_source_tempo(&file_stream); }
   snprintf(current_path, sizeof(current_path), "%s", path_copy);
   const char* name = strrchr(path_copy, '/');
   name = name ? name + 1 : path_copy;
@@ -871,11 +883,28 @@ static void stop_source_and_ready(void)
 
 static void service_command(void)
 {
-  const command_t command = pending_command;
+  // Back takes precedence over pending transport commands. If selection
+  // was cancelled before the task opened the file, leave the old deck alone.
+  if (restoring_track && !playback_only) {
+    pending_command = command_t::none;
+    track_selected = current_path[0] != 0;
+    load_stage = sampler_music_player_t::load_stage_t::idle;
+    restoring_track = false;
+    return;
+  }
+  const command_t command = restoring_track ? command_t::restore : pending_command;
   if (command == command_t::none) { return; }
   pending_command = command_t::none;
   switch (command) {
+  case command_t::listen:
   case command_t::load:
+    playback_only = command == command_t::listen;
+    if (playback_only) {
+      memcpy(saved_track.path, current_path, sizeof(current_path));
+      memcpy(saved_track.title, current_title, sizeof(current_title));
+      saved_track.duration = duration_frames;
+      saved_track.bpm = source_bpm_x100;
+    }
     player_state = sampler_music_player_t::state_t::loading;
     load_stage = sampler_music_player_t::load_stage_t::opening;
     load_index_progress = 0;
@@ -904,6 +933,9 @@ static void service_command(void)
       close_source();
       track_selected = false;
       player_state = sampler_music_player_t::state_t::error;
+    } else if (playback_only) {
+      load_stage = sampler_music_player_t::load_stage_t::idle;
+      start_when_buffered = true;
     } else {
 #if defined(M5UNIFIED_PC_BUILD)
       key_analysis_pcm = (int16_t*)malloc(
@@ -926,6 +958,7 @@ static void service_command(void)
       else { load_stage = sampler_music_player_t::load_stage_t::idle; }
     }
     break;
+  case command_t::restore:
   case command_t::clear:
     close_source();
     free(key_analysis_pcm);
@@ -947,6 +980,16 @@ static void service_command(void)
     pending_path[0] = 0;
     track_selected = false;
     player_state = sampler_music_player_t::state_t::idle;
+    if (command == command_t::restore && playback_only && saved_track.path[0]) {
+      memcpy(current_path, saved_track.path, sizeof(current_path));
+      memcpy(current_title, saved_track.title, sizeof(current_title));
+      duration_frames = saved_track.duration;
+      source_bpm_x100 = saved_track.bpm;
+      track_selected = true;
+      player_state = sampler_music_player_t::state_t::ready;
+    }
+    playback_only = false;
+    restoring_track = false;
     break;
   case command_t::timing_probes:
     free(timing_analysis_pcm);
@@ -1272,18 +1315,34 @@ void sampler_music_player_t::end(void)
   free(mp3_scratch); mp3_scratch = nullptr;
 #endif
   player_state = state_t::idle;
+  playback_only = false;
+  restoring_track = false;
   track_selected = false;
 }
 
-bool sampler_music_player_t::load(const char* path)
+bool sampler_music_player_t::load(const char* path, bool listen)
 {
-  if (!begin() || !path || !path[0]) { return false; }
+  if (restoring_track || !path || !path[0] || strlen(path) >= sizeof(pending_path) || !begin()) { return false; }
   snprintf(pending_path, sizeof(pending_path), "%s", path);
   track_selected = true;
   load_stage = load_stage_t::opening;
   load_index_progress = 0;
-  pending_command = command_t::load;
+  pending_command = listen ? command_t::listen : command_t::load;
   return true;
+}
+
+void sampler_music_player_t::leavePlaybackOnly()
+{
+#if defined(ARDUINO)
+  if (!player_task_handle) return;
+  restoring_track = true;
+  for (unsigned wait = 0; restoring_track && player_task_handle && wait < 500; ++wait) {
+    M5.delay(2);
+  }
+  if (restoring_track || !track_selected) end();
+#else
+  end();
+#endif
 }
 
 void sampler_music_player_t::clear(void)
@@ -1308,6 +1367,7 @@ void sampler_music_player_t::clear(void)
 
 void sampler_music_player_t::playPause(void)
 {
+  if (pending_command == command_t::listen || restoring_track) return;
   if (player_state == state_t::idle || player_state == state_t::loading
    || player_state == state_t::error || key_analysis_active || key_analysis_ready) { return; }
   pending_command = command_t::toggle;

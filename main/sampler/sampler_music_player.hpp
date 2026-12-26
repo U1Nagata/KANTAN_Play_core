@@ -15,7 +15,8 @@ public:
 
   static bool begin(void);
   static void end(void);
-  static bool load(const char* path);
+  static bool load(const char* path, bool playback_only = false);
+  static void leavePlaybackOnly();
   static void clear(void);
   static void playPause(void);
   static void stop(void);

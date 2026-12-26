@@ -6,6 +6,7 @@
 
 #if defined (KANPLAY_SAMPLER)
 
+#include <atomic>
 #include <M5Unified.h>
 
 #include "sampler_audio.hpp"
@@ -134,6 +135,7 @@ struct deck_stream_t {
   volatile bool playing = false;
 };
 static deck_stream_t deck_stream;
+static volatile bool deck_solo = false;
 
 static inline bool read_deck_stream_frame(int64_t* left, int64_t* right)
 {
@@ -415,12 +417,12 @@ struct output_capture_t {
 };
 static output_capture_t output_capture;
 struct output_stream_capture_t {
-  volatile bool active = false;
-  volatile bool overflow = false;
+  std::atomic<bool> active{false};
+  std::atomic<bool> overflow{false};
   int16_t* buffer = nullptr;
   uint32_t capacity = 0;
-  volatile uint32_t write_pos = 0;
-  volatile uint32_t read_pos = 0;
+  std::atomic<uint32_t> write_pos{0};
+  std::atomic<uint32_t> read_pos{0};
 };
 static output_stream_capture_t output_stream_capture;
 
@@ -868,6 +870,8 @@ void sampler_audio_t::detachDeckStream(void)
   deck_stream.write_frames = 0;
 }
 
+void sampler_audio_t::setDeckSolo(bool solo) { deck_solo = solo; }
+
 void sampler_audio_t::setDeckStreamPlaying(bool playing)
 {
   deck_stream.playing = playing;
@@ -1222,7 +1226,7 @@ void sampler_audio_t::stopOutputStreamCapture(void)
   output_stream_capture.active = false;
 }
 
-uint32_t sampler_audio_t::readOutputStreamCapture(int16_t* dst, uint32_t max_frames)
+uint32_t sampler_audio_t::readOutputStreamCapture(int16_t* dst, uint32_t max_frames, uint32_t min_frames)
 {
   if (!dst || max_frames == 0 || !output_stream_capture.buffer
    || output_stream_capture.capacity < 2) { return 0; }
@@ -1231,7 +1235,7 @@ uint32_t sampler_audio_t::readOutputStreamCapture(int16_t* dst, uint32_t max_fra
   const uint32_t write = output_stream_capture.write_pos;
   uint32_t available = write >= read ? write - read : capacity - read + write;
   if (available > max_frames) { available = max_frames; }
-  if (available == 0) { return 0; }
+  if (!available || available < min_frames) { return 0; }
   const uint32_t first = std::min<uint32_t>(available, capacity - read);
   memcpy(dst, output_stream_capture.buffer + read, first * sizeof(int16_t));
   if (available > first) {
@@ -1266,16 +1270,17 @@ static inline void capture_output_frame(int32_t left, int32_t right)
 
   if (!output_stream_capture.active || !output_stream_capture.buffer
    || output_stream_capture.capacity < 2) { return; }
-  const uint32_t write = output_stream_capture.write_pos;
+  const uint32_t write = output_stream_capture.write_pos.load(std::memory_order_relaxed);
   const uint32_t next = (write + 1u) % output_stream_capture.capacity;
-  if (next == output_stream_capture.read_pos) {
-    // I2S must never wait for SD. Flag the incomplete take and drop only the
-    // newest frame; the writer will report failure when the transport stops.
+  if (next == output_stream_capture.read_pos.load(std::memory_order_acquire)) {
+    // Preserve a continuous take up to the first missed frame. Never wait
+    // for the card or splice later audio onto the end of a partial take.
+    output_stream_capture.active = false;
     output_stream_capture.overflow = true;
     return;
   }
   output_stream_capture.buffer[write] = (int16_t)mono;
-  output_stream_capture.write_pos = next;
+  output_stream_capture.write_pos.store(next, std::memory_order_release);
 }
 
 // 1フレーム分のボイス合成値を求めて加算する (16bit値を32bitフルスケールに拡張して加算)
@@ -2468,13 +2473,16 @@ void sampler_audio_t::task_func(sampler_audio_t* me)
       // Keep the summed bus wide until the limiter. Saturating here destroys
       // the relative contribution of a quieter source before protection can
       // act, most visibly when SAM2695 plays under several PCM voices.
-      process_master_fx(ll, rr);
+      const bool solo = deck_solo;
+      if (solo) { ll = deck_l; rr = deck_r; }
+      else { process_master_fx(ll, rr); }
       int64_t out_l = ((int64_t)ll * output_gain_q8) >> 8;
       int64_t out_r = ((int64_t)rr * output_gain_q8) >> 8;
       dry_l = (dry_l * output_gain_q8) >> 8;
       dry_r = (dry_r * output_gain_q8) >> 8;
-      const bool delay_wrote_deck = process_master_delay(out_l, out_r);
-      if (target == sampler_audio_t::fx_target_all) {
+      const bool delay_wrote_deck = !solo && process_master_delay(out_l, out_r);
+      if (solo) { process_output_limiter(out_l, out_r); }
+      else if (target == sampler_audio_t::fx_target_all) {
         process_output_limiter(out_l, out_r);
         process_deck_fx(out_l, out_r, delay_wrote_deck);
       } else {
@@ -2591,13 +2599,16 @@ void sampler_audio_t::task_func(sampler_audio_t* me)
       // summed. Preserve the 64-bit bus until process_output_limiter() scales
       // the complete mix; early saturation makes the internal synth vanish
       // behind Beat and Pad-synth layers even though its MIDI Note On arrived.
-      if (!output_muted) { process_master_fx(ll, rr); }
+      const bool solo = deck_solo;
+      if (solo) { ll = music_l; rr = music_r; }
+      else if (!output_muted) { process_master_fx(ll, rr); }
       int64_t out_l = ((int64_t)(ll >> 8) * shifted_volume * output_gain_q8) >> 8;
       int64_t out_r = ((int64_t)(rr >> 8) * shifted_volume * output_gain_q8) >> 8;
       dry_l = ((dry_l >> 8) * shifted_volume * output_gain_q8) >> 8;
       dry_r = ((dry_r >> 8) * shifted_volume * output_gain_q8) >> 8;
-      const bool delay_wrote_deck = !output_muted && process_master_delay(out_l, out_r);
-      if (!output_muted && target == sampler_audio_t::fx_target_all) {
+      const bool delay_wrote_deck = !solo && !output_muted && process_master_delay(out_l, out_r);
+      if (solo) { process_output_limiter(out_l, out_r); }
+      else if (!output_muted && target == sampler_audio_t::fx_target_all) {
         process_output_limiter(out_l, out_r);
         process_deck_fx(out_l, out_r, delay_wrote_deck);
       } else if (!output_muted) {
@@ -2606,7 +2617,7 @@ void sampler_audio_t::task_func(sampler_audio_t* me)
         out_r += dry_r;
         process_output_limiter(out_l, out_r);
       }
-      if (output_muted && monitor_output) {
+      if (!solo && output_muted && monitor_output) {
         // Monitor the raw ADC stream, before recording normalization or FX.
         // It is deliberately excluded from capture_output_frame()'s source
         // path and can therefore never feed itself back into the Pad take.

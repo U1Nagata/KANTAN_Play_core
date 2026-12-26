@@ -42,7 +42,7 @@
 | `BEAT-SET-01` | Beatとタイミングを調整する | Tap Tempoの入力画面とOK / Back |
 | `MUSIC-PART-01` | 音楽パートを演奏する | BASSまたはMELODYの12 Padと音名 |
 | `MUSIC-PART-02` | 音楽パートを演奏する | CHORDの7コードと5 Modifier |
-| `PERF-REC-01` | 演奏全体をWAVへ録音する | Performance Recording待機中のヘッダーとFn1 |
+| `PERF-REC-01` | 演奏全体をWAVへ録音する | WAV Recording待機中のヘッダーとFn1 |
 | `PERF-REC-02` | 演奏全体をWAVへ録音する | 録音終了後の`TAP: SAVE / HOLD: DELETE` |
 | `SAVE-01` | ProjectとSample Kit | Project保存時のUpdate / Copy / New候補 |
 | `WIFI-01` | Wi-FiとUpdate | Smartphone Setupの接続用QR、SSID、Password |

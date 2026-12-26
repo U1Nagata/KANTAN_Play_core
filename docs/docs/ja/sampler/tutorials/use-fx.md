@@ -2,7 +2,7 @@
 
 FXモードでは、再生中のビートやLoopへリアルタイムに効果を加えられます。まずは分かりやすいRepeatとFilterから試します。
 
-FX操作そのものはRecへ記録されません。演奏全体をPerformance Recordingした場合は、FXを含む最終出力がWAVへ残ります。
+FX操作そのものはRecへ記録されません。演奏全体をWAV Recordingした場合は、FXを含む最終出力がWAVへ残ります。
 
 ## 1. Loopを再生する
 
