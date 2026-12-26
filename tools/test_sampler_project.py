@@ -10,6 +10,8 @@ src = root / 'main/sampler'
 include = next((root / '.pio/libdeps').glob('sampler*/ArduinoJson/src/ArduinoJson.h')).parent
 with tempfile.TemporaryDirectory() as tmp:
     work = Path(tmp)
+    for name in ('KANTAN_02.ktproj', 'KANTAN_03.ktproj'):
+        (work/name).write_bytes((root/'docs/Sample_Sound'/name).read_bytes())
     (work/'M5Unified.h').write_text('#include <cstdio>\n#include <cstdlib>\nstruct {void delay(int){}} M5;')
     (work/'file_manage.hpp').write_text(r'''
 #include <cstdio>
@@ -55,6 +57,13 @@ int tuning_scale_q12_from_cents_x10(int){return 4096;}
 }
 using namespace sampler_ns;
 int main(){
+  for(const char* path : {"KANTAN_02.ktproj", "KANTAN_03.ktproj"}){
+    project_reader_t reader;
+    JsonDocument project;
+    assert(reader.open(path));
+    assert(!deserializeJson(project, reader.package.project_json.get(), reader.package.project_json_size));
+    assert(reader.check(project,false));
+  }
   assert((ktkit_crc32((const uint8_t*)"123456789",9)^0xffffffffu)==0xcbf43926);
   std::vector<int16_t> pcm(240001), other(16000, 4321);
   for(size_t i=0;i<pcm.size();++i) pcm[i]=i%1024;

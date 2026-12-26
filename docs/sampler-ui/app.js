@@ -2243,7 +2243,7 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
       try {
         if (!library) {
           root.replaceChildren();
-          const {libraryView} = await import('./library/view.mjs?v=130');
+          const {libraryView} = await import('./library/view.mjs?v=145-ktproj');
           if (library) return;
           library = libraryView(root,{el,storage,demo:PREVIEW,state:()=>state,
             refresh:kind=>{browseFolders[kind]='';return refresh();}});

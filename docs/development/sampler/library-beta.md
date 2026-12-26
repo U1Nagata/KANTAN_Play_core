@@ -18,7 +18,8 @@
 - 単体は `title`、`tag`、`file`、`size`（バイト数）、`crc`（CRC32の符号なし整数）を指定する。kindはsamples（既定）、loops（WAV、MP3、MIDI）、kits（KTKIT）。URLはJSモジュールを基準に解決する。音声試聴はWAVとMP3に対応する。
 - kitsには `kitType` として `sample` または `beat` を指定する。FX Padsは既存の `FX Pads.ktkit` がBeat用、`FX Pads Sample.ktkit` がSample用。両方を同じSDに保存できる。
 - 効果音パックは `sounds` に単体WAV名を表示順で指定する。44バイトヘッダー、モノラルPCM16、2秒以内。単体にはframesとrateも指定する。
-- 書き出し済みのProjectはkindをprojectsとし、JSONのsizeとcrc、付属ファイルの `assets` 配列（各要素はfile、size、crc）を指定する。素材はJSONと同名の拡張子を除いた名前に `_assets` を付けたフォルダへ置く。Project v11のWAV・KTSYNTHと内蔵音源参照が対象。外部Musicを参照するものは対象外。
+- KANTAN_02、KANTAN_03 のような単一ファイルのProjectは旧版との互換性のため `docs/sampler-ui/library/projects.json` に掲載する。`kind: projects` に .ktproj のファイル名、size、crcを指定する。soundsとassetsは付けない。状態APIで `ktproj: 1` に対応する本体には、原本をそのまま `/sampler/projects/` に保存する。
+- 旧JSON形式のProjectはkindをprojectsとし、JSONのsizeとcrc、付属ファイルの `assets` 配列（各要素はfile、size、crc）を指定する。素材はJSONと同名の拡張子を除いた名前に `_assets` を付けたフォルダへ置く。Project v11のWAV・KTSYNTHと内蔵音源参照が対象。外部Musicを参照するものは対象外。
 - サイズとCRCは転送時の破損検出に使う。販売・購入者認証は別サービスの設計確定後に扱う。非公開素材をPagesに入れない。
 
 ## 本体との通信

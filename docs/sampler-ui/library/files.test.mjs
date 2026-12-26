@@ -4,7 +4,9 @@ import {readFile} from 'node:fs/promises';
 import {catalog, prepare, install, sourceUrl} from './files.mjs';
 import {crc32IsoHdlc} from '../converter/ktsynth.js';
 
-const items = catalog(JSON.parse(await readFile(new URL('./catalog.json',import.meta.url))));
+const entries = await Promise.all(['catalog.json','projects.json'].map(async name=>
+  JSON.parse(await readFile(new URL(name,import.meta.url)))));
+const items = catalog(entries.flat());
 const project = items.find(item=>item.kind==='projects');
 const read = async sound=>new Uint8Array(await readFile(sourceUrl(sound)));
 const parts = await prepare(project,read);
@@ -83,5 +85,26 @@ test('FX Pads has distinct Sample and Beat files with matching headers and manif
     assert.equal(manifest.kind,type+'-kit');
     assert.deepEqual(manifest[key].map(p=>p.internalPad),[8,9,10,11,4]);
     assert.equal(view.getUint32(32,true),crc32IsoHdlc(bytes.subarray(36)));
+  }
+});
+
+test('KANTAN demos install unchanged as one Project each',async()=>{
+  for (const title of ['KANTAN_02','KANTAN_03']) {
+    const item = items.find(entry=>entry.title===title);
+    assert.equal(item.category,'projects');
+    assert.equal(item.portable,true);
+    const files = await prepare(item,read);
+    const original = await read(item);
+    const saved = [];
+    await install(item,files,{
+      list:async()=>({files:[],freeBytes:original.length}),
+      put:async(kind,{path,bytes})=>{
+        assert.deepEqual(bytes,original);
+        saved.push([kind,path]);
+      }
+    },()=>{});
+    assert.deepEqual(saved,[['projects',title+'.ktproj']]);
+    assert.throws(()=>catalog([{...item,assets:[]}]),/Invalid KTPROJ/);
+    assert.throws(()=>catalog([{...item,size:8*1024*1024}]),/Invalid KTPROJ/);
   }
 });

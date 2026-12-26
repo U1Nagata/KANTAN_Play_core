@@ -4,7 +4,7 @@ import {resamplePcm} from '../converter/audio.js?v=104-kts2-layer2';
 
 export const types = {samples:'Sample', loops:'Beat', sampleKit:'Sample Kit', beatKit:'Beat Kit', projects:'Project'};
 const formats = {samples:/\.(wav|mp3|ktsynth)$/i, loops:/\.(wav|mp3|mid|midi)$/i,
-  kits:/\.ktkit$/i, projects:/\.json$/i};
+  kits:/\.ktkit$/i, projects:/\.(json|ktproj)$/i};
 const limits = {samples:3200*1024, loops:1600*1024, kits:7*1024*1024, projects:128*1024};
 const padOrder = [8,9,10,11,4,5,6,7,0,1,2,3];
 
@@ -23,6 +23,14 @@ export function catalog(entries) {
     byName.set(key,{...entry,kind,category});
   }
   return Array.from(byName.values(),item=>{
+    if (item.kind === 'projects' && /\.ktproj$/i.test(item.file)) {
+      if (item.assets || item.sounds || !Number.isInteger(item.size) ||
+          item.size < 36 || item.size > 7*1024*1024+1024 ||
+          !Number.isInteger(item.crc) || item.crc < 0 || item.crc > 0xffffffff) {
+        throw new Error('Invalid KTPROJ entry.');
+      }
+      return {...item,portable:true};
+    }
     if (item.kind === 'projects' && item.assets) {
       if (!Array.isArray(item.assets) || item.assets.length > 32 || item.sounds ||
           !Number.isInteger(item.size) || item.size <= 0 || item.size > limits.projects ||

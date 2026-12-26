@@ -1,4 +1,4 @@
-import {catalog, sourceUrl, types, prepare, install} from './files.mjs?v=130';
+import {catalog, sourceUrl, types, prepare, install} from './files.mjs?v=145-ktproj';
 
 const sizeLabel = bytes => Math.ceil(bytes/1024) + ' KB';
 
@@ -47,15 +47,15 @@ export function libraryView(root, {el, storage, demo, state, refresh}) {
     const path = '/sampler/'+item.kind+'/'+item.file;
     dialog.append(el('h2',{id:'library-title'},item.title),
       el('p',{class:'folder-path'},path),
-      el('p',{},item.kind === 'projects' ? 'Project + ' + (item.sounds || item.assets).length + ' audio files' : types[item.category]));
+      el('p',{},item.portable ? 'Project with sounds' : item.kind === 'projects' ? 'Project + ' + (item.sounds || item.assets).length + ' audio files' : types[item.category]));
     if (demo) dialog.append(el('p',{},'Demo only. Changes last until you reload.'));
     const compatible = demo || (state()?.libraryImport === 1 &&
-      (item.kind !== 'projects' || state().projectFormat === 11));
-    if (compatible && !demo) {
+      (item.kind !== 'projects' || state().projectFormat === 11) && (!item.portable || state().ktproj === 1));
+    if (compatible && !demo && !item.portable) {
       message.textContent = 'Requires Library firmware' + (item.kind === 'projects' ? ' · Project v11' : '');
     }
     if (!compatible) {
-      message.textContent = 'Connect a Sampler with Library support to save to SD.';
+      message.textContent = item.portable ? 'Requires Sampler 0.9.38 or later.' : 'Connect a Sampler with Library support to save to SD.';
       save.hidden = true;
       close.textContent = 'Close';
     }
@@ -78,7 +78,7 @@ export function libraryView(root, {el, storage, demo, state, refresh}) {
         close.textContent = 'Done';
         const hint = item.kind === 'kits' ? (item.kitType === 'beat'
           ? ' Beat → Pad Assignment → Open Kit (Pattern Beat)'
-          : ' Sample → Open Kit') : '';
+          : ' Sample → Open Kit') : item.kind === 'projects' && !demo ? ' Open on device: Project → Load Project.' : '';
         message.textContent = (demo ? 'Added to demo.' : 'Saved to SD.') + hint;
         await refresh(item.kind);
       } catch(error) {
@@ -131,9 +131,13 @@ export function libraryView(root, {el, storage, demo, state, refresh}) {
     panel.ariaBusy = 'true';
     notice.textContent = 'Loading library…';
     try {
-      const response = await fetch(new URL('./catalog.json',import.meta.url),{cache:'no-cache'});
-      if (!response.ok) throw new Error();
-      entries = catalog(await response.json());
+      // Keep the original catalog readable by cached pre-KTPROJ clients.
+      const groups = await Promise.all(['catalog.json','projects.json'].map(async name=>{
+        const response = await fetch(new URL(name,import.meta.url),{cache:'no-cache'});
+        if (!response.ok) throw new Error();
+        return response.json();
+      }));
+      entries = catalog(groups.flat());
       filter.replaceChildren(el('option',{value:''},'All types'));
       for (const [kind,title] of Object.entries(types)) {
         if (entries.some(item=>item.category===kind)) filter.append(el('option',{value:kind},title));
