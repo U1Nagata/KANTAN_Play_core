@@ -7,17 +7,20 @@ import {crc32IsoHdlc} from '../converter/ktsynth.js';
 const entries = await Promise.all(['catalog.json','projects.json'].map(async name=>
   JSON.parse(await readFile(new URL(name,import.meta.url)))));
 const items = catalog(entries.flat());
-const project = items.find(item=>item.kind==='projects');
+// Keep legacy pack tests independent of which files are currently listed.
+const starter = catalog(JSON.parse(await readFile(
+  new URL('../../../tools/fixtures/sampler-library-starter.json',import.meta.url))));
+const project = starter.find(item=>item.kind==='projects');
 const read = async sound=>new Uint8Array(await readFile(sourceUrl(sound)));
 const parts = await prepare(project,read);
 
 test('Library assets match the catalog and Beat Kit CRC',async()=>{
-  for (const item of items.filter(item=>!item.sounds)) {
+  for (const item of [...items,...starter].filter(item=>!item.sounds)) {
     const bytes = await read(item);
     assert.equal(bytes.length,item.size);
     assert.equal(crc32IsoHdlc(bytes),item.crc);
   }
-  const [{bytes}] = await prepare(items.find(item=>item.kind==='kits'),read);
+  const [{bytes}] = await prepare(starter.find(item=>item.kind==='kits'),read);
   assert.equal(new DataView(bytes.buffer).getUint32(32,true),crc32IsoHdlc(bytes.subarray(36)));
 });
 
@@ -74,7 +77,7 @@ test('Exported Projects relocate only declared assets and reject missing depende
 
 test('FX Pads has distinct Sample and Beat files with matching headers and manifests',async()=>{
   for (const [type,code,key] of [['sample',1,'samples'],['beat',2,'pads']]) {
-    const item = items.find(entry=>entry.title==='FX Pads' && entry.kitType===type);
+    const item = starter.find(entry=>entry.title==='FX Pads' && entry.kitType===type);
     assert.equal(item.category,type+'Kit');
     assert.equal(item.file,type==='beat' ? 'FX Pads.ktkit' : 'FX Pads Sample.ktkit');
     const [{bytes,kitType}] = await prepare(item,read);
@@ -89,6 +92,7 @@ test('FX Pads has distinct Sample and Beat files with matching headers and manif
 });
 
 test('KANTAN demos install unchanged as one Project each',async()=>{
+  assert.deepEqual(items.map(item=>item.title),['KANTAN_02','KANTAN_03']);
   for (const title of ['KANTAN_02','KANTAN_03']) {
     const item = items.find(entry=>entry.title===title);
     assert.equal(item.category,'projects');
