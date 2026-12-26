@@ -31,7 +31,8 @@ uint16_t sample_playback_pitch(const sample_slot_t&) { return pitch; }
 uint16_t sample_synth_pitch_scale_q12(const sample_slot_t&) { return tune; }
 constexpr uint32_t loop_live_min_gate_ms = 16;
 uint32_t loop_deferred_live_due_ms[1], loop_deferred_live_pos_ms[1], loop_live_min_gate_until[1];
-uint32_t loop_deferred_live_start_frame[1], frame;
+bool loop_deferred_live_full[1];
+uint32_t frame;
 bool loop_deferred_live_pad[1], sample_voice_live[1];
 uint16_t loop_deferred_live_layer[1], sample_sounding_layer[1];
 void arm_live_chop_override(int) {}

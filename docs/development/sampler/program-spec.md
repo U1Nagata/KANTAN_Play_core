@@ -632,7 +632,7 @@ Fn:
   - 元BPMがない場合、初回ON時のテンポを基準にする。テンポ未確定時はWAIT BPMと表示し、最初に確定したテンポを採用する。OFFでテンポ追従だけを解除し、再度ONにすると同じ基準を使用する。基準BPMと設定はキット・プロジェクトに保存する
 - Pad 4（ゴミ箱アイコン）: 2回押して削除し、EDIT終了
 - Pad 5 `Hold`: 1回目は選択のみ。選択中にENC2を正方向へ回すとOn、逆方向へ回すとOff。同じPadをもう一度押してもOn/Offを切り替えられる
-- Pad 6 `Rep`: Repeat方式を選択。`OFF / Full / 8 / 4 / 2 / 1 / 0.5`。FullはBeatやNote Gridに同期せず、編集済みのStart/End範囲をオーディオボイス内で連続再生する
+- Pad 6 `Rep`: Repeat方式を選択。`OFF / Full / 8 / 4 / 2 / 1 / 0.5`。FullはPLAYでQuantizeがONかつBeat再生中の場合、初回だけSwingを含むNote Gridに同期する。直前のグリッドから15ms以内かつ次のグリッドまでの区間の1/4以内なら遅れ分を飛ばし、それ以外は次のグリッドを待つ。2周目以降は編集済みのStart/End範囲全体を連続再生する。Toggleの再押下で予約取消または即停止する
 - Pad 7 `Rev`: 1回目は選択のみ。選択中にENC2を正方向へ回すとOn、逆方向へ回すとOff。同じPadをもう一度押してもOn/Offを切り替えられる
 - Pad 8 `Choke`: Sample Pad間のChokeを選択／切り替え
 - Pad 9〜12: `Start / End / Vol / Pitch` を選択

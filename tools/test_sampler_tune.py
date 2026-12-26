@@ -21,7 +21,7 @@ def function(signature: str) -> str:
 for signature in (
     "static bool play_sample_sustain_voice(int pad, bool auto_release)\n{",
     "static void play_sample_once(int pad, uint32_t source_offset_frames = 0,",
-    "static void play_sample_whole_loop(int pad)\n{",
+    "static void play_sample_whole_loop(int pad, uint32_t late_ms = 0)\n{",
 ):
     path = function(signature)
     assert "sample_synth_pitch_scale_q12(slot)" in path, signature

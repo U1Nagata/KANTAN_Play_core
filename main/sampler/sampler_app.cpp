@@ -1654,7 +1654,7 @@ static uint16_t loop_live_release_layer[def::pad::pad_count] = {};
 static uint16_t loop_live_release_pending_mask = 0;
 static bool loop_deferred_live_pad[def::pad::pad_count] = { false };
 static uint32_t loop_deferred_live_pos_ms[def::pad::pad_count] = { 0 };
-static uint32_t loop_deferred_live_start_frame[def::pad::pad_count] = { 0 };
+static bool loop_deferred_live_full[def::pad::pad_count] = { 0 };
 static uint32_t loop_deferred_live_due_ms[def::pad::pad_count] = {};
 static uint16_t loop_deferred_live_layer[def::pad::pad_count] = { 0 };
 static bool soft_snap_pending[(uint8_t)performance_page_t::max][def::pad::pad_count] = {};
@@ -2544,7 +2544,7 @@ static void request_wave_draw(void);
 static void enter_edit(int pad);
 static void exit_edit(bool show_processing = false);
 static bool repair_pitched_pad_sources(void);
-static void trigger_pad(int pad);
+static void trigger_pad(int pad, uint32_t full_late_ms = 0);
 
 //-------------------------------------------------------------------------
 // レイアウト定数 (240x320 縦画面)
@@ -4428,17 +4428,22 @@ static void play_sample_once(int pad, uint32_t source_offset_frames = 0,
   }
 }
 
-static void play_sample_whole_loop(int pad)
+static void play_sample_whole_loop(int pad, uint32_t late_ms = 0)
 {
   if (pad < 0 || pad >= (int)def::pad::pad_count) { return; }
   auto& slot = sampler_pool_t::slot[pad];
   if (!slot.isValid() || slot.playFrames() == 0) { return; }
   choke_other_sample_pads(pad);
   const auto view = sample_playback_view(slot);
+  // Seek the first traversal only. Keep both loop edges intact, including
+  // reverse playback (the renderer mirrors the playback cursor).
+  if (!view.frames) return;
+  const uint64_t rate = (uint64_t)slot.sample_rate * view.pitch * sample_synth_pitch_scale_q12(slot);
+  const uint32_t offset = (late_ms * rate / (256000ull * 4096)) % view.frames;
   if (sampler_audio_t::play((uint8_t)pad, view.pcm,
                             view.frames, slot.sample_rate, true, slot.reverse,
                             mixer_scaled_volume_q8(mixer_part_t::sampler, slot.volume_q8),
-                            view.pitch)) {
+                            view.pitch, offset)) {
     sampler_audio_t::setVoicePitchScaleQ12((uint8_t)pad,
                                             sample_synth_pitch_scale_q12(slot));
     sample_whole_loop_active[pad] = true;
@@ -18320,7 +18325,7 @@ static void loop_remove_page_pad_events(performance_page_t page, int pad)
     loop_active_layer[pad] = 0;
     loop_deferred_note_on_layer[pad] = 0;
     loop_deferred_live_pad[pad] = false;
-    loop_deferred_live_start_frame[pad] = 0;
+    loop_deferred_live_full[pad] = false;
     loop_deferred_live_layer[pad] = 0;
   } else {
     synth_loop_active_layer[(uint8_t)page][pad] = 0;
@@ -18414,7 +18419,7 @@ static void loop_reset_recording_state(void)
     loop_live_release_layer[i] = 0;
     loop_deferred_live_pad[i] = false;
     loop_deferred_live_pos_ms[i] = 0;
-    loop_deferred_live_start_frame[i] = 0;
+    loop_deferred_live_full[i] = false;
     loop_deferred_live_layer[i] = 0;
   }
   loop_live_release_pending_mask = 0;
@@ -25617,7 +25622,7 @@ static void clear_synth_runtime(void)
 }
 
 // Padの再生方式に従って発音する
-static void trigger_pad(int pad) {
+static void trigger_pad(int pad, uint32_t full_late_ms) {
   auto& slot = sampler_pool_t::slot[pad];
   if (!slot.isValid()) { return; }
   arm_live_chop_override(pad);
@@ -25628,13 +25633,12 @@ static void trigger_pad(int pad) {
   if (frames == 0) { return; }
   if (slot.loop_enabled && slot.loop_whole_sample) {
     if (play_sample_sustain_voice(pad, !slot.hold_enabled)) { return; }
-    // Whole Sample is an audio-voice loop, deliberately independent of the
-    // loop transport and Note Grid. Toggle mode stops on the next press.
+    // Only the initial attack follows the grid. Repeats run in the audio voice.
     if (!slot.hold_enabled && sample_whole_loop_active[pad]) {
       stop_sample_grid_loop(pad);
     } else {
       stop_sample_grid_loop(pad, false);
-      play_sample_whole_loop(pad);
+      play_sample_whole_loop(pad, full_late_ms);
     }
     return;
   }
@@ -25665,7 +25669,7 @@ static bool defer_live_pad_if_early(int pad)
   if (!loop_should_defer_quantized_note(raw_pos, pos)) { return false; }
   loop_deferred_live_pad[pad] = true;
   loop_deferred_live_pos_ms[pad] = pos;
-  loop_deferred_live_start_frame[pad] = 0;
+  loop_deferred_live_full[pad] = false;
   loop_deferred_live_layer[pad] = 0;
   return true;
 }
@@ -25710,7 +25714,7 @@ static bool trigger_beat_synced_play_pad(int pad)
   }
   loop_deferred_live_pad[pad] = true;
   loop_deferred_live_pos_ms[pad] = (target + length - preroll_ms) % length;
-  loop_deferred_live_start_frame[pad] = 0;
+  loop_deferred_live_full[pad] = false;
   loop_deferred_live_layer[pad] = 0;
   return true;
 }
@@ -25728,6 +25732,41 @@ static uint32_t beat_point_grid(uint32_t press, uint32_t length, uint32_t steps)
   }
   const uint32_t tolerance = std::min<uint32_t>(15, (next - previous) / 4);
   return press - previous <= tolerance ? previous : next;
+}
+
+static bool trigger_quantized_full_pad(int pad)
+{
+  const auto& slot = sampler_pool_t::slot[pad];
+  if (current_mode != sampler_mode_t::mode_play || !slot.isValid()
+   || !slot.loop_enabled || !slot.loop_whole_sample) return false;
+
+  // A second toggle press cancels a queued start or stops playback immediately.
+  if (loop_deferred_live_pad[pad] && loop_deferred_live_full[pad]) {
+    loop_deferred_live_pad[pad] = false;
+    if (!slot.hold_enabled) return true;
+  }
+  if (!slot.hold_enabled && sample_whole_loop_active[pad]) {
+    trigger_pad(pad);
+    return true;
+  }
+  if (!loop_quantize_enabled || !loop_grid_transport_active()
+   || beat_format == beat_format_t::none) return false;
+
+  const uint32_t length = loop_length_msec;
+  const uint32_t press = loop_pos_ms(performance_event_time());
+  const uint32_t target = beat_point_grid(press, length, loop_quantize_steps());
+  const uint32_t now = loop_pos_ms(M5.millis());
+  const uint32_t age = loop_forward_distance_ms(press, now, length);
+  // target may equal length for a press immediately before the downbeat.
+  if (target <= press + age) {
+    trigger_pad(pad, press + age - target);
+  } else {
+    loop_deferred_live_pos_ms[pad] = target % length;
+    loop_deferred_live_layer[pad] = 0;
+    loop_deferred_live_full[pad] = true;
+    loop_deferred_live_pad[pad] = true;
+  }
+  return true;
 }
 
 // Returns the same beat position used to audition the press and store its On.
@@ -25751,7 +25790,7 @@ static uint32_t play_beat_point_pad(uint8_t pad, uint32_t press, uint16_t layer)
   }
   if (until > preroll) {
     loop_deferred_live_pos_ms[pad] = (target + length - preroll) % length;
-    loop_deferred_live_start_frame[pad] = 0;
+    loop_deferred_live_full[pad] = false;
     loop_deferred_live_layer[pad] = layer;
     loop_deferred_live_due_ms[pad] = now + until - preroll;
     loop_deferred_live_pad[pad] = true;
@@ -26137,7 +26176,7 @@ static void release_old_loop_section_recorded_voices(void)
     }
     loop_deferred_live_pad[pad] = false;
     loop_deferred_live_layer[pad] = 0;
-    loop_deferred_live_start_frame[pad] = 0;
+    loop_deferred_live_full[pad] = false;
   }
   for (const performance_page_t part : { performance_page_t::melody,
                                          performance_page_t::bass,
@@ -27701,7 +27740,7 @@ static void move_loop_events_pad(performance_page_t page, uint8_t from, uint8_t 
   if (loop_deferred_live_pad[from]) {
     loop_deferred_live_pad[to] = true;
     loop_deferred_live_pos_ms[to] = loop_deferred_live_pos_ms[from];
-    loop_deferred_live_start_frame[to] = loop_deferred_live_start_frame[from];
+    loop_deferred_live_full[to] = loop_deferred_live_full[from];
     loop_deferred_live_layer[to] = loop_deferred_live_layer[from];
     loop_deferred_live_due_ms[to] = loop_deferred_live_due_ms[from];
   }
@@ -27709,7 +27748,7 @@ static void move_loop_events_pad(performance_page_t page, uint8_t from, uint8_t 
   loop_deferred_note_on_layer[from] = 0;
   loop_deferred_live_pad[from] = false;
   loop_deferred_live_pos_ms[from] = 0;
-  loop_deferred_live_start_frame[from] = 0;
+  loop_deferred_live_full[from] = false;
   loop_deferred_live_layer[from] = 0;
   invalidate_loop_timeline_cache();
 }
@@ -29023,7 +29062,8 @@ static void pad_press(int pad, uint8_t velocity) {
   } else if (current_mode == sampler_mode_t::mode_sound && !slot.isValid()) {
     start_pad_recording(pad);
   } else {
-    if (!trigger_beat_synced_play_pad(pad) && !trigger_anchor_synced_pad(pad)
+    if (!trigger_quantized_full_pad(pad) && !trigger_beat_synced_play_pad(pad)
+     && !trigger_anchor_synced_pad(pad)
      && !defer_live_pad_if_early(pad)) { trigger_pad(pad); }
   }
   if (pad_content_changed) { request_pad_draw(pad); }
@@ -30687,9 +30727,9 @@ static void service_loop(uint32_t now)
      && (loop_event_crossed(loop_prev_pos_ms, pos, loop_deferred_live_pos_ms[i])
       || (loop_deferred_live_layer[i] && (int32_t)(now - loop_deferred_live_due_ms[i]) >= 0))) {
       loop_deferred_live_pad[i] = false;
-      const uint32_t start_frame = loop_deferred_live_start_frame[i];
+      const bool full = loop_deferred_live_full[i];
       const uint16_t layer = loop_deferred_live_layer[i];
-      loop_deferred_live_start_frame[i] = 0;
+      loop_deferred_live_full[i] = false;
       loop_deferred_live_layer[i] = 0;
       // Due recorded events are dispatched immediately above. If that event
       // already started this exact layer, the fallback must not retrigger it.
@@ -30698,9 +30738,10 @@ static void service_loop(uint32_t now)
         sample_voice_live[i] = true;
         sample_sounding_layer[i] = layer;
         arm_live_chop_override(i);
-        play_sample_once(i, start_frame);
-      } else if (start_frame) { play_sample_once(i, start_frame); }
-      else { trigger_pad(i); }
+        play_sample_once(i);
+      } else if (full) {
+        trigger_pad(i, loop_forward_distance_ms(loop_deferred_live_pos_ms[i], pos, loop_length_msec));
+      } else { trigger_pad(i); }
     }
   }
   loop_prev_pos_ms = pos;
