@@ -37,7 +37,7 @@ static constexpr const web_dir_t web_dirs[] = {
   { "loops",   "/sampler/loops",   nullptr, 1600 * 1024, nullptr, true },
   { "music",   "/sampler/music",   nullptr, 128 * 1024 * 1024, nullptr, true },
   { "kits",    "/sampler/kits",    nullptr, 7 * 1024 * 1024, "application/vnd.instachord.ktkit", false },
-  { "projects", "/sampler/projects", ".json", 128 * 1024, "application/json", false },
+  { "projects", "/sampler/projects", ".json", ktproj_file_max, "application/vnd.instachord.ktproj", false },
 };
 
 // Only the Library importer can add missing audio to a Project bundle.
@@ -113,6 +113,7 @@ static bool is_midi_name(const std::string& name)
 static bool valid_web_file_name(const web_dir_t& dir, const std::string& name)
 {
   if (!valid_relative_path(name, nullptr)) { return false; }
+  if (!dir.audio && !strcmp(dir.token, "projects") && has_suffix(name, ".ktproj")) return true;
   const bool beat_midi = strcmp(dir.token, "loops") == 0 && is_midi_name(name);
   const bool synth_tone = strcmp(dir.token, "samples") == 0 && is_ktsynth_name(name);
   const bool kit_file = strcmp(dir.token, "kits") == 0
@@ -421,7 +422,9 @@ static esp_err_t put_file(httpd_req_t* req, const web_dir_t& dir, const std::str
   if (is_ktsynth_name(name) && (size_t)req->content_len > 2u * 1024u * 1024u) {
     return send_error(req, "413 Payload Too Large", "KANTAN Synth tone too large");
   }
-  if (req->content_len == 0 || (size_t)req->content_len > dir.max_bytes) { return send_error(req, "413 Payload Too Large", "file too large"); }
+  const bool project = has_suffix(name, ".ktproj");
+  const size_t max_size = has_suffix(name, ".json") && is_asset_document(dir) ? ktproj_manifest_max : dir.max_bytes;
+  if (req->content_len == 0 || (size_t)req->content_len > max_size) { return send_error(req, "413 Payload Too Large", "file too large"); }
   std::string path = full_path(dir, name);
   const bool create_only = &dir == &project_audio || query_is_one(req, "createOnly");
   if (create_only && kanplay_ns::storage_sd.getFileSize(path.c_str()) >= 0) {
@@ -440,6 +443,7 @@ static esp_err_t put_file(httpd_req_t* req, const web_dir_t& dir, const std::str
   auto* data = (uint8_t*)heap_caps_malloc(buffer_size, MALLOC_CAP_SPIRAM);
   if (!data) { return send_error(req, "500 Internal Server Error", "memory unavailable"); }
 
+  uint32_t project_crc = 0xffffffffu, expected_crc = 0;
   size_t received = 0;
   bool first_chunk = true;
   while (received < (size_t)req->content_len) {
@@ -455,7 +459,7 @@ static esp_err_t put_file(httpd_req_t* req, const web_dir_t& dir, const std::str
     }
 
     size_t chunk_size = (size_t)got;
-    const size_t header_size = is_ktkit_name(name) ? 8 : dir.audio ? 12 : 1;
+    const size_t header_size = project ? 36 : is_ktkit_name(name) ? 8 : dir.audio ? 12 : 1;
     int header_retries = 0;
     while (first_chunk && chunk_size < header_size && received + chunk_size < (size_t)req->content_len) {
       int extra = httpd_req_recv(req, (char*)data + chunk_size,
@@ -480,6 +484,14 @@ static esp_err_t put_file(httpd_req_t* req, const web_dir_t& dir, const std::str
         } else {
           valid = chunk_size >= 12 && memcmp(data, "RIFF", 4) == 0 && memcmp(data + 8, "WAVE", 4) == 0;
         }
+      } else if (project) {
+        uint32_t total = 0;
+        if (chunk_size >= 36) {
+          memcpy(&total, data + 28, sizeof(total));
+          memcpy(&expected_crc, data + 32, sizeof(expected_crc));
+        }
+        valid = chunk_size >= 36 && total == req->content_len && !memcmp(data, ktproj_magic, 8)
+             && data[8] == 1 && !data[9] && data[10] == 36 && !data[11] && data[12] == 3;
       } else if (is_ktkit_name(name)) {
         static constexpr uint8_t magic[8] = {'K','T','K','I','T','\r','\n',0x1a};
         valid = chunk_size >= sizeof(magic) && memcmp(data, magic, sizeof(magic)) == 0;
@@ -494,6 +506,10 @@ static esp_err_t put_file(httpd_req_t* req, const web_dir_t& dir, const std::str
       }
     }
 
+    if (project) {
+      const size_t skip = first_chunk ? 36 : 0;
+      project_crc = ktkit_crc32(data + skip, chunk_size - skip, project_crc);
+    }
     int written = first_chunk
       ? kanplay_ns::storage_sd.saveFromMemoryToFile(temporary.c_str(), data, chunk_size)
       : kanplay_ns::storage_sd.appendFromMemoryToFile(temporary.c_str(), data, chunk_size);
@@ -513,6 +529,11 @@ static esp_err_t put_file(httpd_req_t* req, const web_dir_t& dir, const std::str
     received += chunk_size;
   }
   free(data);
+  if (project && ((project_crc ^ 0xffffffffu) != expected_crc
+       || kanplay_ns::storage_sd.getFileSize(temporary.c_str()) != (int)received)) {
+    kanplay_ns::storage_sd.removeFile(temporary.c_str());
+    return send_error(req, "422 Unprocessable Entity", "Invalid Project checksum.");
+  }
 
   if (is_ktsynth_name(name)) {
     const int stored_size = kanplay_ns::storage_sd.getFileSize(temporary.c_str());
@@ -576,13 +597,16 @@ static esp_err_t rename_file(httpd_req_t* req, const web_dir_t& dir, const std::
   if (httpd_query_key_value(query.data(), "to", target_raw, sizeof(target_raw)) != ESP_OK) { return send_error(req, "400 Bad Request", "new name required"); }
   std::string target = url_decode(target_raw, strlen(target_raw));
   if (!valid_web_file_name(dir, target) || target == name || !ensure_dirs()) { return send_error(req, "400 Bad Request", "invalid file name"); }
+  if (has_suffix(name, ".ktproj") != has_suffix(target, ".ktproj")) {
+    return send_error(req, "400 Bad Request", "Project format cannot be changed.");
+  }
   if (strcmp(dir.token, "kits") == 0 && is_ktkit_name(name) != is_ktkit_name(target)) {
     return send_error(req, "400 Bad Request", "kit format extension cannot be changed");
   }
   std::string source_path = full_path(dir, name);
   std::string target_path = full_path(dir, target);
   if (kanplay_ns::storage_sd.getFileSize(target_path.c_str()) >= 0) { return send_error(req, "409 Conflict", "file already exists"); }
-  const bool legacy_asset_document = is_asset_document(dir)
+  const bool legacy_asset_document = (is_asset_document(dir) && has_suffix(name, ".json"))
     || (strcmp(dir.token, "kits") == 0 && has_suffix(name, ".json"));
   const bool renamed = legacy_asset_document
     ? rename_asset_document(source_path, target_path)
@@ -605,6 +629,10 @@ static esp_err_t response_files(httpd_req_t* req)
   }
   if (name.empty()) { return req->method == HTTP_GET ? list_files(req, *dir) : send_error(req, "405 Method Not Allowed", "file name required"); }
   if (req->method == HTTP_GET) { return get_file(req, *dir, name); }
+  if ((req->method == HTTP_PUT || req->method == HTTP_DELETE) && has_suffix(name, ".ktproj")
+   && sampler_web_project_in_use(full_path(*dir, name).c_str())) {
+    return send_error(req, "409 Conflict", "Open another Project on the device first.");
+  }
   if (req->method == HTTP_PUT) { return put_file(req, *dir, name); }
   if (req->method == HTTP_DELETE) { return delete_file(req, *dir, name); }
   if (req->method == HTTP_POST) { return rename_file(req, *dir, name); }
@@ -639,6 +667,11 @@ static esp_err_t response_state(httpd_req_t* req)
     sampler_web_beat_status(strtoul(token,nullptr,10),json,sizeof(json));
     return httpd_resp_sendstr(req,json);
   }
+  if (query_is_one(req, "padRequest")) {
+    char status[40];
+    snprintf(status, sizeof(status), "{\"id\":%u}", unsigned(sampler_web_pad_request()));
+    return httpd_resp_sendstr(req, status);
+  }
   if (query_is_one(req, "beatRequest")) {
     char status[40];
     snprintf(status,sizeof(status),"{\"id\":%u}",unsigned(sampler_web_beat_request()));
@@ -660,7 +693,7 @@ static esp_err_t response_state(httpd_req_t* req)
   for (int i = 0; i < 200 && sampler_web_kit_in_progress(); ++i) { M5.delay(20); }
   if (sampler_web_kit_in_progress()) { return send_error(req, "503 Service Unavailable", "Kit busy"); }
   sampler_web_json_t json(nullptr, &std::free);
-  if (!sampler_web_export_state(json)) { return send_error(req, "503 Service Unavailable", "state unavailable"); }
+  if (!sampler_web_export_state(json, query_is_one(req, "compact"))) { return send_error(req, "503 Service Unavailable", "state unavailable"); }
   return httpd_resp_sendstr(req, json.get());
 }
 

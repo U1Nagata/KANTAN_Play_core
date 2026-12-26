@@ -908,6 +908,7 @@ int storage_sd_t::getFileList(std::vector<file_info_string_t>& list, const char*
     M5_LOGD("is_dir:%d , %s", hit, path);
     if (hit) {
       for (const auto& file : std::filesystem::directory_iterator(path)) {
+        if (!file.is_regular_file()) continue;
         // list.push_back({file.path().filename().u8string().c_str(), file.file_size()});
         auto name = file.path().filename().string();
         auto len_name = name.length();
@@ -936,6 +937,7 @@ M5_LOGD("file size:%d , %s", size, path);
     if (dir.isDirectory()) {
       FsFile file;
       while (false != (file = dir.openNextFile())) {
+        if (file.isDirectory()) { file.close(); continue; }
         char filename[256];
         file.getName(filename, sizeof(filename));
         // mac系不可視ファイル無視
@@ -966,6 +968,7 @@ M5_LOGD("file size:%d , %s", size, path);
     if (dir.isDirectory()) {
       fs::File file;
       while (false != (file = dir.openNextFile())) {
+        if (file.isDirectory()) { file.close(); continue; }
         info.filename = file.name();
         info.filesize = file.size();
         list.push_back( info );

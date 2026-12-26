@@ -93,6 +93,22 @@ Beat Kitを開くとBEATパッドの音源と設定が切り替わります。�
 
 選択した場所の音だけが一覧に表示されます。Device PresetとSDファイルが同じ一覧へ混ざることはありません。
 
+### 本体でサブフォルダーを開く
+
+Sample、Beat、Kit、Project、Music、Synthのファイル選択画面では、対応するファイルの前にフォルダーが並びます。右に `DIR >` と表示された行を選び、決定すると中に入れます。試聴できるファイルでは、従来どおり試聴ボタンが使えます。
+
+`..` を選ぶかBackを押すと、親フォルダーに戻ります。最上位でBackを押すと元のメニューに戻ります。最後に開いたフォルダーは種類ごとに記憶されます。SynthはSampleと同じ `/sampler/samples` から探せます。
+
+## Projectを共有する
+
+1. 本体の `Save Project` でSDカードに保存します。
+2. ファイルエディタの `Project` タブから `.ktproj` をダウンロードします。この1ファイルだけで、使用中のサンプルやシンセ音源も渡せます。
+3. 受け取った側は対応ファームで `Project` タブの `Upload` からSDカードに保存し、本体の `Load Project` で開きます。
+
+Musicは含まれません。必要な曲は `Music` から別に読み込んでください。
+
+旧形式のJSONは音声フォルダーと一緒に元の場所に置き、本体で開いて保存すると、新しい `.ktproj` ができます。元のJSONは残ります。現在開いている `.ktproj` をファイルエディタで削除または上書きするには、先に本体で別のProjectを開いてください。
+
 ## ファイルをUploadする
 
 1. 保存先の`Location`を選びます
@@ -108,7 +124,7 @@ Beat Kitを開くとBEATパッドの音源と設定が切り替わります。�
 |---|---|
 | サンプル（`Sample`） | WAV、MP3、Sample Kit（KTKIT） |
 | ビート（`Beat`） | WAV、MP3、MID、MIDI、Beat Kit（KTKIT） |
-| Project | JSON |
+| Project | KTPROJ、旧形式のJSON |
 | Music | WAV、MP3 |
 | Synth | SF2、WAV、MP3、KTSYNTH |
 | Library | サンプル、Sample Kit、Beat Kit、Project |

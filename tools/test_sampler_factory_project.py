@@ -33,7 +33,7 @@ def main():
         "Beep_02.wav", "VOICE 1", "VOICE 2", "VOICE 3", "Fall_02.wav"]
     voice1 = next(p for p in pads if p["internalPad"] == 8)  # Physical P1
     assert voice1["file"] == "builtin:VOICE 1" and voice1["beatAnchorEnabled"]
-    assert voice1["start"] <= voice1["beatAnchorFrame"] == 1824 < voice1["end"] and not voice1["reverse"]
+    assert voice1["start"] <= voice1["beatAnchorFrame"] == 1792 < voice1["end"] and not voice1["reverse"]
     drums = sorted(project["beat"]["pads"], key=lambda p: (2 - p["internalPad"] // 4, p["internalPad"] % 4))
     kit = re.search(r'dance_beat_sounds\[def::pad::pad_count\] = \{(.*?)\};', APP, re.S)[1]
     assert re.findall(r'\{ "(.*?)", 256 \}', kit) == [p["name"] for p in drums]

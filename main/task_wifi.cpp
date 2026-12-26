@@ -687,7 +687,7 @@ static esp_err_t response_main_handler(httpd_req_t *req)
   httpd_resp_sendstr_chunk(req, base);
   httpd_resp_sendstr_chunk(req,
 #if defined(KANPLAY_SAMPLER)
-    "/app.css?v=137-loop-range\"></head><body>"
+    "/app.css?v=141-pad-status\"></head><body>"
 #else
     "/app.css?v=121-pad-sound-names\"></head><body>"
 #endif
@@ -714,7 +714,7 @@ static esp_err_t response_main_handler(httpd_req_t *req)
     "<script type=\"module\" src=\"");
   httpd_resp_sendstr_chunk(req, base);
 #if defined(KANPLAY_SAMPLER)
-  httpd_resp_sendstr_chunk(req, "/app.js?v=139-midi-settings\"></script></body></html>");
+  httpd_resp_sendstr_chunk(req, "/app.js?v=143-ktproj\"></script></body></html>");
 #else
   httpd_resp_sendstr_chunk(req, "/app.js?v=124-midi-beat-range\"></script></body></html>");
 #endif

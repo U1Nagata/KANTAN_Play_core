@@ -124,6 +124,7 @@ SOUNDモードはSamplerパートへの強制移動ではなく、現在のパ�
   - 起動時はSDカードを読みに行かず、内蔵メモリの組み込みサンプルをロードする
 - SDロード:
   - メニューからSD関連機能を開いた時に、必要フォルダ `/sampler/samples` / `/sampler/loops` / `/sampler/kits` を作成する
+  - Sample、Beat、Kit、Project、Music、Synthは各ルート配下のフォルダに移動できる。決定で開き、Backまたは `..` で親に戻る。直近のフォルダは6種類別に保持し、削除済みならルートに戻す。SynthとSampleはルートを共有する。KitとProjectの `_assets` フォルダは表示しない。選択時の絶対パスはUTF-8で95バイトまで。
   - `Reload Samples` では `/sampler/samples/*.wav` をファイル名の若い順に最大12個ロードし、Pad 1から順に配置する
   - SDサンプルが読み込めない場合は内蔵サンプルへ戻す
 - 組み込みサンプル:
@@ -321,9 +322,9 @@ LEDは `system_registry->rgbled_control.setColor()` で制御します。
   - トップメニューの現在パート直後に常時表示し、Recだけに属さない楽曲全体のファイル操作として扱う
   - `Clear Project` は二度押しで確定し、現在のSampler、Beat、Rec、Key/Scale、シンセ音色、FX、Mixerを空の新規状態へ戻す。SD上のProject、WiFi、外部入力、Input Assign、本体表示設定は変更しない
   - Input Assignなどの機器設定はProjectへ保存せず、電源断復帰用Resumeだけに保存する
-  - File EditorにはProject専用タブを用意し、SDフォルダ整理、ダウンロード、アップロード、Rename、削除を行う。現在状態のSave、Load、Clearなど、本体の演奏状態を変える操作は本体メニューで行う。`.ktkit`は単一ファイルとして管理する。Projectと旧JSON KitのRename/削除は対応する`_assets`フォルダを一括管理し、RenameではJSON内の参照も更新する。`_assets`フォルダは内部データとして一覧から隠す
+  - File EditorにはProject専用タブを用意し、SDフォルダ整理、ダウンロード、アップロード、Rename、削除を行う。現在状態のSave、Load、Clearなど、本体の演奏状態を変える操作は本体メニューで行う。`.ktkit`は単一ファイルとして管理する。旧JSON Projectと旧JSON KitのRename/削除は対応する`_assets`フォルダを一括管理し、RenameではJSON内の参照も更新する。`_assets`フォルダは内部データとして一覧から隠す
 - Music Player: `Track Volume` / `Load Music` / `Play-Pause` / `Rewind 10 sec` / `Forward 10 sec` / `Stop` / `File Editor`
-  - `/sampler/music/`のWAV/MP3を一覧表示する。サブフォルダはFile Editorで管理する
+  - `/sampler/music/`のWAV/MP3を一覧表示する。サブフォルダは本体で開ける。作成はFile Editorで行う
   - SDファイルを開いたまま24KB単位で読み、2秒分のstereoリングへ供給する。曲全体をPSRAMへ展開しない
   - WAVはPCM/float、16/24/32bit、mono/stereo、8kHz〜48kHzを48kHz stereoへ逐次変換する
   - MP3はHelixで1フレームずつデコードし、mono/stereo、8kHz〜48kHzを48kHz stereoへ逐次変換する
@@ -1023,7 +1024,10 @@ Pad 9〜12はMix A〜Dです。
 
 ## 既知の制約
 
-- ProjectでSampler WAV参照、Beat Audio/Pattern、EDIT情報、Recイベント、FX値をJSON保存できます。Sample KitはSampler Padの音源と編集設定だけを保存します。
+- Projectは単一の`.ktproj`にSampler、Beat Audio/Pattern、Synth、EDIT情報、各SectionのRecイベント、Mixer、FXを保存します。Musicと機器固有のコントローラー設定は共有しません。旧JSONは読み込みに対応します。
+  - KTPROJ v1は36バイトのヘッダー、v11 JSON（最大512KiB）、1音源28バイトの索引、モノラルPCM16を順に格納します。`ktproj:N`はファイル内の音源IDです。同一バッファのChopやレイヤーは音声を共有します。
+  - 保存時は一時ファイルを検証してから置き換えます。読み込み時はCRC、参照、サイズを検証し、確保できたPCMを再利用します。入りきらない音源は切り替え後に再読込します。再起動用のResumeはSD上の保存元とCRCを記録します。
+  - Sample KitはSampler Padの音源と編集設定だけを保存します。
 - 録音直後のSampler音源はSDのセッション領域へ退避し、Resume KITから復元します。SDがない場合はRAM上だけで有効です。
 - KitとBeatは本体のファイル選択UIから選択します。Sampleは本体に加えてFile EditorからもPadへ割り当てられますが、Start / End、Pitch、Volumeなどの編集は本体で行います。
 - 外部マイクの検出は物理検出ではなく入力レベル判定です。

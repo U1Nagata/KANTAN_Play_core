@@ -1057,6 +1057,29 @@ bool sampler_pool_t::loadSynthPcmOwned(uint8_t synth_index, const char* display_
   return destination.isValid();
 }
 
+sample_asset_t* sampler_pool_t::adoptProjectPcm(int16_t* pcm, uint32_t frames)
+{
+  if (frames > freeBytes() / sizeof(int16_t)) { return nullptr; }
+  return pool_adopt_asset(pcm, frames);
+}
+
+void sampler_pool_t::attachProjectLayer(uint8_t index, bool second, sample_asset_t* asset,
+                                        uint32_t rate, const char* name)
+{
+  if (second) {
+    auto& dest = synth_layer2[index];
+    pool_retain_asset(asset);
+    dest.asset = asset;
+    dest.pcm = asset->pcm;
+    dest.frames = asset->frames;
+    dest.sample_rate = rate;
+    synth_layer_count[index] = 2;
+  } else {
+    initialize_asset_sample_slot(synth_source[index], asset, 0, asset->frames, rate, name);
+    build_waveform_cache(synth_source[index]);
+  }
+}
+
 bool sampler_pool_t::loadSynthKtSynth(uint8_t synth_index, const char* display_name,
                                       const uint8_t* file_data, size_t file_size)
 {
@@ -1413,14 +1436,14 @@ bool beat_pool_t::loadWav(uint8_t index, const char* display_name,
 
 bool beat_pool_t::loadPcmOwned(uint8_t index, const char* display_name,
                                int16_t* pcm_data, uint32_t frames,
-                               uint32_t sample_rate, bool recorded)
+                               uint32_t sample_rate, bool recorded, bool preserve)
 {
   if (index >= def::pad::pad_count || !pcm_data || sample_rate == 0) { return false; }
   frames = std::min<uint32_t>(frames, sample_rate * max_sample_sec);
   if (frames < 16 || (size_t)frames * sizeof(int16_t) > freeBytes() + slot[index].bytes()) {
     return false;
   }
-  normalize_pcm_for_pad(pcm_data, frames, recorded ? 10240 : 8192);
+  if (!preserve) { normalize_pcm_for_pad(pcm_data, frames, recorded ? 10240 : 8192); }
   erase(index);
   initialize_new_sample_slot(slot[index], pcm_data, frames, sample_rate, display_name);
   slot[index].synth_sustain_mode = sample_sustain_mode_t::off;

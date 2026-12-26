@@ -1,7 +1,7 @@
 import * as beatRange from './converter/beat-range.js?v=138';
 import { parseSf2, listSoundPrograms, initialSoundProgramIndex, resolvePresetRegions, extractRegionPcm } from './converter/sf2.js?v=104-kts2-layer2';
 import { resamplePcm, trimLoopTail, PreviewPlayer } from './converter/audio.js?v=104-kts2-layer2';
-import { encodeKtSynth, parseKtSynth, estimateKtSynthBytes, gainPercentToQ8, attenuationCbToGainPercent, KTSYNTH_MAX_BYTES } from './converter/ktsynth.js?v=104-kts2-layer2';
+import { crc32IsoHdlc, encodeKtSynth, parseKtSynth, estimateKtSynthBytes, gainPercentToQ8, attenuationCbToGainPercent, KTSYNTH_MAX_BYTES } from './converter/ktsynth.js?v=104-kts2-layer2';
 import { decodeAudioFile, midiNoteName } from './converter/audio-input.js?v=104-kts2-layer2';
 import { inspectMidiBeat, writeMidiBeat } from './converter/midi-tracks.js?v=139';
 import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_COUNT, KIT_SAMPLE_RATE } from './converter/beat-kit.js?v=130-kit-types';
@@ -133,7 +133,7 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
     loops:[{name:'night-drive.wav',size:704000},{name:'groove.mid',size:1200},{name:'break.mp3',size:68000}],
     kits:[{name:'Starter Beat.ktkit',size:184320,kitType:'beat'},
       {name:'Pentatonic Jam.ktkit',size:233472,kitType:'sample'}],
-    projects:[{name:'First Jam.json',size:8420}, {name:'Night Session.json',size:9172}],
+    projects:[{name:'First Jam.ktproj',size:8420}, {name:'Night Session.json',size:9172}],
     music:[{name:'Demo Track.mp3',size:3840000}]
   };
   const previewFolders = {
@@ -199,7 +199,7 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
 
   async function request(path, options = {}) {
     const res = await fetch(API + path, options);
-    if (!res.ok) { let msg = res.statusText; try { msg = (await res.json()).error || msg; } catch (_) {} throw new Error(msg); }
+    if (!res.ok) { let msg = res.statusText; try { msg = (await res.json()).error || msg; } catch (_) {} throw Object.assign(new Error(msg),{httpStatus:res.status}); }
     return res;
   }
   function status(text, error = false) { const n = $('#status'); n.textContent = text; n.toggleAttribute('data-connected',text === 'Connected'); n.style.color = error ? 'var(--danger)' : ''; }
@@ -208,7 +208,7 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
     if (payload.action === 'renamePad') {
       const until = Date.now() + 4000;
       while (Date.now() < until) {
-        const next = await request('/api/sampler/state').then(r => r.json());
+        const next = await readEditorState();
         const pads = payload.target === 'beat' ? next.beat?.pads : next.pads;
         if (pads?.some(p => p.pad === payload.pad && p.frames && p.name === payload.name)) {
           state = next;
@@ -219,37 +219,39 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
       throw new Error('Could not confirm the Pad name.');
     }
     if (['loadKit','saveKit'].includes(payload.action) && state.kit) {
-      const revision = state.kit.revision;
-      const until = Date.now() + 30000;
+      // The SD package is verified and renamed before startup settings are saved.
+      // Keep the original revision even when the user rechecks a lost response.
+      const revision = payload.previousRevision ?? state.kit.revision;
+      const until = Date.now() + 120000;
       const compact = state.kit.compactStatus;
+      let failures = 0;
       while (Date.now() < until) {
-        await sleep(compact ? 500 : 350);
-        if (compact) {
-          const progress = await request('/api/sampler/state?kit=1', {cache:'no-store'}).then(r=>r.json());
-          if (progress.revision === revision) continue;
+        await sleep(failures ? 1500 : 500);
+        let next;
+        try {
+          if (compact) {
+            const progress = await readEditorState('/api/sampler/state?kit=1',1);
+            if (progress.revision === revision) { failures = 0; continue; }
+          }
+          next = await readEditorState(undefined,1);
+          failures = 0;
+        } catch (err) {
+          if (err.httpStatus < 500 || ++failures >= 5) break;
+          continue;
         }
-        const next = await request('/api/sampler/state').then(r=>r.json());
-        if (next.kit.revision !== revision) {
-          state = next;
-          if (next.kit.error) throw new Error(next.kit.error);
-          return true;
-        }
+        if (next.kit.revision === revision) continue;
+        state = next;
+        if (next.kit.error) throw new Error(next.kit.error);
+        if (payload.file && next.kit[payload.target + 'File'] !== payload.file) break;
+        return true;
       }
-      throw new Error('Kit operation timed out.');
+      const message = payload.action === 'saveKit'
+        ? 'Save not confirmed. The kit may already be on the SD card.'
+        : 'Could not confirm that the kit opened.';
+      throw Object.assign(new Error(message), {pendingKit:{...payload,previousRevision:revision}});
     }
-    if (payload.target === 'beat' && ['assignSample', 'clearPad'].includes(payload.action)) {
-      const revision = state.beat.padRevision;
-      const until = Date.now() + 20000;
-      while (Date.now() < until) {
-        const next = await request('/api/sampler/state').then(r => r.json());
-        if (next.beat.padRevision !== revision) {
-          state = next;
-          if (next.beat.padError) throw new Error(next.beat.padError);
-          return;
-        }
-        await sleep(150);
-      }
-      throw new Error('Beat Pad operation timed out');
+    if (payload.action === 'assignSample' || payload.action === 'clearPad') {
+      return waitForPad(payload);
     }
     if (['loadBeat','saveProject','loadProject','newProject','projectRenamed','kitRenamed','documentDeleted'].includes(payload.action)) {
       const revision = Number(state && state.commandRevision || 0);
@@ -260,7 +262,7 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
           const result = await request('/api/sampler/state?beatRequest=1',{cache:'no-store'}).then(r=>r.json());
           if (result.id !== payload.beatRequest) continue;
         }
-        const next = await request('/api/sampler/state').then(r => r.json());
+        const next = await readEditorState();
         if (Number(next.commandRevision || 0) !== revision) {
           state = next;
           if (payload.action === 'loadBeat' && next.beatLoadError) {
@@ -272,49 +274,110 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
       }
       throw new Error(payload.action === 'loadBeat' ? 'Beat assignment timed out.' : 'project operation timed out');
     }
-    if (!['assignSample', 'clearPad'].includes(payload.action)) {
-      await sleep(180);
-      return false;
-    }
-    const until = Date.now() + 4000;
-    const matches = next => {
-      const pad = next.pads && next.pads.find(p => p.pad === payload.pad);
-      if (payload.action === 'assignSample') {
-        return pad && pad.frames > 0 && (pad.file === payload.file || pad.name === previewFileName(payload.file));
-      }
-      if (payload.action === 'clearPad') return pad && !pad.frames;
-      return true;
-    };
-    while (Date.now() < until) {
-      const next = await request('/api/sampler/state').then(r => r.json());
-      if (matches(next)) { state = next; return true; }
-      await sleep(120);
-    }
+    await sleep(180);
     return false;
+  }
+  // GETs are safe to repeat. Never resubmit an assignment after a lost reply.
+  async function readEditorState(path='/api/sampler/state?compact=1', attempts=3) {
+    for (let i=0; ; i++) {
+      try {
+        const options = {cache:'no-store'};
+        if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) options.signal=AbortSignal.timeout(6000);
+        const response = await request(path,options);
+        return await response.json();
+      } catch (err) {
+        if (i+1>=attempts || err.httpStatus<500) throw err;
+        await sleep(300*(i+1));
+      }
+    }
+  }
+  async function waitForPad(payload) {
+    const beat = payload.target==='beat';
+    const previous = beat ? state.beat.padRevision : state.commandRevision;
+    const until = Date.now()+30000;
+    let failures=0;
+    while (Date.now()<until) {
+      await sleep(payload.padRequest ? 250 : 450);
+      let next;
+      try {
+        if (payload.padRequest) {
+          const done = await readEditorState('/api/sampler/state?padRequest=1',1);
+          if (done.id!==payload.padRequest) { failures=0; continue; }
+        }
+        next = await readEditorState(undefined,1);
+        failures=0;
+      } catch (err) {
+        if (++failures>=4 || err.httpStatus<500) {
+          throw new Error('Could not read the Pad. Check Wi-Fi and refresh before trying again.');
+        }
+        await sleep(250*failures);
+        continue;
+      }
+      if (payload.padRequest) {
+        if (next.padRequest!==payload.padRequest) continue;
+        state=next;
+        return true;
+      }
+      // Earlier firmware exposes a revision and the resulting Pad, but no request ID.
+      if (beat) {
+        if (next.beat.padRevision===previous) continue;
+      } else {
+        const pad = next.pads?.find(item=>item.pad===payload.pad);
+        if (!pad || (previous!=null && next.commandRevision===previous)) continue;
+        if (payload.action==='clearPad' ? pad.frames :
+            !pad.frames || (pad.file ? pad.file!==payload.file : pad.name!==previewFileName(payload.file))) continue;
+      }
+      state=next;
+      return true;
+    }
+    throw new Error('Pad update not confirmed. Refresh to check the current sound.');
   }
   async function showAssignmentProgress(message, apply) {
     const dialog = el('dialog',{class:'assignment-progress','aria-labelledby':'assignment-progress-label'},
       el('span',{class:'upload-spinner','aria-hidden':'true'}),
       el('p',{id:'assignment-progress-label',role:'status'},message));
-    dialog.addEventListener('cancel',event=>event.preventDefault());
+    const preventCancel = event=>event.preventDefault();
+    dialog.addEventListener('cancel',preventCancel);
     document.body.append(dialog);
     dialog.showModal();
     const visible = sleep(350);
     try {
       return await apply();
+    } catch (err) {
+      dialog.removeEventListener('cancel',preventCancel);
+      dialog.classList.add('assignment-error');
+      const close = ()=>dialog.close();
+      const button = el('button',{type:'button',class:'primary',onclick:close},'Close');
+      dialog.replaceChildren(
+        el('button',{type:'button',class:'assignment-dismiss','aria-label':'Close dialog',onclick:close},'×'),
+        el('h2',{id:'assignment-progress-label'},'Update error'),
+        el('p',{role:'alert'},err.message || 'Check your connection and try again.'),button);
+      button.focus();
+      status('');
+      await new Promise(resolve=>dialog.addEventListener('close',resolve,{once:true}));
+      throw Object.assign(new Error(err.message),{shownInDialog:true});
     } finally {
       await visible;
-      dialog.close();
+      if (dialog.open) dialog.close();
       dialog.remove();
     }
   }
   function command(payload, refreshAfter = true) {
     const message = {
       assignSample:'Assigning sound to Pad…',
+      clearPad:'Clearing Pad…',
       loadBeat:'Applying Beat…',
       loadKit:'Applying Kit…',
     }[payload.action];
-    const apply = ()=>sendCommand(payload,refreshAfter);
+    const apply = async ()=>{
+      // The device plays a copy of the old PCM until explicitly stopped.
+      // Drain even an in-flight preview before replacing its Pad.
+      if (payload.action==='assignSample' || payload.action==='clearPad') {
+        const stop = togglePreview(null,null);
+        await (stop || previewQueue);
+      }
+      return sendCommand(payload,refreshAfter);
+    };
     return message && refreshAfter ? showAssignmentProgress(message,apply) : apply();
   }
   async function sendCommand(payload, refreshAfter) {
@@ -325,17 +388,38 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
       status('Preview mode');
       return;
     }
-    status('Applying…');
-    await request('/api/sampler/command', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) });
+    const padChange = payload.action==='assignSample' || payload.action==='clearPad';
+    if (padChange && state.padRequest!=null) {
+      do { previewId = previewId % 0x3fffffff + 1; } while (previewId===state.padRequest);
+      payload={...payload,padRequest:previewId};
+    }
+    if (!padChange) status('Applying…');
+    const options = {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)};
+    const kitChange = (payload.action==='saveKit' || payload.action==='loadKit') && state.kit;
+    const previousRevision = kitChange ? state.kit.revision : undefined;
+    if ((padChange || kitChange) && typeof AbortSignal !== 'undefined' && AbortSignal.timeout) options.signal=AbortSignal.timeout(8000);
+    try {
+      await request('/api/sampler/command',options);
+    } catch (err) {
+      // The device may have accepted the POST before Wi-Fi dropped.
+      if ((!padChange && !kitChange) || err.httpStatus) throw err;
+    }
     if (!refreshAfter) {
       status(payload.action === 'previewWav' ? 'Previewing…' : 'Playing…');
       return;
     }
-    const applied = await waitForCommandApplied(payload);
-    await refresh(applied === true && ['loadKit','saveKit','loadBeat'].includes(payload.action));
-    if (payload.action === 'assignSample' && applied === false) {
-      throw new Error('Could not confirm Pad assignment.');
+    const applied = await waitForCommandApplied(kitChange ? {...payload,previousRevision} : payload);
+    if (padChange) {
+      // Assignment doesn't change the SD directory tree. Reuse the confirmed snapshot.
+      loopEventsDraft=null;
+      if (payload.target==='beat') renderBeat();
+      else renderSamples();
+      const error = payload.padRequest ? state.padError : payload.target==='beat' && state.beat.padError;
+      if (error) throw new Error(error);
+      status('Connected');
+      return;
     }
+    await refresh(applied === true && ['loadKit','saveKit','loadBeat'].includes(payload.action));
   }
   async function refresh(reuseState = false) {
     if (PREVIEW) {
@@ -352,7 +436,7 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
       return;
     }
     try {
-      if (reuseState !== true) state = await request('/api/sampler/state').then(r => r.json());
+      if (reuseState !== true) state = await readEditorState();
       const projectApi = Boolean(state.folders && state.folders.projects && $('#project-view'));
       const musicApi = Boolean(state.folders && state.folders.music && $('#music-view'));
       const results = await Promise.allSettled([
@@ -462,8 +546,14 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
     for (const control of root.querySelectorAll('[data-preview-key]')) {
       const current = activePreview?.key === control.dataset.previewKey ? activePreview : null;
       control.setAttribute('aria-pressed', String(Boolean(current)));
-      control.querySelector('.preview-status').textContent = current
-        ? (current.playing ? 'Playing · Tap to stop' : 'Loading… · Tap to stop') : '';
+      const label = current ? (current.playing ? 'Playing · Tap to stop' : 'Loading… · Tap to stop') : '';
+      const indicator = control.querySelector('.preview-status');
+      if (control.classList.contains('pad')) {
+        // Keep the grid still when loading, playing or stopping a preview.
+        indicator.textContent = current ? (current.playing ? ' ■' : ' …') : '';
+        indicator.setAttribute('aria-label',label);
+        control.title = label;
+      } else indicator.textContent = label;
     }
   }
   async function previewRequest(payload) {
@@ -535,6 +625,7 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
         updatePreviewControls();
       }
     });
+    return queued;
   }
   function previewFileLabel(name, file) {
     const key = 'file:' + file;
@@ -579,8 +670,8 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
           $('.pad.selected', view)?.focus({preventScroll:true});
         }
       }
-    }, el('strong', {}, 'P' + pad.label), el('small', {}, pad.name || 'Empty'),
-    el('small',{class:'preview-status'}));
+    }, el('strong', {}, 'P' + pad.label,el('span',{class:'preview-status',role:'status'})),
+    el('small', {}, pad.name || 'Empty'));
     card.addEventListener('dragover',event=>{
       if (draggedSample?.target !== target) return;
       event.preventDefault();
@@ -601,7 +692,7 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
   }
   async function padCommand(payload, target) {
     try { await command({...payload, ...(target === 'beat' ? {target} : {})}); }
-    catch(err) { status(err.message, true); }
+    catch(err) { if (!err.shownInDialog) status(err.message, true); }
   }
   function openPadRenameDialog(pad, target) {
     const fallback = defaultPadSoundName(pad.label - 1);
@@ -1178,7 +1269,7 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
       if (/\.(mid|midi)$/i.test(file)) return openMidiBeatDialog(file,name);
       if (!device) return openAudioBeatDialog(file,name);
       if (!confirm('Assign “' + name + '”? This replaces the current Beat, clears its recorded loop and reloads Beat Pad sounds.')) return;
-      applyBeatPattern({action:'loadBeat',file}).catch(err=>status(err.message,true));
+      applyBeatPattern({action:'loadBeat',file}).catch(err=>{if (!err.shownInDialog) status(err.message,true);});
     }},device ? 'Assign' : 'Settings');
   }
   async function applyBeatPattern(payload) {
@@ -1718,18 +1809,25 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
   async function applyKitDialog(dialog, file, load) {
     if (dialog.busy) return;
     const {target,mode} = dialog;
-    if (load && cleanKitSnapshots[target] !== kitSnapshot(target)
+    if (load && !dialog.pendingKit && cleanKitSnapshots[target] !== kitSnapshot(target)
      && !confirm('Open ' + kitStem(file) + '? Unsaved changes to this kit will be replaced.')) return;
     dialog.busy = true;
     dialog.error = '';
     renderKitDialog();
     try {
       await previewQueue;
-      await command({action:load ? 'loadKit' : 'saveKit',target,file,overwrite:mode === 'save'});
+      if (dialog.pendingKit) {
+        await waitForCommandApplied(dialog.pendingKit);
+        await refresh(true);
+      } else {
+        await command({action:load ? 'loadKit' : 'saveKit',target,file,overwrite:mode === 'save'});
+      }
       cleanKitSnapshots[target] = kitSnapshot(target);
       dialog.node.close();
       status(load ? 'Kit opened.' : 'Kit saved.');
     } catch (err) {
+      dialog.pendingKit = err.pendingKit;
+      status('');
       dialog.error = err.message;
     } finally {
       dialog.busy = false;
@@ -1744,10 +1842,20 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
     const heading = el('h2',{id:'kit-dialog-title'},(mode === 'open' ? 'Open ' : 'Save ') + title + (mode === 'copy' ? ' As' : ''));
     const cancel = el('button',{type:'button',disabled:busy ? '' : null,onclick:()=>node.close()},'Cancel');
     if (busy) {
-      node.replaceChildren(heading,el('p',{role:'status'},mode === 'open' ? 'Opening kit…' : 'Saving kit…'));
+      const message = dialog.pendingKit ? 'Checking kit…' : mode === 'open' ? 'Opening kit…' : 'Saving kit…';
+      node.replaceChildren(heading,el('p',{class:'row',role:'status'},el('span',{class:'upload-spinner','aria-hidden':'true'}),message));
       return;
     }
     const error = dialog.error ? el('p',{class:'error',role:'alert'},dialog.error) : null;
+    if (dialog.pendingKit) {
+      const pending = dialog.pendingKit;
+      const check = el('button',{type:'button',class:'primary',
+        onclick:()=>applyKitDialog(dialog,pending.file,pending.action === 'loadKit')},'Check status');
+      cancel.textContent = 'Close';
+      node.replaceChildren(heading,error,el('div',{class:'actions'},cancel,check));
+      check.focus();
+      return;
+    }
     if (mode === 'open') {
       const matching = files.kits.filter(file=>file.kitType === target);
       const list = el('ul',{class:'file-list'},matching.map(file=>el('li',{},
@@ -1779,9 +1887,9 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
     el('div',{class:'actions'},cancel,save));
     node.replaceChildren(heading,error,form);
   }
-  function cleanJsonName(name, fallback='New_Project') {
+  function cleanProjectName(name, original) {
     const clean = String(name || fallback).replace(/[\\/]/g,'_').trim();
-    return (clean || fallback).replace(/\.json$/i,'') + '.json';
+    return (clean || 'New_Project').replace(/\.(ktproj|json)$/i,'') + original.slice(original.lastIndexOf('.'));
   }
   function cleanKitName(name, legacy=false, fallback='New_Kit') {
     const clean = String(name || fallback).replace(/[\\/]/g,'_').trim();
@@ -1791,7 +1899,7 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
     const root = $('#project-view');
     if (!root) return;
     root.innerHTML='';
-    root.append(el('div',{class:'panel'},el('h2',{},'Project files'),folderPanel('projects'),filePanel('projects')));
+    root.append(el('div',{class:'panel'},el('h2',{},'Project files'),el('p',{class:'folder-path'},'Share a .ktproj with all sounds. Load Music separately.'),folderPanel('projects'),filePanel('projects')));
   }
   function renderMusic() {
     const root = $('#music-view');
@@ -1808,7 +1916,7 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
   function folderLabel(kind, path) {
     return 'SD / ' + folderRootLabel(kind) + (path ? ' / ' + path.split('/').join(' / ') : '');
   }
-  function folderPanel(kind, accept = {loops:'.wav,.mp3,.mid,.midi',kits:'.ktkit,.json',projects:'.json',music:'.wav,.mp3'}[kind]) {
+  function folderPanel(kind, accept = {loops:'.wav,.mp3,.mid,.midi',kits:'.ktkit,.json',projects:'.ktproj,.json',music:'.wav,.mp3'}[kind]) {
     const current = activeFolder(kind);
     const isPreset = current === DEVICE_PRESET;
     const options = [];
@@ -1848,7 +1956,7 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
       const download = el('button',{onclick:()=>downloadFile(kind,file.name)},fullLabels?'Download':'↓');
       const rename = el('button',{onclick:async()=>{
         let next=prompt('New file name',file.name);
-        if(kind==='projects'&&next!==null)next=cleanJsonName(next);
+        if(kind==='projects'&&next!==null)next=cleanProjectName(next,file.name);
         if(kind==='kits'&&next!==null)next=cleanKitName(next,/\.json$/i.test(file.name));
         if(!next||next===file.name)return;
         try { await renameFile(kind,file.name,next); status('Renamed to '+next); }
@@ -1870,7 +1978,7 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
     dialog.addEventListener('cancel',event=>{if(uploading)event.preventDefault();});
     dialog.addEventListener('close',()=>dialog.remove(),{once:true});
     // Android can filter out WAV files when the picker and storage report different MIME types.
-    const pickerAccept = (kind === 'samples' || kind === 'loops') && /Android/i.test(navigator.userAgent) ? null : accept;
+    const pickerAccept = (kind === 'samples' || kind === 'loops' || kind === 'projects') && /Android/i.test(navigator.userAgent) ? null : accept;
     const input = el('input',{type:'file',accept:pickerAccept,multiple:'',class:'upload-input'});
     const dropTitle = el('strong',{},'Drop files here');
     const dropDetail = el('span',{},'or click to choose multiple files');
@@ -2014,7 +2122,7 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
     return new Promise((resolve,reject)=>{
       const xhr=new XMLHttpRequest();
       xhr.open('PUT',API+path);
-      xhr.timeout=120000;
+      xhr.timeout=/\.ktproj(?:\?|$)/i.test(path) ? 300000 : 120000;
       xhr.upload.onprogress=e=>{
         if(e.lengthComputable)onProgress(e.loaded*100/e.total,false);
         if(e.lengthComputable&&e.loaded>=e.total)onProgress(100,true);
@@ -2031,7 +2139,28 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
       xhr.send(file);
     });
   }
+  async function checkProjectFile(file) {
+    if (file.size < 36 || file.size > 7*1024*1024+1024) throw new Error('Invalid Project size.');
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const header = new DataView(bytes.buffer);
+    const u32 = offset=>header.getUint32(offset,true);
+    if (new TextDecoder().decode(bytes.subarray(0,8))!=='KTPROJ\r\n' ||
+        header.getUint16(8,true)!==1 || header.getUint16(10,true)!==36 || bytes[12]!==3 ||
+        u32(28)!==bytes.length || u32(16)>512*1024 || u32(20)!==28*header.getUint16(14,true) ||
+        u32(24)!==36+u32(16)+u32(20) || u32(24)>bytes.length ||
+        crc32IsoHdlc(bytes.subarray(36))!==u32(32)) throw new Error('Invalid or damaged Project.');
+    const doc=JSON.parse(new TextDecoder().decode(bytes.subarray(36,36+u32(16))));
+    if (doc.kind!=='project' || doc.version!==11 || doc.resume || doc.music) throw new Error('Unsupported Project.');
+  }
   async function uploadFile(kind, file, onProgress=()=>{}, refreshAfter=true, uploadFolder=activeFolder(kind)) {
+    let createOnly = false;
+    if (kind==='projects' && /\.ktproj$/i.test(file.name)) {
+      if (!PREVIEW && !state.ktproj) throw new Error('Update firmware for .ktproj files.');
+      await checkProjectFile(file);
+      createOnly = !files.projects.some(f=>f.name.toLowerCase()===file.name.toLowerCase());
+      if (!createOnly &&
+          !confirm('Overwrite “'+file.name+'”?')) throw new Error('Upload canceled.');
+    }
     if (PREVIEW) {
       onProgress(35,false); await sleep(180); onProgress(78,false); await sleep(180); onProgress(100,true); await sleep(220);
       const existing = previewFiles[kind].findIndex(entry => entry.name === file.name && (entry.folder || '') === uploadFolder);
@@ -2044,7 +2173,7 @@ import { decodeKitWav, splitKitWav, encodeBeatKit, defaultPadSoundName, KIT_PAD_
     }
     status('Uploading '+file.name+'…');
     const path = uploadFolder;
-    await uploadRequest('/api/sampler/files/'+kind+'/'+encodeURIComponent(path ? path + '/' + file.name : file.name),file,onProgress);
+    await uploadRequest('/api/sampler/files/'+kind+'/'+encodeURIComponent(path ? path + '/' + file.name : file.name)+(createOnly?'?createOnly=1':''),file,onProgress);
     if(refreshAfter)await refresh();
   }
   async function downloadFile(kind,name) {

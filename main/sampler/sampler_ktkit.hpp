@@ -8,12 +8,15 @@
 #include <stdint.h>
 #include <string>
 #include <vector>
+#include <memory>
+#include <cstdlib>
 
 namespace sampler_ns {
 
 enum class ktkit_kind_t : uint8_t {
   sampler = 1,
   beat = 2,
+  project = 3,
 };
 
 struct ktkit_asset_source_t {
@@ -36,7 +39,10 @@ struct ktkit_asset_info_t {
 struct ktkit_package_t {
   ktkit_kind_t kind = ktkit_kind_t::sampler;
   std::string manifest;
+  std::unique_ptr<uint8_t, decltype(&std::free)> project_json{nullptr, &std::free};
+  size_t project_json_size = 0;
   std::vector<ktkit_asset_info_t> assets;
+  uint32_t checksum = 0;
   uint32_t total_asset_bytes = 0;
 };
 
@@ -46,12 +52,22 @@ static constexpr uint32_t ktkit_max_file_bytes = 7 * 1024 * 1024;
 
 uint32_t ktkit_crc32(const uint8_t* data, size_t size, uint32_t state = 0xffffffffu);
 
+using ktkit_progress_t = void (*)();
+
 bool ktkit_write_atomic(const char* path, ktkit_kind_t kind,
                         const uint8_t* manifest, size_t manifest_size,
-                        const std::vector<ktkit_asset_source_t>& assets);
+                        const std::vector<ktkit_asset_source_t>& assets,
+                        ktkit_progress_t progress = nullptr, uint32_t* checksum = nullptr);
+
+constexpr uint8_t ktproj_magic[8] = {'K','T','P','R','O','J',13,10};
+constexpr uint32_t ktproj_manifest_max = 512 * 1024;
+constexpr uint32_t ktproj_file_max = 7 * 1024 * 1024 + 1024;
+using ktkit_stage_t = uint8_t* (*)(void*, const ktkit_asset_info_t&);
 
 bool ktkit_open_validate(const char* path, ktkit_kind_t expected_kind,
-                         uint32_t asset_budget, ktkit_package_t& package);
+                         uint32_t asset_budget, ktkit_package_t& package,
+                         ktkit_progress_t progress = nullptr,
+                         ktkit_stage_t stage = nullptr, void* context = nullptr);
 bool ktkit_read_kind(const char* path, ktkit_kind_t& kind);
 
 bool ktkit_read_asset(const char* path, const ktkit_asset_info_t& asset,

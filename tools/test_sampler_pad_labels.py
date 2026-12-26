@@ -26,6 +26,9 @@ storage = block("static void load_sampler_folder_settings(void)\n{", "// Groove 
 setter = block("  case menu_value_t::sample_pad_label:\n  case menu_value_t::beat_pad_label: {", "  case menu_value_t::menu_sound:")
 source = r'''
 #include <ArduinoJson.h>
+#include "sampler_sd_browser.hpp"
+using namespace sampler_ns;
+std::string last_sd_folder[sd_browser::count];
 #include <cassert>
 #include <cstring>
 #include <vector>
@@ -63,6 +66,15 @@ int main() {
   pad_labels = {true, false};
   load_sampler_folder_settings();
   assert(!pad_labels.sample_name && pad_labels.beat_name);
+  for (size_t i=0; i<sd_browser::count; ++i) {
+    assert(last_sd_folder[i].empty());
+    last_sd_folder[i]=std::string(sd_browser::roots[i])+"/"+std::string(70,'a'+i);
+  }
+  save_sampler_folder_settings();
+  for (auto& folder : last_sd_folder) folder.clear();
+  load_sampler_folder_settings();
+  for (size_t i=0; i<sd_browser::count; ++i)
+    assert(last_sd_folder[i]==std::string(sd_browser::roots[i])+"/"+std::string(70,'a'+i));
   for (bool sample : {false, true}) {
     for (bool beat : {false, true}) {
       pad_labels = {!sample, !beat};
@@ -83,7 +95,7 @@ int main() {
 include = next((root / ".pio/libdeps").glob("sampler*/ArduinoJson/src/ArduinoJson.h")).parent
 with tempfile.TemporaryDirectory() as tmp:
     binary = Path(tmp) / "labels"
-    subprocess.run(["c++", "-std=c++17", "-I", str(include), "-x", "c++", "-", "-o", str(binary)],
+    subprocess.run(["c++", "-std=c++17", "-I", str(include), "-I", str(root/"main/sampler"), "-x", "c++", "-", "-o", str(binary)],
                    input=source, text=True, check=True)
     subprocess.run([str(binary)], check=True)
 print("PASS: Sample/Beat Pad Label defaults, independent cache updates and four settings round trips")

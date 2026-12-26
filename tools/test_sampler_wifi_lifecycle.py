@@ -76,6 +76,19 @@ def test_sampler_arena() -> None:
             "apply_synth_tones(false)")
 
 
+def test_wifi_result_display() -> None:
+    source = (ROOT / "main/sampler/sampler_app.cpp").read_text()
+    finish = function_body(source, "static void finish_wifi_setup(")
+    ordered(finish, "disable_wifi_and_clear_indicator()", 'draw_wifi_setup_connection_status("WI-FI CONNECTED"',
+            "wifi_setup_result_until = M5.millis() + 4000")
+    assert "ui_surface_exclusive = false" not in finish
+    assert "delay(" not in finish
+    service = function_body(source, "static void service_wifi_setup_result(")
+    ordered(service, "if (wifi_setup_result_until)", "(int32_t)(M5.millis() - wifi_setup_result_until) < 0",
+            "wifi_setup_result_until = 0", "ui_surface_exclusive = false",
+            "if (!performance_ui_arena_suspended)", "draw_menu(true)", "if (!wifi_sta_connected())")
+
+
 def test_idempotent_state_model() -> None:
     state = {"suspended": False, "pending": False, "restores": 0}
 
@@ -112,5 +125,6 @@ def test_idempotent_state_model() -> None:
 if __name__ == "__main__":
     test_wifi_worker()
     test_sampler_arena()
+    test_wifi_result_display()
     test_idempotent_state_model()
     print("PASS: deferred AP/File Editor services, ordered teardown, guarded one-shot arena restore")

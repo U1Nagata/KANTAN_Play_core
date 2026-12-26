@@ -17,8 +17,10 @@ namespace sampler_ns {
 // HTTPタスクは状態を直接変更せず、JSON要求をアプリ更新ループへ渡す。
 bool sampler_web_enqueue_command(const uint8_t* data, size_t size);
 using sampler_web_json_t = std::unique_ptr<char, decltype(&std::free)>;
-bool sampler_web_export_state(sampler_web_json_t& out);
+bool sampler_web_export_state(sampler_web_json_t& out, bool compact = false);
+uint32_t sampler_web_pad_request();
 bool sampler_web_kit_in_progress();
+bool sampler_web_project_in_use(const char* path);
 uint32_t sampler_web_beat_request();
 uint32_t sampler_web_kit_status();
 void sampler_web_beat_status(uint32_t token, char* out, size_t capacity);

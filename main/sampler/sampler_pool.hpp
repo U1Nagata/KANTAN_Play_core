@@ -184,6 +184,7 @@ struct sample_slot_t {
 // normal Pad names, paths and 96-bin waveform previews would otherwise waste
 // about 1.5 KiB of scarce internal RAM for three invisible layer descriptors.
 struct synth_layer_slot_t {
+  char project_ref[12] = {};
   int16_t* pcm = nullptr;
   sample_asset_t* asset = nullptr;
   uint32_t frames = 0;
@@ -253,6 +254,10 @@ public:
   static bool loadSynthPcmOwned(uint8_t synth_index, const char* display_name,
                                 int16_t* pcm_data, uint32_t frames,
                                 uint32_t sample_rate);
+  // Adopt already normalized Project PCM or retain a shared Chop/Synth source.
+  static sample_asset_t* adoptProjectPcm(int16_t* pcm, uint32_t frames);
+  static void attachProjectLayer(uint8_t index, bool second, sample_asset_t* asset,
+                                 uint32_t rate, const char* name);
   static bool loadSynthKtSynth(uint8_t synth_index, const char* display_name,
                                const uint8_t* file_data, size_t file_size);
   // Reuse an already decoded synth PCM asset while keeping independent
@@ -329,7 +334,7 @@ public:
                       uint32_t sample_rate);
   static bool loadPcmOwned(uint8_t index, const char* display_name,
                            int16_t* pcm_data, uint32_t frames, uint32_t sample_rate,
-                           bool recorded = false);
+                           bool recorded = false, bool preserve = false);
   static bool loadRecordedPcm(uint8_t index, const char* display_name,
                               const int16_t* pcm_data, uint32_t frames,
                               uint32_t sample_rate);

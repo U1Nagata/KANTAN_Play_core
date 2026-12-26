@@ -103,6 +103,7 @@ void show_status_message(const char* msg, int, bool) { strcpy(status, msg); }
 int pad_display_number(int i) { return i+1; }
 void* temp_alloc(size_t bytes) { return malloc(bytes); }
 char current_kit_path[96] = {};
+std::string project_origin;
 bool save_ok, recording_processing_static_drawn;
 int recording_processing_frame, failures, tempo_decision, commits;
 enum class menu_action_t { beat_half_speed, beat_double_speed };
