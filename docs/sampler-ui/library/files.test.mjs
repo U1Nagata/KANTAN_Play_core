@@ -92,9 +92,12 @@ test('FX Pads has distinct Sample and Beat files with matching headers and manif
 });
 
 test('KANTAN demos install unchanged as one Project each',async()=>{
-  assert.deepEqual(items.map(item=>item.title),['KANTAN_02','KANTAN_03']);
-  for (const title of ['KANTAN_02','KANTAN_03']) {
-    const item = items.find(entry=>entry.title===title);
+  assert.deepEqual(items.map(({title,file})=>[title,file]),[
+    ['KANTAN_02','KANTAN_02.ktproj'],
+    ['KANTAN_03','KANTAN_03.ktproj'],
+    ['なまむぎなまごめ','Namamugi_Namagome.ktproj']
+  ]);
+  for (const item of items) {
     assert.equal(item.category,'projects');
     assert.equal(item.portable,true);
     const files = await prepare(item,read);
@@ -107,7 +110,7 @@ test('KANTAN demos install unchanged as one Project each',async()=>{
         saved.push([kind,path]);
       }
     },()=>{});
-    assert.deepEqual(saved,[['projects',title+'.ktproj']]);
+    assert.deepEqual(saved,[['projects',item.file]]);
     assert.throws(()=>catalog([{...item,assets:[]}]),/Invalid KTPROJ/);
     assert.throws(()=>catalog([{...item,size:8*1024*1024}]),/Invalid KTPROJ/);
   }

@@ -10,8 +10,8 @@ src = root / 'main/sampler'
 include = next((root / '.pio/libdeps').glob('sampler*/ArduinoJson/src/ArduinoJson.h')).parent
 with tempfile.TemporaryDirectory() as tmp:
     work = Path(tmp)
-    for name in ('KANTAN_02.ktproj', 'KANTAN_03.ktproj'):
-        (work/name).write_bytes((root/'docs/Sample_Sound'/name).read_bytes())
+    projects = json.loads((root/'docs/sampler-ui/library/projects.json').read_text())
+    names = [str(root/'docs/Sample_Sound'/item['file']) for item in projects]
     (work/'M5Unified.h').write_text('#include <cstdio>\n#include <cstdlib>\nstruct {void delay(int){}} M5;')
     (work/'file_manage.hpp').write_text(r'''
 #include <cstdio>
@@ -56,8 +56,10 @@ int tuning_scale_q12_from_cents_x10(int){return 4096;}
 #include "sampler_project.inl"
 }
 using namespace sampler_ns;
-int main(){
-  for(const char* path : {"KANTAN_02.ktproj", "KANTAN_03.ktproj"}){
+int main(int argc, char** argv){
+  assert(argc > 1);
+  for(int i=1;i<argc;++i){
+    const char* path=argv[i];
     project_reader_t reader;
     JsonDocument project;
     assert(reader.open(path));
@@ -145,7 +147,7 @@ int main(){
     subprocess.run(['c++','-std=c++17','-O2','-DKANPLAY_SAMPLER','-DM5UNIFIED_PC_BUILD',
                     '-I.', '-I'+str(src), '-I'+str(include), 'test.cpp',str(src/'sampler_pool.cpp'),
                     '-o','test'],cwd=work,check=True)
-    subprocess.run(['./test'],cwd=work,check=True)
+    subprocess.run(['./test',*names],cwd=work,check=True)
     data=(work/'test.ktproj').read_bytes()
     assert data[:8]==b'KTPROJ\r\n' and zlib.crc32(data[36:])==int.from_bytes(data[32:36],'little')
     app=(root/'docs/sampler-ui/app.js').read_text()

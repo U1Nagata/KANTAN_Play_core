@@ -4,7 +4,7 @@
 
 リポジトリ直下で `python3 -m http.server 8793 --bind 127.0.0.1 --directory docs` を起動し、`http://127.0.0.1:8793/sampler-ui/?demo` を開く。素材は `docs/Sample_Sound/` にあるので、配信の起点は `docs/` にする。
 
-- LibraryにはKANTAN_02とKANTAN_03だけが並ぶことを確認する。
+- LibraryにはKANTAN_02、KANTAN_03、なまむぎなまごめの3件が並ぶことを確認する。
 - Try → Try in demoで一覧への追加を確認する。デモの追加分は再読み込みで消える。
 - 実機は対応するβファームとβ版Pagesの両方が必要。File Editorから開くとAdd to SDが使える。旧ファームは閲覧・試聴のみ。
 - SampleはSampleタブ、BeatはBeat Files、Sample KitはSample → Open Kit、Beat KitはBeat → Pad Assignment → Open Kit、Projectは本体のProjectメニューから開く。SDに追加しても演奏中の設定を自動で置き換えない。

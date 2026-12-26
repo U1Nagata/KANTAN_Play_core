@@ -69,7 +69,7 @@ PCでは、音名の左のハンドルをパッドへドラッグしても割り
 
 ## Libraryから素材を追加する
 
-`Library` で `KANTAN_02` または `KANTAN_03` を選び、`Add to SD` で保存します。本体の `Load Project` から開いてください。
+`Library` で 使いたいProject を選び、`Add to SD` で保存します。本体の `Load Project` から開いてください。「なまむぎなまごめ」は `Namamugi_Namagome.ktproj` として保存されます。
 
 ## キットを開く・保存する
 
@@ -127,7 +127,7 @@ Musicは含まれません。必要な曲は `Music` から別に読み込んで
 | Project | KTPROJ、旧形式のJSON |
 | Music | WAV、MP3 |
 | Synth | SF2、WAV、MP3、KTSYNTH |
-| Library | Project（KANTAN_02、KANTAN_03） |
+| Library | Project（KANTAN_02、KANTAN_03、なまむぎなまごめ） |
 
 !!! warning
     Upload、Rename、Deleteの処理中は、本体の電源を切ったりSDカードを抜いたりしないでください。
