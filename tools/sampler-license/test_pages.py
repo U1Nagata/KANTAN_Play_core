@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 from unittest import TestCase
 
-from pages import build, PREFIX
+from pages import build, PREFIX, DOCS, BETA_USB
 
 
 class PagesTest(TestCase):
@@ -34,6 +34,14 @@ class PagesTest(TestCase):
             with self.assertRaises(ValueError):
                 build(docs, root / "bad")
             (firmware / name).write_bytes(data)
+            for file in ("sampler.html", "manifest_sampler.json"):
+                (docs / file).write_bytes((DOCS / file).read_bytes())
+            ota = firmware / "KANTAN_Sampler_CoreS3_OTA.bin"
+            ota.write_bytes(b"not for distribution")
+            (firmware / BETA_USB).write_bytes(b"different build")
+            with self.assertRaises(ValueError):
+                build(docs, root / "unexpected")
+            (firmware / BETA_USB).write_bytes((DOCS / "firmware" / BETA_USB).read_bytes())
             out = root / "new"
             build(docs, out)
             self.assertEqual((out / "firmware" / name).read_bytes(), data)
@@ -41,4 +49,11 @@ class PagesTest(TestCase):
             self.assertFalse((out / "firmware" / beta.name).exists())
             self.assertTrue(beta.exists())
             self.assertIn("kantan-play.com/sampler/update/", (out / "sampler.html").read_text())
-            self.assertFalse((out / "manifest_sampler.json").exists())
+            self.assertTrue((out / "manifest_sampler.json").exists())
+            self.assertTrue((out / "firmware" / BETA_USB).exists())
+            self.assertFalse((out / "firmware" / ota.name).exists())
+            self.assertIn("12月28日", (out / "sampler.html").read_text())
+            self.assertEqual((out / "firmware/catalog.json").read_bytes(), catalog.read_bytes())
+            (docs / "manifest_sampler.json").write_text("{}")
+            with self.assertRaises(ValueError):
+                build(docs, root / "bad-manifest")

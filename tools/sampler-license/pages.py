@@ -10,6 +10,10 @@ DOCS = HERE.parents[1] / "docs"
 PREFIX = "https://u1nagata.github.io/KANTAN_Play_core/firmware/"
 
 
+BETA_USB = "KANTAN_Sampler_CoreS3_full.bin"
+BETA_SHA256 = "7eebfff737439cf583c28ff6a949a46a40ed9f9c41c4722da610b0f935f44b87"
+
+
 def build(docs, output):
     if output.exists() or docs.resolve() in output.resolve().parents:
         raise ValueError("Choose a new directory outside docs")
@@ -30,17 +34,20 @@ def build(docs, output):
     if (name != expected or b"https://update.kantan-play.com/v1/install/image\0" not in image
             or b"KANTAN/Sampler/v1" in image):
         raise ValueError("Expected the public factory bridge")
-    # Exclude all historical Sampler USB and OTA binaries from the artifact.
-    # Never delete repository files. Keep the Sequencer and File Editor intact.
+    # Freeze the final USB trial independently of the factory Wi-Fi bridge.
+    manifest = json.loads((docs / "manifest_sampler.json").read_text())
+    parts = [{"path": "firmware/" + BETA_USB + "?v=0.9.41", "offset": 0}]
+    if (manifest.get("version") != "0.9.41"
+            or manifest.get("builds") != [{"chipFamily": "ESP32-S3", "parts": parts}]
+            or hashlib.sha256((folder / BETA_USB).read_bytes()).hexdigest() != BETA_SHA256):
+        raise ValueError("Expected the archived 0.9.41 USB beta")
+
     def omit(parent, names):
-        if Path(parent) == docs:
-            return {"sampler.html", "manifest_sampler.json"}
         if Path(parent) == folder:
-            return {n for n in names if n != name and n.endswith(".bin")
+            return {n for n in names if n not in (name, BETA_USB) and n.endswith(".bin")
                     and n.startswith(("KANTAN_Sampler_", "sampler-migration-"))}
         return set()
     shutil.copytree(docs, output, ignore=omit)
-    shutil.copyfile(HERE / "beta-closed.html", output / "sampler.html")
 
 
 if __name__ == "__main__":

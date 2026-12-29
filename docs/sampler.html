@@ -7,7 +7,7 @@
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
   <title>KANTAN Sampler - ファームウェア書き込み (β版)</title>
-  <meta name="description" content="KANTAN Sampler（β版）のファームウェアをブラウザから直接書き込みできます">
+  <meta name="description" content="KANTAN Play coreで無料β版 0.9.41を試せます。β版の更新は2026年12月28日に終了しました。">
   <script
     type="module"
     src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"
@@ -102,6 +102,8 @@
       margin-bottom: 1.5rem;
     }
 
+    .dev-warning p + p { margin-top: 0.65rem; }
+    .dev-warning a { color: inherit; }
     ol { padding-left: 1.5rem; }
     ol li { margin-bottom: 0.5rem; }
 
@@ -137,10 +139,9 @@
 
   <main>
     <div class="dev-warning">
-      <strong>β版ファームウェアです。</strong>
-      機能や仕様は予告なく変わる場合があります。
-      元の KANTAN Play に戻すには
-      <a href="index.html">KANTAN Play Core 書き込みページ</a> から書き込み直してください。
+      <p><strong>KANTAN Play core（かんぷれ）用の無料β版です。</strong></p>
+      <p>β版の更新は2026年12月28日で終了しました。今後、β版に内蔵プリセット音源の追加はありません。</p>
+      <p><strong>KANTAN Sampler 本体を購入した方は、β版を書き込まず、<a href="https://kantan-play.com/sampler/update/">正式版に更新してください</a>。</strong>出荷時のファームウェアを上書きすると、本体を自動で認証できなくなる場合があります。</p>
     </div>
 
     <section>
@@ -153,7 +154,7 @@
 
     <section>
       <h2>ファームウェアを書き込む</h2>
-      <p>下のボタンを押して、USBケーブルで接続したKANTAN Play coreにファームウェアを書き込みます。</p>
+      <p>必要な演奏データをSDカードに保存してから、パソコンとKANTAN Play coreをUSBケーブルで接続してください。</p>
 
       <div class="install-button-wrapper">
         <esp-web-install-button id="sampler-install-button">
@@ -198,7 +199,10 @@
         </li>
         <li>
           <strong>設定・データ:</strong>
-          β版のため、書き込みによって本体内の設定やデータが失われる場合があります。
+          書き込みによって本体の設定や演奏データが消える場合があります。必要なデータは事前にSDカードに保存してください。
+        </li>
+        <li>
+          元のシーケンサーに戻すには、<a href="https://instachord.github.io/KANTAN_Play_core/">KANTAN Play core 書き込みページ</a>から書き込み直してください。
         </li>
       </ul>
     </section>
