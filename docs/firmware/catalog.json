@@ -1,14 +1,13 @@
 {
   "firmware": [
     {
-      "id": "kantan-sampler-current",
+      "id": "sampler-migration",
       "app": "sampler",
       "channel": "stable",
       "name": "KANTAN Sampler",
-      "description": "Public beta release",
-      "version": "0.9.41",
+      "version": "0.9.8",
       "url": {
-        "cores3": "https://u1nagata.github.io/KANTAN_Play_core/firmware/KANTAN_Sampler_CoreS3_OTA.bin?v=0.9.41"
+        "cores3": "https://u1nagata.github.io/KANTAN_Play_core/firmware/sampler-migration-353a0c123128c21b.bin"
       }
     },
     {

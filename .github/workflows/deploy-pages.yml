@@ -25,8 +25,10 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - name: Assemble public firmware files
+        run: python3 tools/sampler-license/pages.py "$RUNNER_TEMP/public-pages"
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: docs/
+          path: ${{ runner.temp }}/public-pages
       - uses: actions/deploy-pages@v4
         id: deployment

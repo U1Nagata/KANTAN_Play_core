@@ -55,6 +55,15 @@ def update_web_manifest(project_dir, is_sampler, device):
     print("Updated USB installer manifest: %s" % version)
 
 
+def sampler_beta_output_enabled(project_dir):
+    # Once the factory bridge is selected, a beta build must not overwrite
+    # the public handoff, recreate the retired installer or publish binaries.
+    path = os.path.join(project_dir, "docs", "firmware", "catalog.json")
+    with open(path, encoding="utf-8") as source:
+        items = [i for i in json.load(source)["firmware"] if i.get("app") == "sampler"]
+    return len(items) == 1 and items[0].get("id") == "kantan-sampler-current"
+
+
 def update_sampler_catalog(project_dir):
     """Keep the single public Sampler OTA entry on the built version."""
     header = os.path.join(project_dir, "main", "sampler", "sampler_version.hpp")
@@ -96,6 +105,10 @@ def generate_merged_firmware(source, target, env):
     is_sampler = "sampler" in env.subst("$PIOENV").lower()
     prefix = "KANTAN_Sampler" if is_sampler else "KANTAN_Play"
     full_name = "%s_%s_full.bin" % (prefix, device)
+
+    if is_sampler and not sampler_beta_output_enabled(project_dir):
+        print("Skipping Sampler beta export: no active public beta entry")
+        return
 
     update_web_manifest(project_dir, is_sampler, device)
     if is_sampler:
